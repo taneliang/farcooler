@@ -49,7 +49,9 @@ system's bars are in that column.
 
 From 620 wide the app has two columns (ov-2216): a tab's list, and beside it what was
 opened from it, or "Nothing opened". Each tab is still one stack, which
-`src/wiring/columns.tsx` draws as two of the system's. The list has the layout's own width
+`src/wiring/columns.tsx` draws as two of the system's. On a Mac and iPhone Duo from iOS 26 they are
+the columns of the system's split view (`src/wiring/split.tsx`, [ov-2285](../../reports/ov-2285/README.md)), which
+`split-plugin.js` has react-native-screens compiled with. The list has the layout's own width
 (300 upright, 320 on its side on iPhone Duo). Only half folded do the columns part at the fold,
 which iOS says (`src/screens/fold.tsx`), by `columnsOf` (ov-2272). The chat crosses a flat
 fold, and half folded has the part that what was opened has.

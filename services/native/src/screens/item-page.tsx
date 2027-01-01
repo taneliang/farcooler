@@ -10,6 +10,7 @@ import { space } from '../shared/theme'
 import { ScrollsAboveKeyboard } from './above-keyboard'
 import { Connected } from './Connection'
 import { useHeader } from './header'
+import { useLeftScroll } from './left-at'
 import { useReveals } from './reveal'
 
 const PAGE = { flexGrow: 1, paddingTop: space['3'], paddingBottom: space['6'] }
@@ -20,9 +21,10 @@ export function ItemPage({ topic, titled, title, children }: { topic: string; ti
   useHeader(useMemo(() => ({ title: own }), [own]))
   const page = useRef<ComponentRef<typeof ScrollView>>(null)
   const { onScroll, reveals } = useReveals(y => page.current?.scrollTo({ y, animated: false }))
+  const left = useLeftScroll('item-page', page)
   return (
     <ScrollsAboveKeyboard><Connected topic={topic}>
-      <ScrollView ref={page} onScroll={onScroll} scrollEventThrottle={16} automaticallyAdjustKeyboardInsets testID="item-page" contentContainerStyle={PAGE} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">{reveals(children)}</ScrollView>
+      <ScrollView ref={page} {...left} onScroll={event => { left.onScroll(event); onScroll(event) }} scrollEventThrottle={16} automaticallyAdjustKeyboardInsets testID="item-page" contentContainerStyle={PAGE} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">{reveals(children)}</ScrollView>
     </Connected></ScrollsAboveKeyboard>
   )
 }

@@ -103,6 +103,8 @@ test('the strip is iOS\'s own bar accessory where there is one', () => {
   const { bottomAccessory } = tabsOn('ios').options
   assert.deepEqual(['regular', 'inline'].map(placement => { const { type, props } = bottomAccessory({ placement }); return [type, props.small] }), [['Strip', false], ['Strip', true]])
   for (const [OS, version] of [['ios', '18.6'], ['android', 36]]) assert.ok(!('bottomAccessory' in tabsOn(OS, { version }).options), `${OS} ${version}: it is ours, under the list (shell.tsx)`)
+  // As wide as the window, it was over both columns: with two, ours or the system's, the strip is the list's (ov-2285).
+  assert.deepEqual([true, false].map(columns => 'bottomAccessory' in tabsOn('ios', { columns }).options), [false, true])
 })
 
 test('a page and a tab come and go as the system has them, and with Reduce Motion nothing moves', () => {

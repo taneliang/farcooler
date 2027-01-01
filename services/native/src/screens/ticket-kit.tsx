@@ -8,7 +8,7 @@
 
 import { useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
-import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, type ComponentProps, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, type ComponentProps, type ComponentRef, type ReactNode } from 'react'
 import { ScrollView, StyleSheet, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
 
 import { DELIVERED } from '../drafts/words'
@@ -24,6 +24,7 @@ import { headerMenu, noHeaderButton, useHeader } from './header'
 import { Follows, Spare, Uncovered } from './follows'
 import { KeptList, type KeptListHandle } from './kept-list'
 import { KitButton } from './kit-button'
+import { useLeftScroll } from './left-at'
 import { Menu as SystemMenu } from './menu'
 import { EmptyMark, LineGlyph, Loading } from './needs-kit'
 import { OutgoingBubble, State, useNewest } from './outgoing'
@@ -146,7 +147,9 @@ export const ticketKit: TicketKit = {
 }
 
 function Brief({ label, children }: Props<'Scroll'>): ReactNode {
-  return <ScrollView accessibilityLabel={label} contentContainerStyle={marks.page} testID="ticket-brief" onScroll={useScrolled()} scrollEventThrottle={16}>{children}</ScrollView>
+  const page = useRef<ComponentRef<typeof ScrollView>>(null), scrolled = useScrolled()
+  const left = useLeftScroll('ticket-brief', page)
+  return <ScrollView ref={page} {...left} accessibilityLabel={label} contentContainerStyle={marks.page} testID="ticket-brief" onScroll={event => { left.onScroll(event); scrolled(event) }} scrollEventThrottle={16}>{children}</ScrollView>
 }
 
 const marks = StyleSheet.create({

@@ -56,6 +56,8 @@ failed() {
   tail -40 "$log"
   echo 'Files that failed:'
   grep -oE '^/[^:]+:[0-9]+:[0-9]+: (fatal )?error:' "$log" | cut -d: -f1 | sort -u || true
+  # And as the run's own, which GitHub shows to anyone. A job's log is only for someone signed in.
+  grep -E 'error:|^ld: |Undefined symbol|^PhaseScriptExecution .* failed' "$log" | awk '!seen[$0]++' | head -8 | sed "s|$PWD/||g; s/^/::error::/" || true
 }
 # arm64 alone, as the Simulator's build: the linker signs such a binary for this Mac by itself, so it opens unsigned.
 xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release \

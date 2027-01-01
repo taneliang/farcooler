@@ -2,7 +2,7 @@
 // Opens the Mac app and takes its pictures (ov-2260): scripts/mac.sh's `open`, which says what it needs.
 //
 // The test build, on the stand-in runner's data: the chat and the four lists, each at three widths of the Mac's window,
-// then a Mac's hands on it (ov-2306: scripts/mac-hands.mjs), then the device checks (src/test-setup/mac.ts). Each launch is one screen, and passes once the core has answered,
+// then the two columns, dragged, hidden and narrowed (scripts/mac-columns.mjs, ov-2285), then a Mac's hands on it (ov-2306: scripts/mac-hands.mjs), then the device checks (src/test-setup/mac.ts). Each launch is one screen, and passes once the core has answered,
 // the window has been that wide and what the screen is for is in it. Every picture is taken whatever is wrong, and
 // what is wrong fails the run at the end.
 //
@@ -28,6 +28,7 @@ import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync
 import { homedir, tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 
+import { columns } from './mac-columns.mjs'
 import { hands } from './mac-hands.mjs'
 import { splitView } from './split-mac.mjs'
 
@@ -71,7 +72,7 @@ export const UNSIGNED = {
 /// What a part said, with what came with it.
 const words = note => `${note.text ?? ''} ${note.detail ?? ''}`.replaceAll(/\s+/g, ' ')
 export const expected = (name, note) => !note.ok && (UNSIGNED[name]?.test(words(note)) ?? false)
-export const SECONDS = { start: 90, drawn: 20, settle: 1, server: 15, answer: 5, parts: 150, hand: 5, note: 0.3, chat: 300, hands: 480, ...JSON.parse(process.env.FC_MAC_SECONDS ?? '{}') }
+export const SECONDS = { start: 90, drawn: 20, settle: 1, columns: 1.5, server: 15, answer: 5, parts: 150, hand: 5, note: 0.3, chat: 300, hands: 480, ...JSON.parse(process.env.FC_MAC_SECONDS ?? '{}') }
 
 const sleep = seconds => new Promise(done => setTimeout(done, seconds * 1000))
 async function until(seconds, look) {
@@ -173,6 +174,12 @@ async function main([given, folder, mode = 'open']) {
       } catch (error) {
         fail(`${screen}: ${error.message}`)
       }
+    }
+
+    try {
+      await columns({ launch, ask, call, until, sleep, settle: SECONDS.columns, fail, out })
+    } catch (error) {
+      fail(`columns: ${error.message}`)
     }
 
     if (SECONDS.hands) await hands({ launch, ask, call, until, sleep, fail, out, seconds: SECONDS })

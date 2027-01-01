@@ -65,5 +65,14 @@
     "@expo/fingerprint": {
       "minimatch": "11.0.25"
     }
+  },
+  "expo": {
+    "autolinking": {
+      "ios": {
+        "buildFromSource": [
+          "RNScreens"
+        ]
+      }
+    }
   }
 }

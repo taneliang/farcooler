@@ -9,14 +9,20 @@ import Foundation
 @MainActor final class SplitPane {
   let bars: String
   var open = false
+  /// The person has hidden the list, which a swipe across it does in the app. FC_PANE=stripless: the strip went with it.
+  private var hidden = false, wide = 320.0
+  /// The note at the top of a long ticket, of 60. FC_PANE=rewound: folding or opening makes the ticket again at its newest.
+  private var note = 57, was: Bool?
   /// The chat over the work, which is the model's, and in its column; and whether it had one when last looked at.
   private var over = false, kept = true, beside = false
 
   init(_ bars: String) { self.bars = bars }
 
   private var collapsed: Bool { pane.size == "phone" || pane.folded }
-  /// Room for a chat beside the rest.
-  private var four: Bool { pane.screen.width >= 1300 }
+  /// The app itself, and not the trial's window.
+  private var shipped: Bool { ["app", "system"].contains(bars) }
+  /// Room for a chat beside the rest, which only the trial has.
+  private var four: Bool { !shipped && pane.screen.width >= 1300 }
   private var chat: Bool { four ? kept : over }
   private var modal: Bool { over && !four }
   private var list: Bool { !modal && !(collapsed && open) }
@@ -24,6 +30,8 @@ import Foundation
   /// An open chat stays open as the window narrows or widens, as src/test-setup/Split.tsx has it.
   private func sync() {
     pane.sync()
+    if let was, was != collapsed, pane.fault == .rewound { note = 57 }
+    was = collapsed
     if !four, beside, kept { over = true }
     if four, over { kept = true; over = false }
     beside = four
@@ -31,31 +39,46 @@ import Foundation
 
   func shows(_ id: String) -> Bool {
     sync()
+    if pane.fault == .empty, id != "shell" { return false }
     return switch id {
     case "shell", "split-said": !modal
-    case "ticket:t-1960", "split-list", "column-list": list
-    case "strip-chat": list && !chat
+    case "ticket:t-1960", "split-list", "column-list": list && !hidden
+    case "strip-chat": list && !chat && !(hidden && pane.fault == .stripless)
+    case "Show the list": hidden && !modal
+    case "ticket-activity": open && !modal
     case "split-back": bars == "one" && collapsed && open && !modal
     case "pane-box", "pane-thread", "split-chat", "split-chat-away": chat
+    case "chat": shipped && chat
     default: false
     }
   }
 
   func tap(_ id: String) {
     switch id {
-    case "ticket:t-1960": open = pane.fault != .unopened
+    case "ticket:t-1960": open = pane.fault != .unopened; note = 57
     case "strip-chat": if four { kept = true } else { over = true }
     case "split-chat-away": if four { kept = false } else { over = false }
     case "split-back": open = false
+    case "Show the list": hidden = false
     default: break
     }
   }
 
-  func frame(_ id: String) -> CGRect? { id == "split-list" ? CGRect(x: 0, y: 0, width: collapsed ? pane.screen.width : 320, height: pane.screen.height) : nil }
+  func frame(_ id: String) -> CGRect? { id == "ticket-activity" ? ticket().frame : ["split-list", "column-list"].contains(id) ? CGRect(x: 0, y: 0, width: collapsed ? pane.screen.width : wide, height: pane.screen.height) : nil }
 
-  /// The system's swipe back is off where its bar is hidden, as an assumption: the walk then needs our own Back.
+  func ticket() -> XCUIElementSnapshot {
+    let box = CGRect(x: collapsed ? 0 : wide, y: 200, width: 300, height: 300)
+    return Node(elementType: .scrollView, frame: box, children: (note - 1..<note + 4).map { Node(elementType: .staticText, label: "Note \($0): words", frame: CGRect(x: box.minX, y: 200 + 80 * CGFloat($0 - note), width: 300, height: 80)) })
+  }
+
+  /// The system's swipe back is off where its bar is hidden, as an assumption: the walk then needs our own Back. The app's own
+  /// pages, folded, are a phone's, with the system's bar.
   func drag(from: CGPoint, to: CGPoint) {
-    if modal { if to.y > from.y + 200 { over = false } } else if collapsed, from.x < 10, to.x > 100, bars == "both" { open = false }
+    if !modal, open, from.x == to.x, to.y > from.y { note -= 4; return }
+    // The edge is taken a little past it, as an assumption.
+    if !modal, !collapsed, !hidden, from.y == to.y, abs(from.x - wide - 6) < 1 { wide += to.x - from.x; return }
+    if shipped, !modal, !collapsed, from.x > 300, to.x < 100 { hidden = true; return }
+    if modal { if to.y > from.y + 200 { over = false } } else if collapsed, from.x < 10, to.x > 100, bars == "both" || shipped { open = false }
   }
 
   /// To the local log, as src/test-setup/note.ts sends it.

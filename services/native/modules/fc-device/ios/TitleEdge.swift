@@ -51,7 +51,12 @@ public class TitleEdge: ExpoView {
     let safe = stack.view.safeAreaInsets, now = stack.additionalSafeAreaInsets
     // A stack in a sheet isn't at the window's edges, so the window's insets say nothing of it.
     let system = stack.presentingViewController == nil ? window.safeAreaInsets : .zero
-    let (left, right) = columnInsets(minX: at.minX, maxX: at.maxX, width: window.bounds.width, window: (system.left, system.right), safe: (safe.left, safe.right), own: (now.left, now.right))
+    var (left, right) = columnInsets(minX: at.minX, maxX: at.maxX, width: window.bounds.width, window: (system.left, system.right), safe: (safe.left, safe.right), own: (now.left, now.right))
+    // What the split view's column has where the window has nothing is another column over it, or the fold (ov-2285).
+    if let split = stack.splitViewController, !split.isCollapsed {
+      if system.left == 0 { left = 0 }
+      if system.right == 0 { right = 0 }
+    }
     if abs(left - now.left) > 0.5 || abs(right - now.right) > 0.5 { stack.additionalSafeAreaInsets = UIEdgeInsets(top: now.top, left: left, bottom: now.bottom, right: right) }
   }
 

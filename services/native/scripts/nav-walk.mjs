@@ -103,7 +103,7 @@ async function walk(name, title, run, { at = 'orchestrator', quiet = null } = {}
   let done = 'opening the app'
   try {
     await page.addInitScript(([look, quiet]) => { localStorage.setItem('fc.look', look); if (quiet) localStorage.setItem('fc.quiet', quiet) }, [look, quiet])
-    const app = new App(page, cdp, name, what => { done = what }, quiet ? [DECISION] : NEEDS)
+    const app = new App(page, cdp, name, what => { done = what }, quiet === 'one' ? [DECISION] : NEEDS)
     await app.size(name, true)
     await page.goto(`http://127.0.0.1:${server.address().port}/${at}`, { timeout: 60_000 })
     await page.getByTestId('chat').waitFor({ state: 'attached', timeout: 60_000 })
@@ -239,6 +239,16 @@ class App {
   /// Where each list and page on show is scrolled to, and what is typed on them.
   kept = () => this.page.evaluate(() => [...document.querySelectorAll('[data-testid="work"] *')].filter(node => node.getClientRects().length && (node.scrollTop || (node.matches('textarea, input') && node.value))).map(node => node.scrollTop || node.value))
   scroll = (id, to) => this.page.locator(`[data-testid="${id}"]:visible`).last().evaluate((node, to) => { const box = [node, ...node.querySelectorAll('*')].find(each => each.scrollHeight > each.clientHeight + 100 && /auto|scroll/.test(getComputedStyle(each).overflowY)); box.scrollTop = to }, to)
+  /// Which of a long ticket's numbered lines (src/fixture-ticket.ts) is read at the top of a page. A new width wraps them
+  /// anew, so where they are is by the line and not in points.
+  reads = id => this.page.locator(`[data-testid="${id}"]:visible`).last().evaluate(node => {
+    const box = node.getBoundingClientRect()
+    for (let y = box.top + 6; y < box.bottom; y += 6) for (const each of document.elementsFromPoint(box.left + 60, y)) {
+      const line = node.contains(each) && !each.childElementCount && /^(?:Note|Line) (\d+):/.exec(each.textContent.trim())
+      if (line) return Number(line[1])
+    }
+    return null
+  })
   topOf = id => this.page.locator(`[data-testid="${id}"]:visible`).last().evaluate(node => Math.max(0, ...[node, ...node.querySelectorAll('*')].map(each => each.scrollTop)))
 }
 
@@ -408,6 +418,105 @@ const WALKS = {
     await app.down()
     assert.equal(await app.on('ticket-box').inputValue(), 'Keep these words')
   },
+  // What is opened is made again as it goes from one column to the other: it is read on from the same words.
+  'A ticket read half-way, folded and opened': async app => {
+    const { name } = app, { other } = SIZES[name]
+    await app.button()
+    await app.tab('board')
+    await app.ticketRow('Pane: remember docked or folded', 't-1952')
+    for (const [part, id, to] of [[null, 'ticket-activity', 900], ['brief', 'ticket-brief', 700]]) {
+      if (part) await app.does(`its ${part}`, () => app.on(`ticket-tab-${part}`).tap(), s => model.showPart(s, part))
+      await app.page.waitForTimeout(300)
+      await app.scroll(id, to)
+      await app.page.waitForTimeout(700)
+      const was = await app.reads(id)
+      assert.ok(was, `${id} has a numbered line at its top`)
+      // An iPad is turned too: it has two columns both ways, and the page is the same one at another width.
+      const turned = { ipad: 'ipad-turned', 'ipad-turned': 'ipad' }[name]
+      for (const size of [other, name, ...turned ? [turned, name] : []]) {
+        await app.turn(size)
+        await app.page.waitForTimeout(3200) // until the list is let go (kept-list.tsx)
+        const is = await app.reads(id)
+        // Between two lines, either may be the first with its number on show.
+        assert.ok(is !== null && Math.abs(is - was) <= 1, `${id}, ${size}: read from line ${is}, and it was ${was}`)
+      }
+    }
+    // Closed and opened again it is a new page, at its newest.
+    if (app.two) return
+    await app.back()
+    await app.ticketRow('Pane: remember docked or folded', 't-1952')
+    assert.equal(await app.topOf('ticket-activity'), 0, 'opened again, it is at its newest')
+  },
+  // Only a build on the stand-in for the system's split view has a list that the person can hide (test/split/app-metro.config.js).
+  'The list hidden, with the strip on what is opened': async app => {
+    if (!app.two || !await app.page.getByTestId('system-split').count()) return
+    await app.button()
+    await app.tab('board')
+    const at = id => app.on(id).boundingBox(), foot = box => box.y + box.height
+    const within = async column => {
+      const strip = await at('list-strip'), box = await at(column)
+      assert.ok(strip.x >= box.x && strip.x + strip.width <= box.x + box.width && foot(strip) <= foot(box), `the strip is over ${column}'s foot: ${JSON.stringify([strip, box])}`)
+      return strip
+    }
+    // Over the list's foot, whose last row ends above it.
+    await app.scroll('board-list', 1e6)
+    await app.rest()
+    const last = Math.max(...await app.on('board-list').locator('[data-testid^="ticket:"]:visible').evaluateAll(all => all.map(node => node.getBoundingClientRect().bottom)))
+    assert.ok(last <= (await within('column-list')).y, `the last row ends at ${last}, under the strip`)
+    await app.scroll('board-list', 0)
+    await app.ticketRow('Pane: remember docked or folded', 't-1952')
+    await app.on('ticket-box').fill('Keep these words')
+    app.nav = model.type(app.nav, 'ticket:t-1952', 'Keep these words')
+    // Half folded across, they are one over the other in one column, and no list is hidden. The list is the lower one, at
+    // the column's foot, where the strip and the room for it are. What is opened has its own half to the fold.
+    const { fold } = SIZES[app.name]
+    if (fold?.active) {
+      const strip = await within('column-list'), list = await at('column-list'), open = await at('column-open'), end = foot(await at('ticket-field'))
+      const all = JSON.stringify({ strip, list, open, end })
+      assert.ok(list.y >= fold.y + fold.height - 1 && foot(list) - foot(strip) < strip.height, `the list is under the fold, and the strip at its foot: ${all}`)
+      assert.ok(Math.abs(foot(open) - fold.y) <= 1 && foot(open) - end < strip.height, `the ticket has the half over the fold, and its box is at its foot: ${all}`)
+      assert.equal((await seen(app.page)).strips, 1)
+      if (shots) await app.page.screenshot({ path: join(shots, `stacked-${app.name}.png`) })
+      return
+    }
+    assert.ok(await app.page.getByTestId('system-hide').count(), 'the list can be hidden')
+    const key = async () => { await app.on('system-hide').evaluate(node => node.click()); await app.rest() }
+    const hide = async () => {
+      await key()
+      const is = await seen(app.page)
+      assert.deepEqual([is.list, is.strips, is.chat, is.open.ticket], [null, 1, false, true], JSON.stringify(is))
+      const strip = await within('column-open')
+      assert.ok(foot(await at('ticket-box')) <= strip.y, 'the ticket\'s box is under the strip')
+    }
+    await hide()
+    // The way to the chat, by a tap, by the finger and by Ask, and down from it to the ticket as it was.
+    for (const by of [app.strip, () => app.does('a drag up', () => app.drag('strip', -SIZES[app.name].height * 0.5), model.tapStrip), app.ask]) {
+      await by()
+      await app.drag('chat-head', SIZES[app.name].height * 0.5)
+      app.nav = model.swipeDown(app.nav)
+      await app.rest()
+      assert.equal(await app.on('ticket-box').inputValue(), 'Keep these words')
+    }
+    if (shots) await app.page.screenshot({ path: join(shots, `hidden-${app.name}.png`) })
+    await key()
+    await app.check('the list shown again')
+    await within('column-list')
+    // With nothing open the button is on the page. A ticket has it in its bar, which only iOS draws (screens/header.tsx).
+    await app.tab('landings')
+    await key()
+    await within('column-open')
+    await app.on('show-list').tap()
+    await app.rest()
+    await app.check('the list shown by its button')
+    await within('column-list')
+    await app.tab('board')
+    // Narrowed while it is hidden there is one column, and the ticket is over its list.
+    await hide()
+    await app.size(SIZES[app.name].other)
+    app.nav = app.read(model.turn(app.nav, columnsAt(SIZES[app.name])))
+    await app.rest()
+    await app.check('narrowed with the list hidden')
+  },
   'Typing in the first question\'s ticket opens it': async app => {
     if (!app.two) return
     await app.button()
@@ -418,7 +527,7 @@ const WALKS = {
 }
 
 const jobs = Object.keys(SIZES).flatMap(name => [
-  ...Object.entries(WALKS).map(([title, run]) => () => walk(name, title, run, title === 'The last answer' ? { quiet: 'one' } : {})),
+  ...Object.entries(WALKS).map(([title, run]) => () => walk(name, title, run, { 'The last answer': { quiet: 'one' }, 'A ticket read half-way, folded and opened': { quiet: 'long' } }[title])),
   // A link, or a notification, that opened the app.
   () => walk(name, 'Opened by a link to a ticket', async app => { app.nav = app.read(model.follow(app.nav, { workspace: null, thing: { kind: 'ticket', id: 't-1951' } })); await app.check('the link'); if (!app.two) await app.back(); await app.strip() }, { at: 'ticket/t-1951' }),
   () => walk(name, 'Opened by a link to a list, and to a page of Home', async app => { app.nav = app.read(model.follow(app.nav, { workspace: null, thing: { kind: 'plan' } })); await app.check('the link'); await app.tab('needs') }, { at: 'plan' }),

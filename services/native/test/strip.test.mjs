@@ -21,11 +21,13 @@ function strips(os) {
     '../icons/Icon': { Icon: 'Icon' },
     '../pane': { stripLine: () => () => null },
     '../screens/column': { ColumnSides: {} },
+    '../screens/glass': { Glass: 'View' },
     '../screens/kit-button': { KitButton: 'KitButton' },
     '../shared/hand': { Hand: 'Hand' },
     '../shared/text': { Text: 'Text' },
     '../shared/theme': { space: { 2: 8, 3: 12, 4: 16 }, useTheme: () => t },
     './slide': { Gripped: 'View', Lift: {} },
+    './strip-room': { STRIP: { height: 48, gap: 8 } },
   }) }
 }
 
@@ -33,7 +35,7 @@ const props = { loaded: { words: { thread: { composer: 'Message' }, orchestrator
 /// The system's tab bar, drawn over the foot of the page, with what the system has under it.
 const BAR = 128
 /// Those that change no height.
-const ASIDE = ['marginHorizontal', 'backgroundColor', 'borderColor', 'borderRadius', 'overflow', 'minWidth', 'gap', 'paddingLeft', 'paddingRight', 'opacity', 'color']
+const ASIDE = ['marginHorizontal', 'backgroundColor', 'borderColor', 'borderRadius', 'overflow', 'minWidth', 'gap', 'paddingLeft', 'paddingRight', 'opacity', 'color', 'position', 'left', 'right', 'bottom']
 
 /// What `element` draws, as layout.cpp's lines, and each box's `testID` in the same order.
 function boxes(element, t, depth = 0, lines = [], ids = []) {
@@ -86,4 +88,12 @@ test('iOS from 26: the strip fills the system’s accessory', () => {
   const { t, Strip } = strips('ios')
   const accessory = { type: 'View', props: { testID: 'accessory', style: { width: 370, height: 56 }, children: { type: Strip, props } } }
   assert.equal(heights(boxes(accessory, t)).strip, 56)
+})
+
+test('iOS from 26: over the list\'s foot in the system\'s split view it is as tall as a touch', () => {
+  const { t, ListStrip } = strips('ios')
+  const column = { type: 'View', props: { testID: 'column', style: { width: 320, height: 800 }, children: { type: ListStrip, props: { ...props, bottom: 20 } } } }
+  const tall = heights(boxes(column, t))
+  assert.equal(tall['list-strip'], 48)
+  for (const part of ['strip', 'strip-chat', 'strip-ask']) assert.ok(tall[part] >= t.touch, `${part} is ${tall[part]} tall`)
 })

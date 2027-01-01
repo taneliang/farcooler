@@ -7,23 +7,31 @@
 ///
 /// Which page is there is the model's to say (place.ts), and nothing here changes it.
 ///
-/// The system's own split view (react-native-screens' SplitHost) isn't used: reports/ov-2216 says why.
-/// reports/ov-2274 is its trial.
+/// On a Mac and iPhone Duo the two are the columns of the system's own split view (split.tsx, ov-2285;
+/// screens/split.ts says where). On an iPad, Android, the web and before iOS 26 they are ours, drawn here. A display folded across,
+/// as a laptop is, has one over the other, which no split view does: there too they are ours, in its one column.
 
 import { createNavigatorFactory, NavigationHelpersContext, PreventRemoveContext, StackRouter, useIsFocused, useNavigationBuilder } from '@react-navigation/native'
 import { NativeStackView, type createNativeStackNavigator, type NativeStackNavigationOptions, type NativeStackNavigatorProps } from '@react-navigation/native-stack'
-import { createContext, useContext, useLayoutEffect, useMemo, useRef, type ComponentProps, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { StyleSheet, View, type ViewStyle } from 'react-native'
+import { SafeAreaView } from 'react-native-screens/experimental'
 
 import type { Columns } from '@farcooler/glacier-core/select/layout'
 import { BesideList, ColumnSides } from '../screens/column'
+import { showsList } from '../screens/header'
+import { KitButton } from '../screens/kit-button'
+import { SPLIT } from '../screens/split'
 import { Text } from '../shared/text'
 import { space, useTheme } from '../shared/theme'
+import { SplitColumns, type Shown } from './split'
+import { STRIP_ROOM } from './strip-room'
 import { openedAt } from './tab-names'
 
 /// Where the two columns are in a tab's page, whose own room starts at `left`. Null where there is one.
 export const ColumnsHere = createContext<{ readonly columns: Columns; readonly left: number } | null>(null)
 /// What is under the list, and with one column under what is open over it too: the strip, where it is ours (strip.tsx).
+/// While the person has the list hidden it is under what is opened, the one column on show, and is still the way to the chat.
 export const Foot = createContext<ReactNode>(null)
 /// Set only by the trial of the system's own split view (ov-2274, test-setup/Split.tsx): what is opened is handed `to` its
 /// column there, and not drawn beside the list. `back` is the button at the start of its header, where it needs one.
@@ -44,6 +52,16 @@ function ColumnsNavigator({ id, initialRouteName, UNSTABLE_routeNamesChangeBehav
   const away = useContext(OpenAway)
   const t = useTheme()
   const at = here ? openedAt(state.routes) : -1
+  const split = SPLIT && !away
+  /// The two are the split view's, and else in one box.
+  const apart = split && here !== null && !here.columns.stack
+  const [hidden, setHidden] = useState(false)
+  const shown = useRef<Shown | null>(null)
+  /// The list is out of sight. Which it is, is what the system last said: should it be wrong, the strip and the way back are
+  /// still on show beside the list, and a press puts both right.
+  const alone = apart && hidden
+  const bring = useCallback((): void => { shown.current?.show(); setHidden(false) }, [])
+  const show = useMemo(() => alone ? showsList(SHOW_LIST, bring) : null, [alone, bring])
 
   const list = useMemo(() => here ? part(state, at < 0 ? state.routes : state.routes.slice(0, at)) : state, [state, at, !here])
   const open = useMemo(() => at < 0 ? null : part(state, state.routes.slice(at)), [state, at])
@@ -63,35 +81,40 @@ function ColumnsNavigator({ id, initialRouteName, UNSTABLE_routeNamesChangeBehav
   // What is chosen takes the last one's place, and moves no page. Over it, a page comes as on a phone.
   const beside = useMemo(() => {
     const first = open?.routes[0].key
-    return first === undefined ? descriptors : { ...descriptors, [first]: { ...descriptors[first], options: { ...descriptors[first].options, animation: 'none' as const, ...away?.back } } }
-  }, [descriptors, open, away])
+    return first === undefined ? descriptors : { ...descriptors, [first]: { ...descriptors[first], options: { ...descriptors[first].options, animation: 'none' as const, ...away?.back, ...show } } }
+  }, [descriptors, open, away, show])
   const foot = useContext(Foot)
-  const [first, second] = boxes(away ? null : here)
+  const [first, second] = boxes(away || apart ? null : here)
   // One over the other, each has both of the window's sides.
-  const [listSides, openSides] = !here || away ? [null, null] : here.columns.stack ? [BOTH, BOTH] : [LEFT, RIGHT]
-  const opened = open ? <NativeStackView key="open" {...rest} state={open} navigation={forOpen} descriptors={beside} describe={describe} />
-    : <View testID="nothing-opened" style={styles.nothing}>
+  // So has each of the split view's, which lays one under the other and says so by its safe area.
+  const [listSides, openSides] = !here || away ? [null, null] : here.columns.stack || apart ? [BOTH, BOTH] : [LEFT, RIGHT]
+  const nothing = (
+    <View testID="nothing-opened" style={styles.nothing}>
       <Text style={[t.type.body, { color: t.textMuted }]}>Nothing opened</Text>
       {HINTS[state.routes[0].name] && <Text style={[t.type.detail, styles.hint, { color: t.textMuted }]}>{HINTS[state.routes[0].name]}</Text>}
+      {show && <KitButton id="show-list" variant="ghost" label={SHOW_LIST} onPress={bring} />}
     </View>
-  return render(
+  )
+  const opened = open ? <NativeStackView key="open" {...rest} state={open} navigation={forOpen} descriptors={beside} describe={describe} />
+    : apart ? <SafeAreaView edges={BOTH} style={styles.fill}>{nothing}</SafeAreaView> : nothing
+  const beneath = <View testID="column-open" style={[second, { backgroundColor: t.bgPanel }]} collapsable={false}><ColumnSides.Provider value={openSides}>{opened}{alone && foot}</ColumnSides.Provider></View>
+  const box = (
     <View style={[styles.fill, here?.columns.stack ? styles.stacked : styles.beside]} collapsable={false}>
-      <View testID="column-list" style={[first, here && !away && !here.columns.stack && !here.columns.gap && { borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: t.border }]} collapsable={false}>
-        <ColumnSides.Provider value={listSides}><BesideList.Provider value={here !== null}><NativeStackView {...rest} state={list} navigation={forList} descriptors={descriptors} describe={describe} /></BesideList.Provider>{foot}</ColumnSides.Provider>
+      <View testID="column-list" style={[first, here && !away && !apart && !here.columns.stack && !here.columns.gap && { borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: t.border }]} collapsable={false}>
+        <ColumnSides.Provider value={listSides}><BesideList.Provider value={here !== null}><NativeStackView {...rest} state={list} navigation={forList} descriptors={descriptors} describe={describe} /></BesideList.Provider>{!alone && foot}</ColumnSides.Provider>
       </View>
       {away && <Handed id={state.key} to={away.to}>{opened}</Handed>}
-      {here && !away && (
-        <View testID="column-open" style={[second, { backgroundColor: t.bgPanel }]} collapsable={false}>
-          <ColumnSides.Provider value={openSides}>{opened}</ColumnSides.Provider>
-        </View>
-      )}
-    </View>,
+      {here && !away && !apart && beneath}
+    </View>
   )
+  return render(split ? <SplitColumns two={apart} width={here?.columns.list ?? 0} fold={apart ? here.columns.gap : 0} foot={here ? STRIP_ROOM : 0} alone={alone} list={box} open={beneath} onHidden={setHidden} shown={shown} /> : box)
 }
 
 /// What fills the empty side, by the list's page (ov-2280). Needs you opens its first question by itself, so with
 /// nothing open there, there is nothing to choose.
 const HINTS: Readonly<Record<string, string>> = { Board: 'Choose a ticket in the list.', Landings: 'Choose a landing in the list.', Home: 'Choose a page or an agent in the list.' }
+
+const SHOW_LIST = 'Show the list'
 
 /// What is opened, given to a column that is elsewhere in the tree, with what the navigator has round its pages.
 function Handed({ id, to, children }: { id: string; to: Away['to']; children: ReactNode }): ReactNode {

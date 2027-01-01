@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 
-import { CLOSING, DONE_BY, fileOf, LIMITS, PICTURES_SECONDS, SCREENS, SET_SECONDS, shotsOf } from '../scripts/ios-shoot.mjs'
+import { biggest, CLOSING, DONE_BY, fileOf, LIMITS, PICTURES_SECONDS, SCREENS, SET_SECONDS, shotsOf } from '../scripts/ios-shoot.mjs'
 import { needsList, orchestratorThread } from '../src/fixture.ts'
 import { blocks } from '../src/prose.ts'
 
@@ -232,6 +232,28 @@ for (const [kind, skip] of [['a stand-in for the UI test', false], ['the UI test
     }
   })
 }
+
+test('an app that takes the Mac\'s memory is ended and named, and the run goes on (ov-2285)', async () => {
+  assert.deepEqual(biggest(' PID RSS COMM\n 12 300000 /x/App.app/App\n 13 512000 /y/Frame-Runner.app/Frame-Runner\n 14 9000000 /z/Other.app/Other\n', 'App.app'), { who: 'the UI test', pid: 13, mb: 500 })
+  assert.equal(biggest(' PID RSS COMM\n 14 9000000 /z/MyApp.app/MyApp\n', 'App.app'), undefined)
+  const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-big-')), big = spawn('sleep', ['100'])
+  try {
+    const tests = join(scratch, 'tests'), bin = join(scratch, 'bin')
+    standIn(tests)
+    mkdirSync(bin)
+    writeFileSync(join(bin, 'ps'), `#!/bin/sh\nkill -0 ${big.pid} 2>/dev/null && echo ' ${big.pid} 3072000 /x/App.app/App'\necho ' 1 100 /sbin/launchd'\n`, { mode: 0o755 })
+    const ended = new Promise(done => big.on('exit', (_, signal) => done(signal)))
+    const ran = await shoot(tests, scratch, 'picture:phone:5', ['phone'], { PATH: `${bin}:${join(app, 'test/frame-check/bin')}:${process.env.PATH}`, FC_LIMITS: 'picture=8' })
+    assert.equal(await ended, 'SIGKILL')
+    assert.equal(ran.status, 1)
+    assert.match(ran.said, /phone: TOO BIG: in '.*' the app had 3000 MB of memory, and was ended/)
+    assert.match(ran.said, /phone: pictures-1: the app had 3000 MB of memory at most/)
+    assert.ok(ran.taken('phone') > 0, ran.said)
+  } finally {
+    big.kill()
+    rmSync(scratch, { recursive: true, force: true })
+  }
+})
 
 test('a Simulator that has to be made is, inside its own limit, and leaves no file name that the upload refuses (ov-2137)', async () => {
   const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-made-'))

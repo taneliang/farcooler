@@ -77,6 +77,18 @@ test('two columns start at 620 wide and 744 tall, and give the tabs at the foot 
   assert.equal(appLayoutOf(620, 900, even), appLayoutOf(700, 1000, even))
 })
 
+test('a Mac\'s window has two columns from 760 wide, and one under it, however tall it is', () => {
+  const at = (width, height) => { const { nav, list } = appLayoutOf(width, height, even, true); return [nav, list] }
+  for (const height of [600, 760, 1000]) {
+    for (const width of [480, 600, 620, 700, 744, 759]) assert.deepEqual(at(width, height), ['tabs', undefined], `${width} x ${height}`)
+    for (const width of [760, 900]) assert.deepEqual(at(width, height), ['rail', 320], `${width} x ${height}`)
+    assert.equal(at(1280, height)[1], 400)
+  }
+  // An iPad's window, and the Duo's, are as they were.
+  assert.equal(appLayoutOf(744, 1133, even).list, 320)
+  assert.equal(appLayoutOf(669, 951, even).list, 300)
+})
+
 test('two columns part at a fold that runs down the window, keep to the layout while it is flat, and stack over one that runs across it once folded', () => {
   const side = { left: 0, width: 867, height: 648 }, down = { x: 465, y: 0, width: 20, height: 669 }
   assert.deepEqual(columnsOf(320, side, { ...down, active: true }), { list: 465, gap: 20, stack: null })

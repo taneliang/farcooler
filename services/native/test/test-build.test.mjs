@@ -52,6 +52,9 @@ test('a normal bundle has no device check, no log and no loopback address', asyn
   // The launch argument that runs the checks is iOS's alone (ov-1972).
   assert.deepEqual(holding(normal.files, 'fcRun'), [])
   assert.equal(holding(checks.files, 'fcRun').filter(f => f.endsWith('.hbc')).length, 1)
+  // So is the one that tries the system's columns on an iPad (ov-2285).
+  assert.deepEqual(holding(normal.files, 'fcColumns'), [])
+  assert.equal(holding(checks.files, 'fcColumns').filter(f => f.endsWith('.hbc')).length, 1)
   // The page that tries to get out (ov-2046) is a file of its own.
   for (const text of ['fetch the file beside it', 'lock: framed']) {
     assert.deepEqual(holding(normal.files, text), [], `a normal export holds "${text}"`)

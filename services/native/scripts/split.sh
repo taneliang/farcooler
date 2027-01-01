@@ -32,11 +32,17 @@ ios)
   workspace=$(ls -d ios/*.xcworkspace | head -1)
   scheme=$(basename "$workspace" .xcworkspace)
   log=$out/xcodebuild.log
+  # Its errors are the run's own too, which GitHub shows to anyone. A job's log is only for someone signed in.
+  failed() {
+    grep -nE 'error:|BUILD FAILED' "$log" | tail -40 || true
+    tail -40 "$log"
+    grep -E 'error:|^ld: |Undefined symbol|^PhaseScriptExecution .* failed' "$log" | awk '!seen[$0]++' | head -8 | sed "s|$PWD/||g; s/^/::error::/" || true
+  }
   at 'xcodebuild'
   xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release \
     -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$out/dd" ARCHS=arm64 \
     CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO -showBuildTimingSummary build > "$log" 2>&1 \
-    || { { grep -nE 'error:|BUILD FAILED' "$log" | tail -40; tail -40 "$log"; } >&2; exit 1; }
+    || { failed >&2; exit 1; }
   ls -d "$out"/dd/Build/Products/Release-iphonesimulator/*.app | head -1
   ;;
 *) sed -n '/^#   scripts/p' "$0" >&2; exit 64 ;;

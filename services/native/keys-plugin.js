@@ -16,6 +16,11 @@ const ADDED = `  // The app's key commands (keys-plugin.js).
     return super.canPerformAction(action, withSender: sender)
   }
 
+  override func validate(_ command: UICommand) {
+    super.validate(command)
+    FcKeys.shared.name(command)
+  }
+
   @objc func fcKeyCommand(_ sender: UICommand) { FcKeys.shared.perform(sender) }
 
 `

@@ -81,8 +81,13 @@ const COLUMNS: readonly { readonly of: Layout; readonly tall: Layout; readonly s
 /// in it whatever that says, so one title style serves the Duo folded and open (ov-2233).
 export const sideColumn = ({ left, right }: Pick<Insets, 'left' | 'right'>): boolean => Math.abs(left - right) >= 1
 
-/// The app's layout: the shared table, by the width the system's one-sided column leaves, and the upright Duo's.
-export function appLayoutOf(width: number, height: number, insets: Pick<Insets, 'left' | 'right'>): Layout {
+/// The narrowest a Mac's window has two columns in (docs/mac-app.md). Narrower it has one, as an iPhone has.
+export const MAC_COLUMNS = 760
+
+/// The app's layout: the shared table, by the width the system's one-sided column leaves, and the upright Duo's. `mac` is a
+/// window on a Mac, which is dragged to any size: how tall it is has no say in its columns until it is a phone's on its side.
+export function appLayoutOf(width: number, height: number, insets: Pick<Insets, 'left' | 'right'>, mac = false): Layout {
+  if (mac && width < MAC_COLUMNS) return layoutOf(Math.min(width, DOCK_MIN - 1), height)
   const room = width - Math.abs(insets.left - insets.right)
   if (width < UPRIGHT_DOCK.width || room < UPRIGHT_DOCK.room || room >= DOCK_MIN || height < UPRIGHT_DOCK.height) {
     const layout = layoutOf(room, height)

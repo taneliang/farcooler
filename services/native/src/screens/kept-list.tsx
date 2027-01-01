@@ -30,6 +30,8 @@
 /// - In a turn that height may be heard before the list's new size, and more than once. Read again at once, the place was
 ///   the line at the new header's foot in the old shape, and Needs you came back a row off (ov-2300). So it is read once the
 ///   height has stood for as long as a turn may take, and a new size before that puts the list back by the place it had.
+/// - Taken down and made again in one go, as what is opened is when a display folds, it is held at its place from the first
+///   (left-at.ts, ov-2285).
 /// - A list at rest has no row to be put back by, and was left alone in a turn. On a Mac, made wider or taller, the Board and
 ///   Landings stayed scrolled by what the system had moved them as their headers were laid out again, and at a hundred
 ///   milliseconds between scrolls not all of those are heard. So rest under a header is held as a row is (ov-2305).
@@ -43,8 +45,10 @@ import { FlatList, Platform, View, type FlatListProps, type LayoutChangeEvent, t
 import { PaneShows } from '../shared/shows'
 import { useCovered } from './header'
 import { drawnTo, edgeOf, placeAt, resized, revealAt, sameBefore, type Drawn, type Place, type Rows } from './kept-place'
+import { useLeft } from './left-at'
 import { Near, NearRow } from './near'
 import { useOnShow } from './on-show'
+import { SPLIT } from './split'
 
 /// How long after a turn or a return the rows go on being laid out, from the last that was. Two frames drawn after it are
 /// waited for too: a slow phone, busy making rows, is late with this timer, and says how tall they are only after it (ov-2170).
@@ -61,7 +65,7 @@ const IN_VIEW = { viewAreaCoveragePercentThreshold: 0, minimumViewTime: 100 }
 type Event = NativeSyntheticEvent<NativeScrollEvent>
 
 /// How often the list this is round was asked back to its top, by another press of its tab (wiring/place.ts). iOS's own bar
-/// does that by itself.
+/// does that by itself, but not for a list in a split view (split.ts).
 export const ListTop = createContext(0)
 
 export interface KeptListHandle {
@@ -187,7 +191,7 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
   useEffect(() => {
     if (topped.current === top) return
     topped.current = top
-    if (Platform.OS !== 'ios') toRest()
+    if (Platform.OS !== 'ios' || SPLIT) toRest()
   }, [top, toRest])
   // Before anything below puts the list anywhere by it.
   useLayoutEffect(() => {
@@ -211,6 +215,12 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
       }, SETTLE_MS)
     }
   }, [at, covered, toRest, settle, take, release])
+  // First of all, as a turn: what is measured is this list's own, and the place is the one before it's.
+  useLeft<Place>(rest.testID, () => at.place, useCallback((place: Place) => {
+    Object.assign(at, { place, resting: false, turned: true })
+    keepWhole()
+    if (!at.away) hold()
+  }, [at, keepWhole, hold]))
   // Before it is drawn. Where it scrolls as it goes, meanwhile and as it comes is the system's doing and not the person's.
   useLayoutEffect(() => {
     if (shown && at.away) {

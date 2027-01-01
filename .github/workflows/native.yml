@@ -13,10 +13,10 @@
 #   Then the native tab bar and the native list (ov-2088, src/wiring/tabs.tsx and src/test-setup/Rows.tsx), by a UI test.
 # - ios-frame: only when asked for (shell_shots), pictures of the app on iPhone Duo's Simulator, folded and open, both ways up (ov-2060, ov-2230).
 # - mac: only when asked for (mac), the Mac app (ov-2260): the same project built with Mac Catalyst, unsigned, opened on its chat
-#   and four lists at three widths, its menus, paste, drop, copy and keys tried, and each native part asked whether it works there. That run skips ios-simulator, so it is one Mac job still, and
+#   and four lists at three widths, its two columns dragged, hidden and narrowed (ov-2285), its menus, paste, drop, copy and keys tried, and each native part asked whether it works there. That run skips ios-simulator, so it is one Mac job still, and
 #   android, so it is over when the Mac is (ov-2278). It keeps npm's and CocoaPods' downloads, and nothing compiled.
 # - split-app and split-ios: only when a device is named (split_view), the trial of the system's own split view (ov-2274), built and then
-#   walked on that one: duo, ipad-13 or phone. With `mac` the mac job does both on the Mac instead of taking its pictures.
+#   walked on that one: duo, ipad-13 or phone, after the app as it ships (ov-2285). With `mac` the mac job does both on the Mac instead of taking its pictures.
 #   Either skips ios-simulator and android too.
 # - android: builds the release APK, also as a test build, on a Linux runner with
 #   KVM and walks it on an emulator (ov-2043): the Keystore session key, a passkey through a
@@ -545,7 +545,9 @@ jobs:
             ${{ runner.temp }}/split/xcodebuild.log
           if-no-files-found: ignore
 
-  # The walk with one bar first, the one we would ship, and what it saw uploaded before the walk with both begins.
+  # The app as it ships first (ov-2285), and what it saw uploaded before the next walk begins: the trial with one bar. An iPad
+  # ships with our own columns, and there the next asks the app for the system's. Both iPad runs that began with the system's
+  # hung the Mac, and nothing was left of them.
   # scripts/ios-shoot.mjs says each step as it starts and holds it to its time, and its own to FC_SECONDS.
   split-ios:
     name: The split view's trial on one device
@@ -576,13 +578,33 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/pack"
           tar -xzf "$RUNNER_TEMP/split-app.tar.gz" -C "$RUNNER_TEMP/pack"
-      - name: Walk it with one bar
+      - name: Walk the app as it ships
         timeout-minutes: 20
         env:
-          FC_BARS: one
+          FC_BARS: app
           FC_SECONDS: '1140'
           FC_KEEP: '1'
         run: |
+          code=0
+          scripts/ios-shell-shots.sh split "$RUNNER_TEMP/pack/App.app" "$RUNNER_TEMP/pack/tests" "$RUNNER_TEMP/split-app" "$DEVICE" || code=$?
+          cat "$RUNNER_TEMP/split-app/split.md" >> "$GITHUB_STEP_SUMMARY" || true
+          exit "$code"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        timeout-minutes: 2
+        with:
+          name: split-${{ inputs.split_view }}-app
+          overwrite: true
+          path: ${{ runner.temp }}/split-app
+          if-no-files-found: ignore
+      - name: Walk the trial with one bar, or an iPad on the system's columns
+        if: ${{ !cancelled() && steps.unpack.outcome == 'success' }}
+        timeout-minutes: 11
+        env:
+          FC_BARS: one
+          FC_SECONDS: '600'
+        run: |
+          [ "$DEVICE" != ipad-13 ] || export FC_BARS=system
           code=0
           scripts/ios-shell-shots.sh split "$RUNNER_TEMP/pack/App.app" "$RUNNER_TEMP/pack/tests" "$RUNNER_TEMP/split-one" "$DEVICE" || code=$?
           cat "$RUNNER_TEMP/split-one/split.md" >> "$GITHUB_STEP_SUMMARY" || true
@@ -591,28 +613,9 @@ jobs:
         if: always()
         timeout-minutes: 2
         with:
-          name: split-${{ inputs.split_view }}-one-bar
+          name: split-${{ inputs.split_view }}-${{ inputs.split_view == 'ipad-13' && 'system' || 'one-bar' }}
           overwrite: true
           path: ${{ runner.temp }}/split-one
-          if-no-files-found: ignore
-      - name: Walk it with both bars
-        if: ${{ !cancelled() && steps.unpack.outcome == 'success' }}
-        timeout-minutes: 11
-        env:
-          FC_BARS: both
-          FC_SECONDS: '600'
-        run: |
-          code=0
-          scripts/ios-shell-shots.sh split "$RUNNER_TEMP/pack/App.app" "$RUNNER_TEMP/pack/tests" "$RUNNER_TEMP/split-both" "$DEVICE" || code=$?
-          cat "$RUNNER_TEMP/split-both/split.md" >> "$GITHUB_STEP_SUMMARY" || true
-          exit "$code"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
-        timeout-minutes: 2
-        with:
-          name: split-${{ inputs.split_view }}-both-bars
-          overwrite: true
-          path: ${{ runner.temp }}/split-both
           if-no-files-found: ignore
 
   android:

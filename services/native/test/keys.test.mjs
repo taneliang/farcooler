@@ -190,7 +190,7 @@ test('the prebuild adds the menu\'s questions to Expo\'s AppDelegate, once', () 
   const template = execFileSync('tar', ['-xOzf', resolve(app, 'node_modules/expo/template.tgz'), 'package/ios/HelloWorld/AppDelegate.swift'], { encoding: 'utf8' })
   const { keys } = require('../keys-plugin.js')
   const made = keys(template)
-  for (const line of ['internal import FcDevice', 'override func buildMenu', 'override func canPerformAction', '@objc func fcKeyCommand']) assert.ok(made.includes(line), line)
+  for (const line of ['internal import FcDevice', 'override func buildMenu', 'override func canPerformAction', 'override func validate', '@objc func fcKeyCommand']) assert.ok(made.includes(line), line)
   // Nothing of ours is asked for ahead of the system's own keys (ov-2328).
   assert.ok(!made.includes('keyCommands'))
   assert.equal(keys(made), made)

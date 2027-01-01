@@ -44,6 +44,11 @@ public final class FcKeys: NSObject {
       let check = UICommand(title: "Check for Updates…", action: FcKeys.action, propertyList: MacUpdates.command)
       builder.insertSibling(UIMenu(title: "", options: .displayInline, children: [check]), afterMenu: .about)
     }
+    // In place of the system's, which hides the sidebar for good (MacSidebar.swift).
+    builder.remove(menu: .sidebar)
+    let sidebar = UIKeyCommand(title: "Show Sidebar", action: FcKeys.action, input: "s", modifierFlags: [.control, .command],
+                               propertyList: MacSidebar.command)
+    builder.insertChild(UIMenu(title: "", options: .displayInline, children: [sidebar]), atStartOfMenu: .view)
     #endif
     var after = UIMenu.Identifier.view
     for (name, title) in [("go", "Go"), ("workspace", "Workspace"), ("message", "Message")] {
@@ -88,6 +93,7 @@ public final class FcKeys: NSObject {
   public func can(_ sender: Any?) -> Bool {
     #if targetEnvironment(macCatalyst)
     if (sender as? UICommand)?.propertyList as? String == MacUpdates.command { return true }
+    if (sender as? UICommand)?.propertyList as? String == MacSidebar.command { return MainActor.assumeIsolated { MacSidebar.hidden != nil } }
     #endif
     guard let id = (sender as? UICommand)?.propertyList as? String, let key = keys.first(where: { $0.id == id }) else { return false }
     if !key.enabled { return false }
@@ -103,6 +109,15 @@ public final class FcKeys: NSObject {
     return key.typing && text.markedTextRange == nil
   }
 
+  /// A command's words as its menu is drawn, where they go by what is on show.
+  public func name(_ command: UICommand) {
+    #if targetEnvironment(macCatalyst)
+    if command.propertyList as? String == MacSidebar.command {
+      command.title = MainActor.assumeIsolated { MacSidebar.hidden } ?? true ? "Show Sidebar" : "Hide Sidebar"
+    }
+    #endif
+  }
+
   private func inWeb(_ responder: UIResponder) -> Bool {
     var view = responder as? UIView
     while let at = view {
@@ -116,6 +131,7 @@ public final class FcKeys: NSObject {
     guard let id = sender.propertyList as? String else { return }
     #if targetEnvironment(macCatalyst)
     if id == MacUpdates.command { return MainActor.assumeIsolated { MacUpdates.check() } }
+    if id == MacSidebar.command { return MainActor.assumeIsolated { MacSidebar.toggle() } }
     #endif
     heard?(id)
   }

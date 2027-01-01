@@ -23,6 +23,7 @@ import { Ticket, type MenuAction } from '../shared/Ticket'
 import { useTheme } from '../shared/theme'
 import { ColumnSides } from './column'
 import { shrinks, titled } from './large-title'
+import { useLeftScroll } from './left-at'
 import { useOnShow } from './on-show'
 import { useReveals } from './reveal'
 import { Edge, FADE } from './faded'
@@ -104,9 +105,10 @@ export function TicketScreen(props: TicketScreenProps): ReactNode {
 function Top({ room, most, children }: { room: number; most?: number; children: ReactNode }): ReactNode {
   const box = useRef<ComponentRef<typeof View>>(null), list = useRef<ComponentRef<typeof ScrollView>>(null)
   const { onScroll, reveals } = useReveals(y => list.current?.scrollTo({ y, animated: false }), box)
+  const left = useLeftScroll('ticket-top', list)
   return (
     <View ref={box} style={[styles.over, { maxHeight: most }]}>
-      <ScrollView ref={list} testID="ticket-top" onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={styles.words} keyboardShouldPersistTaps="handled">
+      <ScrollView ref={list} testID="ticket-top" {...left} onScroll={event => { left.onScroll(event); onScroll(event) }} scrollEventThrottle={16} contentContainerStyle={styles.words} keyboardShouldPersistTaps="handled">
         <PageRoom.Provider value={room}>{reveals(children)}</PageRoom.Provider>
       </ScrollView>
       <Edge at="bottom" />

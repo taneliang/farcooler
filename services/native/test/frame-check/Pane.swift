@@ -65,6 +65,14 @@ public enum Fault: String {
   /// XCTest can't quit the app, as on a tired Mac, and `simctl terminate` can (ov-2330); or does only when asked twice; or can't.
   /// Or `simctl terminate` hangs, the first of each two times or every time.
   case lingers, stubborn, unkillable, hangs, wedged
+  /// The app's own: the strip goes out of sight with a list that is hidden (ov-2285).
+  case stripless
+  /// The same: a ticket read half-way is at its newest note once it is folded.
+  case rewound
+  /// The same: its split view has no columns, as in run 53007262125.
+  case empty
+  /// To XCTest the app is upright, whichever way its window is.
+  case stale
 }
 
 @MainActor public final class Pane {

@@ -74,6 +74,7 @@
       "expo-notifications",
       "./notify-extension",
       "./keys-plugin",
+      "./split-plugin",
       "./gradle-pins",
       "./release-profile"
     ],

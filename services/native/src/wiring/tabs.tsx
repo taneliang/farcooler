@@ -2,7 +2,7 @@
 ///
 /// - iPhone: the system's tab bar, in the material the system gives it, and
 ///   large titles that shrink on scroll (screens/header.tsx). iPhone Duo's bar
-///   goes to the side by itself. From iOS 26 the strip is its accessory (strip.tsx).
+///   goes to the side by itself. From iOS 26 the strip is its accessory, with one column (strip.tsx).
 /// - iPad: the system's bar at the top, which opens to its sidebar. A Mac has the sidebar.
 /// - Android: Material's navigation bar and top app bar. Where the layout has
 ///   its navigation at the side, the bar is hidden and ours is there (nav.tsx):
@@ -76,7 +76,8 @@ export function AppTabs({ app, ours, pages, pageLayout, columns, size, onFree, k
       // Material's own roles, which its bar here doesn't take by itself. On iOS a color would turn the system's material off.
       ...(!IOS && { tabBarInactiveTintColor: t.textMuted, tabBarActiveIndicatorColor: t.accentSoft, tabBarLabelVisibilityMode: 'labeled' }),
       tabBarStyle: IOS ? undefined : { backgroundColor: t.bgCard, display: ours ? 'none' : 'flex' },
-      ...(ACCESSORY && { bottomAccessory: ({ placement }: { placement: 'regular' | 'inline' }) => <Strip {...app} small={placement === 'inline'} /> }),
+      // With two columns it is the list's (shell.tsx), and this would be across both.
+      ...(ACCESSORY && !columns && { bottomAccessory: ({ placement }: { placement: 'regular' | 'inline' }) => <Strip {...app} small={placement === 'inline'} /> }),
     }}>
       {TAB_IDS.map(tab => (
         <Bar.Screen key={tab} name={tab} options={{ title: tabTitle(words, tab), tabBarIcon: tabBarIcon(PLACE_OF[tab]), tabBarBadge: (tab === 'NeedsTab' && count) || undefined }}>

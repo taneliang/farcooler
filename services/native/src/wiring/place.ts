@@ -23,6 +23,7 @@ import { addressShowing, arrive, type Kept } from '../mac/address'
 import { MAC } from '../mac/is'
 import { keepHad, readHad } from '../mac/kept'
 import { addressOf, type RunnerSource } from '../runner/source'
+import { SPLIT } from '../screens/split'
 import { testSetup } from '../test-setup'
 import { asking, startsWith } from './asking'
 import { known, namedNow, needsRead, unnamedIn } from './known'
@@ -179,12 +180,13 @@ export function usePlace({ source, glacier, workspace, columns, first }: {
     if (held.read().at !== null && held.read().spaces[held.read().at!].place === place) setTops(was => ({ ...was, [place]: (was[place] ?? 0) + 1 }))
     act(s => tapTab(s, place))
   }, [held, act])
-  /// A press on the system's bar, before the navigator has moved. iOS closes what is over the list by itself, and says so.
+  /// A press on the system's bar, before the navigator has moved. iOS closes what is over the list by itself, and says so,
+  /// but its bar looks for the tab's own stack, and finds none in a split view.
   const pressed = useCallback((name: string | undefined): void => {
     const place = PLACE_OF[name as TabId], s = held.read()
     gone.current = true
     later.current = null
-    if (Platform.OS !== 'ios' && s.at !== null && s.spaces[s.at].place === place) tab(place)
+    if ((Platform.OS !== 'ios' || SPLIT) && s.at !== null && s.spaces[s.at].place === place) tab(place)
   }, [held, tab])
 
   /// The strip's Ask: the chat, with its message starting with the ticket on show. With none on show the message is let be.

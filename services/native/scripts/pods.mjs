@@ -107,10 +107,12 @@ function spellings(app) {
     add(basename(file, '.podspec.json'), text, text.replace(/\[\s*\n\s*\]/g, '[]').replace(/\{\s*\n\s*\}/g, '{}'))
   }
   const podfile = readFileSync(join(app, 'ios/Podfile'), 'utf8')
-  add(PODFILE, podfile, testBuild() ? podfile.replace(/^target '(\w+)Test' do$/m, "target '$1' do") : podfile)
+  add(PODFILE, podfile, testBuild() ? real(podfile) : podfile)
   return all
 }
 const PODFILE = 'PODFILE CHECKSUM'
+/// A test build's Podfile as the real app's.
+export const real = podfile => podfile.replace(/^target '(\w+)Test' do$/m, "target '$1' do")
 
 /// `lock` with each checksum in `spellings` put in the other spelling. One that is in neither stays.
 function respell(app, lock, from, to) {

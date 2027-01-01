@@ -23,6 +23,7 @@ export interface Projected {
 /// How little the stand-in has, which only the screenshot scripts say (`localStorage['fc.quiet']`, as fold.web.tsx's fold,
 /// and on an iPhone `-fcQuiet` at launch, in a test build):
 /// `one`, a single question waits; `needs`, nothing waits on the owner while agents work; `all`, no agent works either, and no list has anything.
+/// `long`, all that it has, and tickets longer than any window, to be read half-way.
 const quietly = (): string | null => testSetup?.quiet ?? (typeof localStorage === 'undefined' ? null : localStorage.getItem('fc.quiet'))
 
 /// A decision, and nothing after it.
@@ -32,7 +33,7 @@ const one = (needs: string): string => {
 }
 
 export function fixtureRunner(made: Projected): MemoryRunner {
-  const quiet = quietly()
+  const said = quietly(), long = said === 'long', quiet = long ? null : said
   const projected: Projected = quiet === 'all' ? { needs: '{}', board: JSON.stringify({ changes: { group: JSON.parse(made.board).changes.group } }), landings: '{}' } : quiet ? { ...made, needs: quiet === 'one' ? one(made.needs) : '{}' } : made
   const changes = (json: string): Changes => (JSON.parse(json) as { changes?: Changes }).changes ?? {}
   const runner = new MemoryRunner()
@@ -49,7 +50,7 @@ export function fixtureRunner(made: Projected): MemoryRunner {
   runner.push({ kind: 'thread', terminal: ORCHESTRATOR }, { row: { put: orchestratorThread() } } as Changes)
   const now = Date.now()
   runner.push({ kind: 'thread', terminal: BUILDER }, { row: { put: builderThread(now) } } as Changes)
-  for (const { id, page, notes } of ticketPages(now)) runner.push({ kind: 'ticket', id }, { page: { put: [page] }, note: { put: notes } } as Changes)
+  for (const { id, page, notes } of ticketPages(now, long)) runner.push({ kind: 'ticket', id }, { page: { put: [page] }, note: { put: notes } } as Changes)
   runner.push({ kind: 'changed', ticket: 't-1951', worktree: 'wt-t-1951' }, { changed: { put: [{ id: 't-1951', v: 1, files: 2 }] } } as Changes)
   runner.onWrite = async write => {
     if (write.action === 'answer') runner.push({ kind: 'needs' }, { need: { drop: [write.need] } })

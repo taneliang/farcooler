@@ -129,6 +129,11 @@ function menuItems(entries: readonly Choice[], onSelect: (id: string) => void): 
   }
   return items
 }
+/// What is opened has it at its header's start while the person has the list beside it hidden (wiring/columns.tsx): the
+/// split view's own button is in a bar that ours takes the place of.
+export const showsList = (title: string, onPress: () => void): NativeStackNavigationOptions => ({
+  unstable_headerLeftItems: () => [{ type: 'button', label: title, accessibilityLabel: title, identifier: 'show-list', icon: { type: 'sfSymbol', name: ICONS['panel-left'].ios }, onPress }],
+})
 export const noHeaderButton: NativeStackNavigationOptions = { headerRight: undefined, unstable_headerRightItems: undefined }
 
 function DrawnMenu({ of, title, id, entries, onSelect }: HeaderMenu): ReactNode {

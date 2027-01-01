@@ -13,8 +13,11 @@ export const WORKED = 't-1951'
 const LINKS = { files: 'Files', changes: 'Changes', loading: 'Loading…' }
 const TABS = [{ id: 'activity', label: 'Activity' }, { id: 'terminal', label: 'Terminal' }, { id: 'brief', label: 'Brief' }, { id: 'changes', label: 'Changes' }]
 
-/// Each ticket the Board or Needs you names, as its page.
-export function ticketPages(now: number): { id: string; page: object; notes: object[] }[] {
+/// Enough to be read half-way on the largest display, each line of its own words: some wrap in one column and not in the other.
+const many = (of: string): string[] => Array.from({ length: 60 }, (_, i) => `${of} ${i + 1}: ${'the tab is read from the address, '.repeat(1 + i % 4)}and then kept.`)
+
+/// Each ticket the Board or Needs you names, as its page. `long` gives each more notes, and a longer Brief, than any window shows.
+export function ticketPages(now: number, long = false): { id: string; page: object; notes: object[] }[] {
   const tickets = new Map<string, { id: string; key: string; title: string }>()
   for (const { task } of needsList(now).items as { task: { id: string; key: string; title: string } }[]) tickets.set(task.id, task)
   for (const { id, key, title } of boardRead(now).summaries as { id: string; key: string; title: string }[]) if (!tickets.has(id)) tickets.set(id, { id, key, title })
@@ -32,13 +35,13 @@ export function ticketPages(now: number): { id: string; page: object; notes: obj
         brief: [
           { id: 'intent', title: 'Intent', lines: ['The Board opens on the tab it was left on, so a reload doesn\'t lose your place.'] },
           { id: 'acceptance', title: 'Done when', criteria: [{ text: 'A reload keeps the tab', met: true }, { text: 'A link to a tab still wins', met: false }] },
-          { id: 'constraints', title: 'Constraints', lines: ['The tab is the address\'s, not a cookie\'s', 'No new words'] },
+          { id: 'constraints', title: 'Constraints', lines: ['The tab is the address\'s, not a cookie\'s', 'No new words', ...(long ? many('Line') : [])] },
           { id: 'waiting', title: 'Waiting on', lines: ['Nothing.'], quiet: true },
         ],
       },
-      notes: worked
+      notes: [...(long ? many('Note') : []).map((text, i) => ({ id: `${id}-m${i}`, v: 1, ticket: id, at: now - (300 - i) * MINUTE, text, by: 'Note · progress' })), ...(worked
         ? [{ id: `${id}-n1`, v: 1, ticket: id, at: now - 21 * MINUTE, text: 'Step 2 of 4 done: the tab is read from the address', by: 'Note · progress', done: true }]
-        : [{ id: `${id}-n1`, v: 1, ticket: id, at: now - 40 * MINUTE, text: 'Filed from the plan', by: 'Note · orchestrator', quiet: true }],
+        : [{ id: `${id}-n1`, v: 1, ticket: id, at: now - 40 * MINUTE, text: 'Filed from the plan', by: 'Note · orchestrator', quiet: true }])],
     }
   })
 }

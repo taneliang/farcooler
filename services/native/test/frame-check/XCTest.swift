@@ -107,7 +107,7 @@ struct Node: XCUIElementSnapshot {
   public func typeText(_ text: String) { pane.type(text) }
   public func press(forDuration: TimeInterval) {}
   public var value: Any? { id.hasSuffix("-box") ? pane.typed : nil }
-  public func snapshot() throws -> XCUIElementSnapshot { pane.sync(); return id == "pane-thread" ? pane.list() : pane.snapshot() }
+  public func snapshot() throws -> XCUIElementSnapshot { pane.sync(); if id == "ticket-activity", let split { return split.ticket() }; return id == "pane-thread" ? pane.list() : pane.snapshot() }
   public var debugDescription: String { "what XCTest saw" }
   public var frame: CGRect { pane.sync(); return split?.frame(id) ?? (id.hasSuffix("-box") ? CGRect(x: pane.box.minX, y: pane.box.maxY - pane.boxTall, width: pane.box.width, height: pane.boxTall) : id == "rows-said" ? pane.rowsSaid : id == "column-list" ? pane.column : pane.screen) }
   /// Where a finger takes the chat by is its foot, and its head.
@@ -134,11 +134,15 @@ struct Node: XCUIElementSnapshot {
     let said = { (name: String) in self.launchArguments.firstIndex(of: name).map { self.launchArguments[$0 + 1] } }
     pane.launch(said("-fcRun") ?? "", quiet: said("-fcQuiet") != nil)
     pane.measured = said("-fcRise") ?? ""
-    split = said("-fcSplit").map(SplitPane.init)
+    split = (said("-fcSplit") ?? (ProcessInfo.processInfo.environment["FC_SPLIT"].flatMap { ["app", "system"].contains($0) ? $0 : nil })).map(SplitPane.init)
   }
   public var keyboards: XCUIElementQuery { XCUIElementQuery(id: "keyboard") }
   public var tabBars: XCUIElementQuery { XCUIElementQuery(id: "") }
   public override func coordinate(withNormalizedOffset by: CGVector) -> XCUICoordinate { XCUICoordinate(at: CGPoint(x: frame.width * by.dx, y: frame.height * by.dy)) }
+  public override var frame: CGRect {
+    let real = super.frame
+    return pane.fault == .stale ? CGRect(x: 0, y: 0, width: min(real.width, real.height), height: max(real.width, real.height)) : real
+  }
   public enum State { case notRunning, runningForeground }
   public var state: State { pane.running ? .runningForeground : .notRunning }
   /// Only for one that is to end: a little of the time that is given.
@@ -162,7 +166,7 @@ public struct XCUIGestureVelocity: Sendable { public static let `default` = XCUI
   public func withOffset(_ by: CGVector) -> XCUICoordinate { XCUICoordinate(at: CGPoint(x: at.x + by.dx, y: at.y + by.dy)) }
   public func press(forDuration: TimeInterval, thenDragTo to: XCUICoordinate) { split?.drag(from: at, to: to.at) }
   public func press(forDuration: TimeInterval, thenDragTo to: XCUICoordinate, withVelocity: XCUIGestureVelocity, thenHoldForDuration: TimeInterval) {
-    pane.drag(from: at, to: to.at)
+    if let split { split.drag(from: at, to: to.at) } else { pane.drag(from: at, to: to.at) }
   }
 }
 

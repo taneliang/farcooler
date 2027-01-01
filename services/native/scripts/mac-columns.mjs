@@ -1,0 +1,132 @@
+// The app's two columns in the system's split view on a Mac (ov-2285), after the pictures of `open`: what a person does to
+// them, by the mouse and the keys, each step a picture, columns-<n>-<step>.png. Run by mac-shoot.mjs.
+//
+// It fails where a person would be stuck: no way to the chat or back to a list that is hidden, a sidebar that doesn't come back, a ticket gone as the
+// window narrows or widens, or read from elsewhere, no way back to the list there, or an edge that can't be dragged.
+
+import { join } from 'node:path'
+
+import { ROW } from './split-mac.mjs'
+
+const S = 1 // the key's virtual code
+const COLUMN = 'column-list', SHOW = 'Show the list', ASK = 'strip-ask', BACK = ['BackButton', 'Back']
+/// Each by one thing that only it has. A list under a page of one column may say it is there, so that is
+/// never asked: `back` is, which only one column has.
+const PARTS = { list: [ROW, 'the list'], column: [COLUMN, 'the list\'s column'], ticket: ['ticket-box', 'the ticket'], chat: ['pane-box', 'the chat'], strip: [ASK, 'the strip'], show: [SHOW, `'${SHOW}'`], back: [BACK, 'Back'] }
+/// Where the mouse takes an edge isn't said. It took it 16 past a row, which is the column's end (run 53034492277). Short of
+/// that is the list's scroll bar, so those are last.
+const PAST = [0, 1, 2, 3, 4, 6, 8, -1, -2]
+
+export async function columns({ launch, ask, call, until, sleep, settle, fail, out }) {
+  let pid, shape, count = 0, edge = 0
+  const open = async (...more) => {
+    const opened = await launch('board', ...more)
+    if (!opened.start?.ok) throw new Error(`the core ${opened.start ? `said ${opened.start.text}` : 'never answered'}`)
+    pid = opened.pid
+    await until(20, () => where(ROW) !== null)
+  }
+  const size = (width, height) => { [shape] = ask('size', pid, width, height) }
+  /// Where something is in the window, or null when it isn't on show.
+  const where = name => ask('where', pid, name)[0].frame
+  const step = async (name, act, wants = {}) => {
+    try {
+      await act()
+      await sleep(settle)
+      call('screencapture', ['-x', '-o', `-l${shape.id}`, join(out, `columns-${++count}-${name.replaceAll(/[^\w]+/g, '-')}.png`)])
+      for (const [what, want] of Object.entries(wants)) {
+        const [ids, called] = PARTS[what], is = [ids].flat().some(id => where(id) !== null)
+        if (is !== want) fail(`columns, ${name}: ${called} is ${is ? '' : 'not '}on show`)
+      }
+    } catch (error) { fail(`columns, ${name}: ${error.message}`) }
+  }
+  const key = () => ask('key', pid, S, 'control', 'command')
+  /// Which of a long ticket's numbered notes (src/fixture-ticket.ts) is the first on show in its Activity.
+  const note = () => ask('texts', pid, 'ticket-activity').map(({ text, top, height, of }) => ({ n: Number(/^Note (\d+):/.exec(text)?.[1]), top, end: top + height, of }))
+    .filter(({ n, top, end, of }) => n && end > 20 && top < of).sort((a, b) => a.top - b.top)[0]?.n ?? null
+  let place = null
+  const reads = when => {
+    if (place === null) return
+    const now = note()
+    console.log(`columns: ${when}, the ticket is read from note ${now}, and was from ${place}`)
+    if (now === null || Math.abs(now - place) > 1) fail(`columns, ${when}: the ticket was read from note ${place}, and is now from ${now ?? 'none'}`)
+  }
+  const click = name => () => ask('click', pid, name)
+
+  await open()
+  await step('1280 wide', () => size(1280, 832), { list: true, strip: true })
+  await step('a ticket opened', click(ROW), { list: true, ticket: true, strip: true })
+  // The mouse can take a scroll bar for the edge, and then the row is gone and the list is as wide as it was. So it goes by the column.
+  const dragged = async (from, to) => { ask('drag', pid, from, 400, to); await sleep(settle); return where(COLUMN) }
+  await step('the edge of the list dragged', async () => {
+    const [x, , wide] = where(COLUMN)
+    for (const past of PAST) {
+      const now = (await dragged(x + wide + past, x + wide + past + 60))?.[2]
+      if (now === undefined || now <= wide) continue
+      edge = past
+      console.log(`columns: the edge, held ${past} points past the list's column, made it ${now - wide} points wider`)
+      return
+    }
+    throw new Error(`held at each of ${PAST.join(', ')} points past the list's column, it did not move`)
+  }, { column: true, ticket: true, strip: true })
+  // Its key is the navigation's, as in docs/mac-app.md. The list stays, and moves to the window's side. The system lays the list's
+  // column under the sidebar, so its start is 0 either way (run 53054066605): the list is measured by where it ends.
+  const ends = () => { const at = where(COLUMN); return at && at[0] + at[2] }
+  let end = null, bare = null
+  await step('the sidebar hidden', async () => {
+    end = ends()
+    key()
+    await sleep(settle)
+    bare = ends()
+    if (bare === null || bare > end - 100) throw new Error(`the list ended at ${end}, and with the sidebar hidden ends at ${bare ?? 'nowhere: it is not on show'}`)
+  }, { column: true, ticket: true, strip: true })
+  await step('the sidebar again', async () => {
+    key()
+    await sleep(settle)
+    const now = ends()
+    if (now === null || Math.abs(now - end) > 2) throw new Error(`the sidebar did not come back: the list ended at ${end} beside it and at ${bare} without, and now at ${now ?? 'nowhere'}`)
+  }, { column: true, ticket: true, strip: true })
+  // Whether the system hides a list dragged shut is its own to say. If it does, nobody may be stuck there.
+  let gone = false
+  await step('the list dragged shut', async () => {
+    // To just past where the list starts: with no sidebar that is the window's side, so `bare` is how wide it is.
+    const from = ends(), now = await dragged(from + edge, from - (bare ?? from) + 20)
+    gone = now === null
+    console.log(`columns: dragged shut, the list ${gone ? 'is hidden' : `ends at ${now[0] + now[2]}, from ${from}`}`)
+  }, { ticket: true, strip: true })
+  if (gone) {
+    await step('the list hidden', () => {}, { column: false, show: true, strip: true })
+    await step('the list by its button', click(SHOW), { column: true, ticket: true, show: false, strip: true })
+  }
+  await step('Ask', click(ASK), { chat: true })
+
+  // Under 760 there is one column (docs/mac-app.md), the ticket over its list with the system's Back. Opened again, so that
+  // nothing above spoils it, with a long ticket, read half-way: it is read on from there however wide the window is.
+  await open('-fcQuiet', 'long')
+  await step('1280 wide again', () => size(1280, 832), { list: true })
+  await step('a ticket opened again', click(ROW), { ticket: true })
+  await step('the ticket read half-way', async () => {
+    const newest = note()
+    ask('scroll', pid, 'ticket-activity', 900)
+    await sleep(settle)
+    place = note()
+    if (place === null || place === newest) { place = null; throw new Error(`its notes did not move from ${newest ?? 'none'}`) }
+  }, { ticket: true })
+  await step('760 wide', () => size(760, 760), { list: true, ticket: true, strip: true, back: false })
+  await step('700 wide', () => size(700, 760), { ticket: true, show: false, back: true })
+  reads('700 wide')
+  await step('1280 wide once more', () => size(1280, 832), { list: true, ticket: true, strip: true })
+  reads('1280 wide')
+  await step('600 wide', () => size(600, 760), { ticket: true, show: false, back: true })
+  reads('600 wide')
+  await step('Back, at 600', () => {
+    // The system's own, whose name on a Mac isn't known here.
+    const back = BACK.find(name => where(name) !== null)
+    if (!back) throw new Error(`there is no way back: nothing on show is ${BACK.join(' or ')}, and the buttons at the top are ${
+      ask('read', pid).filter(({ role, frame }) => role === 'AXButton' && frame?.[1] < 160).map(({ words }) => words.join(', ')).join('; ') || 'none'}`)
+    ask('click', pid, back)
+  }, { list: true, ticket: false, strip: true })
+  await step('the ticket, at 600', click(ROW), { ticket: true })
+  await step('1280 wide at last', () => size(1280, 832), { list: true, ticket: true, strip: true })
+  // In run 53054066605 the ticket's page was still faint over the list there. By now the system has to be done with it.
+  await step('1280 wide, and left alone', () => sleep(2 * settle), { list: true, ticket: true, strip: true })
+}

@@ -25,11 +25,13 @@
 // FC_SET_STARTED (seconds since 1970): when the set began, if not now.
 // FC_LIMITS ("boot=1,turn=2"): other limits, for test/ios-frame.test.mjs.
 // FC_LOCAL_PORT: another port for the local log that `split` reads, for the same test.
-// FC_BARS ("one"): the walks that `split` takes, of `one` and `both`. FC_SECONDS: the time that it has for each size.
+// FC_BARS ("one"): the walks that `split` takes, of `one` and `both`, `app`: the app as it ships (ov-2285), and
+// `system`: the same, asked to have the system's columns where it has ours, as on an iPad.
+// FC_SECONDS: the time that it has for each size.
 // FC_KEEP: its Simulator stays up, for the next walk.
 // FC_CLOCK (40): seconds that pass here in each real one, so that test can replay a slow Mac.
 
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { cpus, loadavg } from 'node:os'
 import { basename, join, resolve } from 'node:path'
@@ -67,6 +69,17 @@ export const LIMITS = {
 export const USABLE_LOAD = 8
 /// And with this much memory free, or free for the asking: `available`, below.
 export const USABLE_MB = 500
+/// The most memory that the app or its UI test may take. GitHub's Mac has 7 GB: with that gone it answers nothing, its steps'
+/// own limits too, and the pictures already taken are lost with it (run 53034682917, an iPad).
+export const MOST_MB = 2500
+/// Of what `ps -Ao pid,rss,comm` says, the one of a test's two programs that has the most memory.
+export function biggest(said, app) {
+  return said.split('\n').flatMap(line => {
+    const [, pid, kb, command] = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line) ?? []
+    const who = command?.includes(`/${app}/`) ? 'the app' : command?.includes('/Frame-Runner.app/') ? 'the UI test' : null
+    return who ? [{ who, pid: Number(pid), mb: Math.round(kb / 1024) }] : []
+  }).sort((a, b) => b.mb - a.mb)[0]
+}
 /// Seconds that the wait for a usable Mac leaves for the pictures: iPhone Duo's 40, by an estimate of 5 launches, 20
 /// poses, 20 changes of look and 40 pictures.
 export const PICTURES_SECONDS = 420
@@ -103,6 +116,8 @@ export const SPLIT_SEEN = [
   ['the chat, typed in', 'the chat isn\'t open', said => said.chat],
   ['the chat, folded or turned', 'the chat isn\'t open', said => said.chat],
 ]
+/// The walks of the app itself, and not of the trial's window.
+const SHIPPED = new Set(['app', 'system'])
 /// The local test setup, which the app sends its notes to (src/test-setup/note.ts).
 const PORT = Number(process.env.FC_LOCAL_PORT ?? 8787)
 const notes = async () => { try { return await (await fetch(`http://127.0.0.1:${PORT}/log`, { signal: AbortSignal.timeout(5000) })).json() } catch { return null } }
@@ -168,6 +183,8 @@ class Size {
   fail(words) {
     this.failed = true
     say(`${this.size}: ${words}`)
+    // The run's own too, which GitHub shows to anyone. A job's log is only for someone signed in.
+    if (process.env.GITHUB_ACTIONS) console.log(`::error::${`${this.size}: ${words}`.replaceAll('%', '%25').replaceAll('\n', '%0A')}`)
   }
 
   /// Whether only the closing's time is left.
@@ -345,7 +362,25 @@ class Size {
     let how = 'failed'
     let at = 'start', began = now(), seen = 0
     this.begins(at)
+    // Asked every five seconds, and never waited for.
+    let most, asking = false, next = 0, hog
+    const weigh = () => {
+      if (asking || Date.now() < next) return
+      asking = true
+      next = Date.now() + 5000
+      execFile('ps', ['-Ao', 'pid,rss,comm'], { timeout: 4000, maxBuffer: 1 << 24 }, (_, said) => {
+        asking = false
+        const found = biggest(said ?? '', basename(this.set.app))
+        if (!found) return
+        if (!(most?.mb >= found.mb)) most = { ...found, at }
+        if (found.mb <= MOST_MB || hog) return
+        hog = new Error(`TOO BIG: in '${at}' ${found.who} had ${found.mb} MB of memory, and was ended`)
+        try { process.kill(found.pid, 'SIGKILL') } catch {}
+      })
+    }
     const follow = () => {
+      weigh()
+      if (hog) return hog
       const lines = text(steps).split('\n').slice(0, -1)
       for (const line of lines.slice(seen)) {
         this.took(at, began)
@@ -375,6 +410,7 @@ class Size {
       // What is left of the test would go on turning the device.
       await Promise.all([RUNNER, APP].map(id => this.quietly(['simctl', 'terminate', this.udid, id], 5)))
     }
+    if (most) say(`${this.size}: ${part}: ${most.who} had ${most.mb} MB of memory at most, in '${most.at}'`)
     for (const line of text(log).split('\n')) if (/^shot |^not taken|^kept |^not kept|^turned to |^the box grows|error: |Test Case .*(passed|failed)/.test(line)) console.log(line)
     return how
   }
@@ -426,9 +462,9 @@ class Size {
         if (this.late) return this.fail(`NOT WALKED: its time was up before '${bars}'`)
         const walk = this.walk = { bars, from: (await notes())?.length ?? 0, steps: [] }
         await this.tests(`split-${bars}`, ['testSplitView'], { FC_SPLIT: bars })
-        for (const why of lacks(walk.steps, SPLIT_SEEN)) this.fail(`split ${bars}: ${why}`)
+        if (!SHIPPED.has(bars)) for (const why of lacks(walk.steps, SPLIT_SEEN)) this.fail(`split ${bars}: ${why}`)
         const typed = text(join(this.set.out, `${this.size}-split-${bars}.log`)).split('\n').filter(line => /^(typed|not taken)[ :]/.test(line))
-        appendFileSync(join(this.set.out, 'split.md'), `## ${this.size}, ${bars === 'both' ? 'both bars' : 'one bar'}\n\n${splitTable(walk.steps.filter(({ said }) => said))}\n\n${typed.map(line => `- ${line}\n`).join('')}\n`)
+        appendFileSync(join(this.set.out, 'split.md'), `## ${this.size}, ${{ app: 'the app', system: 'the app, on the system\'s columns', both: 'both bars' }[bars] ?? 'one bar'}\n\n${splitTable(walk.steps.filter(({ said }) => said))}\n\n${typed.map(line => `- ${line}\n`).join('')}\n`)
       }
     } finally {
       server.kill()
@@ -439,6 +475,8 @@ class Size {
   /// modal hides it. A step with no answer fails the run, and the walk goes on.
   async heard(step) {
     const { bars, from, steps } = this.walk
+    // The app as it ships has nothing of the trial's to say what it did: the pictures do.
+    if (SHIPPED.has(bars)) { steps.push({ step }); return 'ok' }
     let said
     for (const end = now() + this.limit('said') / 2; ; await wait(0.25)) {
       said = (await notes())?.slice(from).filter(note => note.what === 'split' && note.said?.bars === bars).at(-1)?.said
@@ -494,7 +532,7 @@ async function main([mode, app, tests, out, ...sizes]) {
     tests: join(products, readdirSync(products).find(name => name.endsWith('.xctestrun'))),
   }
   const bars = (process.env.FC_BARS || 'one,both').split(',')
-  if (bars.some(each => !['one', 'both'].includes(each))) { console.error(`no bars ${bars}`); return 64 }
+  if (bars.some(each => !['app', 'system', 'one', 'both'].includes(each))) { console.error(`no bars ${bars}`); return 64 }
   set.bars = bars
   const started = Number(process.env.FC_SET_STARTED) || now()
   if (!sizes.length) sizes = Object.keys(DONE_BY)

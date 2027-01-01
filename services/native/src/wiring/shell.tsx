@@ -13,6 +13,7 @@ import { MacHand } from '../../modules/fc-device/mac-hand'
 import { columnsOf, NAV_WIDTH } from '@farcooler/glacier-core/select/layout'
 import { Doors, RowHand } from '../mac/hands'
 import { useStill } from '../screens/motion'
+import { SPLIT } from '../screens/split'
 import { Hands } from '../shared/hand'
 import { PaneShows } from '../shared/shows'
 import { useTheme } from '../shared/theme'
@@ -23,7 +24,7 @@ import { Nav } from './nav'
 import { Lift, useSlide } from './slide'
 import { Still, StillWork, useStillWords, useStillWork } from './still-words'
 import type { Wired } from './stack'
-import { ACCESSORY, DrawnStrip } from './strip'
+import { ACCESSORY, DrawnStrip, ListStrip } from './strip'
 import { SYSTEM_BAR } from './tab-navigator'
 import { AppTabs, type TabPages } from './tabs'
 
@@ -70,6 +71,11 @@ export function Shell({ app, colors, pages, pageLayout, whose, children, onReady
   const here = useMemo(() => columns && { columns, left: inside.x }, [columns, inside])
   // Android has no system part for a bar at the side, and the web export none at all (nav.tsx).
   const ours = !SYSTEM_BAR || (Platform.OS !== 'ios' && layout.nav !== 'tabs')
+  // Only iOS's tabs reach the window's foot, under its bar. The others end over the bar.
+  const under = Platform.OS === 'ios' ? Math.max(0, height - inside.y - inside.height) : 0
+  // The system's accessory is as wide as the tabs, so over both columns. The strip is the list's (ov-2285): over its foot in
+  // the system's split view, which is told to end the rows clear of it, and under it in columns of ours.
+  const foots = SPLIT && columns ? <ListStrip {...app} bottom={under} /> : ACCESSORY && !columns ? null : <DrawnStrip {...app} />
   const nav = ours && <Nav nav={layout.nav} words={words} workspace={workspace} place={place.place} onGo={place.tab} />
   const foot = layout.nav === 'tabs'
 
@@ -87,7 +93,7 @@ export function Shell({ app, colors, pages, pageLayout, whose, children, onReady
           {!foot && nav}
           <View accessibilityLabel={words.page} style={[styles.fill, { paddingLeft: edges.left, paddingRight: edges.right, paddingBottom: edges.bottom }]}>
             <NavigationContainer ref={place.container} theme={colors} onReady={() => { place.onReady(); onReady?.() }} onStateChange={place.moved}>
-              <PaneShows.Provider value={!shows}><Foot.Provider value={ACCESSORY ? null : <DrawnStrip {...app} />}><ColumnsHere.Provider value={here}>
+              <PaneShows.Provider value={!shows}><Foot.Provider value={foots}><ColumnsHere.Provider value={here}>
                 <AppTabs app={app} ours={ours} pages={pages} pageLayout={pageLayout} columns={columns !== null} size={size} onFree={onFree} />
               </ColumnsHere.Provider></Foot.Provider></PaneShows.Provider>
             </NavigationContainer>

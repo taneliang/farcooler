@@ -399,19 +399,23 @@ final class FrameTests: XCTestCase {
     XCTAssertTrue(wrong.isEmpty, "the box and the keyboard part: \(wrong.joined(separator: "; "))")
   }
 
+  /// With FC_SPLIT `app` it is the app as it ships (ov-2285), whose pictures are the answer: it says nothing of itself. With
+  /// `system` it is that, asked to have the system's columns where it has ours, as on an iPad (src/test-setup/columns-on.ts).
+  /// Either's ticket is a long one, read half-way as it is folded or turned: that it is read on from there is judged here.
   /// The app on the system's own split view (ov-2274, src/test-setup/Split.tsx): what its columns do as the app is folded,
   /// turned, swiped and dragged, first with a ticket open and the chat closed, then with the chat over it. The script takes
   /// what the columns say at each step from the app's log (`ask("said …")`), since the chat is a modal that hides the rest
   /// of the app from a test. It also judges whether the walk saw what it is for (SPLIT_SEEN in scripts/ios-shoot.mjs):
   /// here, what can't be done is said, and the walk goes on.
   func testSplitView() throws {
-    let bars = try XCTUnwrap(env["FC_SPLIT"]), size = env["FC_SIZE"] ?? "size"
+    let bars = try XCTUnwrap(env["FC_SPLIT"]), shipped = ["app", "system"].contains(bars), size = env["FC_SIZE"] ?? "size"
     let ipad = size.hasPrefix("ipad")
     let first = duo ? "open-side" : ipad ? "side" : "upright", second = duo ? "folded-upright" : ipad ? "upright" : "side"
     let row = "ticket:t-1960" // the Board's first, of src/fixture.ts
     // An iPad on its side from the start: upright, the system may keep the list out of sight.
     if duo { _ = ask("fold open") } else { XCUIDevice.shared.orientation = ipad ? .landscapeLeft : .portrait }
-    launch("board", more: ["-fcSplit", bars], until: "shell")
+    drawnBox = true
+    launch("board", quiet: shipped ? "long" : nil, more: bars == "system" ? ["-fcColumns", "system"] : shipped ? [] : ["-fcSplit", bars], until: "shell")
     var count = 0
     func see(_ what: String) throws {
       Thread.sleep(forTimeInterval: 2.5) // an animation, then the second at which UIKit is asked
@@ -425,13 +429,32 @@ final class FrameTests: XCTestCase {
       XCTAssertTrue(app.state == .runningForeground, "after '\(what)' the app is gone")
     }
     func pose(_ to: String, _ what: String) throws {
-      if poses(to) { try see(what) } else { print("not taken: \(what), the Simulator is not \(to)") }
+      if poses(to) { try see(what) } else { miss("\(what), the Simulator is not \(to)") }
+    }
+    /// What the walk had to do and couldn't. The app as it ships fails for it at the end: with nothing in its columns every
+    /// step was "not taken", and run 53007262125 passed.
+    var missed: [String] = []
+    func miss(_ what: String) {
+      print("not taken: \(what)")
+      if shipped { missed.append(what) }
+    }
+    /// A point of the window, by parts of it. Not by the app's own normalized offsets, which are of XCTest's box for it.
+    func point(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+      let box = window
+      return app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: box.minX + box.width * x, dy: box.minY + box.height * y))
     }
     /// Across the app's middle, by parts of its width.
     func across(_ from: CGFloat, _ to: CGFloat, hold: TimeInterval = 0.05) {
       step("drag")
-      app.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.5))
-        .press(forDuration: hold, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.5)))
+      point(from, 0.5).press(forDuration: hold, thenDragTo: point(to, 0.5))
+    }
+    /// Pulls the chat down by its title, which is what the app takes a finger by, or by the trial's chat's own top.
+    func chatDown() {
+      let chat = found("split-chat").exists ? found("split-chat").frame : window, title = found("chat-title")
+      let from = title.exists ? CGPoint(x: title.frame.midX, y: title.frame.midY) : CGPoint(x: chat.midX, y: chat.minY + 12)
+      let top = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: from.x, dy: from.y))
+      step("drag")
+      top.press(forDuration: 0.05, thenDragTo: top.withOffset(CGVector(dx: 0, dy: chat.maxY - from.y - 30)))
     }
     func swipeBack() { across(0.005, 0.6) }
     func tap(_ id: String) -> Bool {
@@ -446,6 +469,38 @@ final class FrameTests: XCTestCase {
       print("typed: \(what), the box has '\(box.exists ? box.value as? String ?? "" : "no box")'")
     }
 
+    /// The first of a long ticket's numbered notes (src/fixture-ticket.ts) that shows in its Activity, or nil with none.
+    func note() -> Int? {
+      step("read the ticket")
+      let list = found("ticket-activity")
+      guard shipped, list.exists, let tree = try? list.snapshot() else { return nil }
+      func all(_ node: XCUIElementSnapshot) -> [XCUIElementSnapshot] { [node] + node.children.flatMap(all) }
+      return all(tree).filter { $0.label.hasPrefix("Note ") && $0.frame.maxY > tree.frame.minY + 20 && $0.frame.minY < tree.frame.maxY }
+        .min { $0.frame.minY < $1.frame.minY }.flatMap { Int($0.label.dropFirst(5).prefix { $0.isNumber }) }
+    }
+    /// Pulls the ticket down to older notes, and says which is then at its top.
+    func half() -> Int? {
+      let newest = note()
+      step("drag")
+      if newest != nil {
+        let box = found("ticket-activity").frame
+        let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: box.midX - app.frame.minX, dy: box.minY + box.height * 0.2 - app.frame.minY))
+        for _ in 0..<2 { from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: box.height * 0.6)), withVelocity: .default, thenHoldForDuration: 0.3) }
+        Thread.sleep(forTimeInterval: 1)
+      }
+      let was = note()
+      if was == nil || was == newest { miss("the ticket read half-way, its notes did not move from \(newest.map(String.init) ?? "none")") }
+      return was == newest ? nil : was
+    }
+    // Failed at the end: the pictures after it are wanted all the same.
+    var lost: [String] = []
+    func reads(_ was: Int?, _ when: String) {
+      guard let was else { return }
+      let now = note()
+      print("typed: the ticket, \(when), is read from note \(now.map(String.init) ?? "none"), and was from \(was)")
+      if !(now.map { abs($0 - was) <= 1 } ?? false) { lost.append("\(when), from note \(was) to \(now.map(String.init) ?? "none")") }
+    }
+
     try see("the list")
     try pose(first, "the list, \(first)")
 
@@ -455,17 +510,21 @@ final class FrameTests: XCTestCase {
     if !tap(row) {
       swipeBack() // the list may be out of sight
       Thread.sleep(forTimeInterval: 1)
-      if !tap(row) { print("not taken: a tap on \(row), which is not on show") }
+      if !tap(row) { miss("a tap on \(row), which is not on show") }
     }
     try see("a ticket opened")
+    var place = half()
     try pose(second, "the ticket, folded or turned")
+    reads(place, "folded or turned")
     swipeBack()
     try see("a swipe back")
     // Where the swipe did nothing, our own Back, which only the walk with one bar has.
     if tap("split-back") { try see("our own Back") }
-    _ = tap(row)
+    if !tap(row), shipped { miss("a tap on \(row) after the way back, which is not on show") }
     try see("the ticket again")
+    place = half()
     try pose(first, "the ticket, opened or turned back")
+    reads(place, "opened or turned back")
 
     // The chat, with words typed in it. A phone's ticket is over the list, which has the way to the chat.
     if !tap("pane-box") {
@@ -478,7 +537,7 @@ final class FrameTests: XCTestCase {
         }
       }
       Thread.sleep(forTimeInterval: 2)
-      if !tap("pane-box") { print("not taken: a tap on the chat's box, which is not on show") }
+      if !tap("pane-box") { miss("a tap on the chat's box, which is not on show") }
     }
     if found("pane-box").exists {
       step("type")
@@ -495,10 +554,7 @@ final class FrameTests: XCTestCase {
       try pose(first, "the chat, opened or turned back")
       typed("opened or turned back")
       // Down from the chat's head, which puts a modal away. Beside the rest it is no modal, and nothing should move.
-      let chat = found("split-chat").exists ? found("split-chat").frame : app.frame
-      let top = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: chat.midX, dy: chat.minY + 12))
-      step("drag")
-      top.press(forDuration: 0.05, thenDragTo: top.withOffset(CGVector(dx: 0, dy: app.frame.maxY - chat.minY - 40)))
+      chatDown()
       try see("a swipe down on the chat")
     }
 
@@ -506,13 +562,34 @@ final class FrameTests: XCTestCase {
     try see("a swipe from the leading edge")
     across(0.6, 0.05)
     try see("a swipe the other way")
-    // The edge after the list, held first: a drag of the system's own.
-    let list = found("split-list")
-    let edge = list.exists && app.frame.width > 0 ? (list.frame.maxX - app.frame.minX) / app.frame.width : 1
+    // The app's strip goes with the list, so a hidden list must leave it on what is opened (ov-2285).
+    if shipped {
+      if found("Show the list").exists {
+        XCTAssertTrue(tap("strip-chat"), "with the list hidden there is no way to the chat")
+        try see("the chat, with the list hidden")
+        chatDown()
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(tap("Show the list"), "nothing brings the hidden list back")
+        try see("the list shown again")
+      } else { print("not taken: the strip with the list hidden, no swipe hid it") }
+    }
+    // The edge after the list, held first: a drag of the system's own. Where it takes a finger isn't said, so it is tried on
+    // the edge and to each side of it, until the list is wider.
+    let list = found(shipped ? "column-list" : "split-list")
+    let box = window, edge = list.exists && box.width > 0 ? (list.frame.maxX - box.minX) / box.width : 1
+    print("typed: the window is \(Int(box.width)) by \(Int(box.height)), and to XCTest the app is \(Int(app.frame.width)) by \(Int(app.frame.height))")
     if (0.05..<0.95).contains(edge) {
-      across(edge, min(edge + 0.1, 0.99), hold: 0.6)
+      let was = list.frame.width, held: [CGFloat] = [0, 6, -6, 12, -12]
+      let took = held.first { off in
+        let from = edge + off / box.width
+        across(from, min(from + 0.1, 0.99), hold: 0.6)
+        Thread.sleep(forTimeInterval: 1)
+        return abs(list.frame.width - was) > 5
+      }
+      print("typed: the list's edge, \(took.map { "held \(Int($0)) points past it, went" } ?? "held on it and at 6 and 12 points to each side, did not go") from \(Int(was)) to \(Int(list.frame.width))")
       try see("the list's edge dragged")
-    } else { print("not taken: the list's edge dragged, there is none on show") }
+    } else { miss("the list's edge dragged, there is none on show") }
+    XCTAssertTrue(lost.isEmpty && missed.isEmpty, [("the ticket lost its place", lost), ("not taken", missed)].filter { !$0.1.isEmpty }.map { "\($0): \($1.joined(separator: "; "))" }.joined(separator: ". "))
   }
 
   // MARK: -
@@ -712,15 +789,29 @@ final class FrameTests: XCTestCase {
 
   private var duo: Bool { env["FC_SIZE"] == "duo" }
 
+  /// Goes by the box that the app draws, `shell`, and not by XCTest's for the app: on an open iPhone Duo that stayed 669 wide
+  /// while the window was 951 (run 53007262125), so no pose was the one asked for and every drag went by the wrong width.
+  /// The split view's walk alone, as the other tests' screens don't all have one.
+  private var drawnBox = false
+  private var window: CGRect {
+    guard drawnBox else { return app.frame }
+    // The chat over the work is as large, should it hide the rest from XCTest.
+    for id in ["shell", "chat"] {
+      let part = found(id), drawn = part.exists ? part.frame : .zero
+      if !drawn.isEmpty { return drawn }
+    }
+    return app.frame
+  }
+
   /// The app's box, and the last one seen, which says which of iPhone Duo's two displays it is on.
   private var shape = CGRect.zero
   private var isWide: Bool {
-    shape = app.frame
+    shape = window
     return shape.width > shape.height
   }
   /// The cover is 466 by 678 pt, and the inner display 669 by 951.
   private var isFolded: Bool {
-    shape = app.frame
+    shape = window
     return max(shape.width, shape.height) < 800
   }
 
@@ -858,6 +949,7 @@ final class FrameTests: XCTestCase {
   /// The screen as it is seen: drawn again, since the picture of a turned device only says which way is up.
   private func picture() throws -> Data {
     // iPhone Duo's main screen is always its cover, and the one that isn't in use is black: the app's own is wanted.
+    if drawnBox || shape.isEmpty { shape = window }
     let long = max(shape.width, shape.height)
     func off(_ image: UIImage) -> CGFloat { abs(max(image.size.width, image.size.height) - long) }
     let other = duo ? XCUIScreen.screens.map { $0.screenshot().image }.min { off($0) < off($1) } : nil

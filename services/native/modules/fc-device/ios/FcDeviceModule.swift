@@ -31,6 +31,17 @@ public class FcDeviceModule: Module {
       Prop("column") { (view: TitleEdge, column: Bool) in view.column = column }
     }
     Constant("edges") { () -> Bool in true }
+    /// What a column of the system's split view needs of UIKit (SplitColumn.swift, ov-2285).
+    View(SplitColumn.self) {
+      Prop("two") { (view: SplitColumn, two: Bool) in view.two = two }
+      Prop("foot") { (view: SplitColumn, foot: Double) in view.foot = foot }
+      Prop("fold") { (view: SplitColumn, fold: Double) in view.fold = fold }
+      OnViewDidUpdateProps { (view: SplitColumn) in view.settle() }
+    }
+    /// Beside a split view, which it gives its columns in a tab.
+    View(SplitSeat.self) {}
+    /// Whether react-native-screens was built with its split view (split-plugin.js).
+    Constant("splits") { () -> Bool in NSClassFromString("RNSSplitHostComponentView") != nil }
     /// Keeps a conversation and its box on the keyboard (KeyboardFollow.swift, ov-2314). A build from before then has one that
     /// follows a finger alone, and says `follows`.
     View(KeyboardFollow.self) {

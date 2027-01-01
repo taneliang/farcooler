@@ -68,6 +68,7 @@ config.resolver.resolveRequest = (context, name, platform) => {
   if (held) return held
   const found = (resolveRequest ?? context.resolveRequest)(context, name, platform)
   if (testBuild.on() && found.filePath === path.join(testSetup, 'index.ts')) return { ...found, filePath: path.join(testSetup, 'on.tsx') }
+  if (testBuild.on() && found.filePath === path.join(testSetup, 'columns.ts')) return { ...found, filePath: path.join(testSetup, 'columns-on.ts') }
   if (found.filePath === path.join(__dirname, 'src/shared/web.ts')) return { ...found, filePath: path.join(__dirname, 'src/shared/web.app.ts') }
   return found
 }

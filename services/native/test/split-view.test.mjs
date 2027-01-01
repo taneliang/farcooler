@@ -42,7 +42,20 @@ test('only a checkout that split.sh prepared has the trial\'s native part, and t
 
   assert.equal(existsSync(join(app, 'modules/fc-split')), false, 'the trial\'s native part is in the app')
   const { sources } = await require('@expo/fingerprint').createFingerprintAsync(app, { platforms: ['ios'], silent: true })
-  assert.deepEqual(sources.map(source => source.filePath ?? '').filter(file => file.includes('split')), [])
+  assert.deepEqual(sources.map(source => source.filePath ?? '').filter(file => file.includes('split') && file !== 'split-plugin.js'), [])
+})
+
+test('an iOS build that fails says its errors where anyone can read them', async () => {
+  const dir = join(scratch, 'fails'), bin = join(dir, 'bin')
+  for (const part of ['scripts', 'modules/fc-split', 'ios/App.xcworkspace', 'bin']) mkdirSync(join(dir, part), { recursive: true })
+  cpSync(join(app, 'scripts/split.sh'), join(dir, 'scripts/split.sh'))
+  // Main's: it lets the pods' scan be slow (scan-timeout.test.mjs).
+  writeFileSync(join(dir, 'scripts/scan-timeout.mjs'), '')
+  for (const name of ['npx', 'pod']) writeFileSync(join(bin, name), '#!/bin/sh\n', { mode: 0o755 })
+  writeFileSync(join(bin, 'xcodebuild'), `#!/bin/sh\nprintf '%s\\n' "$PWD/modules/a.swift:2:3: error: no" "$PWD/modules/a.swift:2:3: error: no" 'ld: gone' '** BUILD FAILED **'\nexit 65\n`, { mode: 0o755 })
+  const { code, stderr } = await exec('bash', [join(dir, 'scripts/split.sh'), 'ios', join(dir, 'out')], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } }).catch(error => error)
+  assert.equal(code, 1)
+  assert.deepEqual(stderr.split('\n').filter(line => line.startsWith('::error::')), ['::error::modules/a.swift:2:3: error: no', '::error::ld: gone'])
 })
 
 const column = (width, shows = true, made = 1) => ({ width, height: 900, made, shows })
@@ -164,6 +177,9 @@ test('the iOS half is a build and then one device, each with 45 minutes that its
       assert.ok(step.includes(`split-${/FC_BARS: (\w+)/.exec(step)[1]}"`))
     }
   }
+  // An iPad's own columns first: the system's hung the Mac twice, and took every picture with it.
+  const walks = workflow.slice(workflow.indexOf('  split-ios:')).split(/^ {6}- /m).filter(step => step.includes('FC_SECONDS'))
+  assert.deepEqual(walks.map(step => [/FC_BARS: (\w+)/.exec(step)[1], /= ipad-13 \] \|\| export FC_BARS=(\w+)/.exec(step)?.[1]]), [['app', undefined], ['one', 'system']])
 })
 
 /// The UI test itself, compiled on the stand-ins of test/frame-check, whose split view hides all but the chat under the
@@ -180,11 +196,17 @@ test('the UI test goes back from a ticket with the chat closed, and a step that 
     const steps = bars => JSON.parse(readFileSync(join(out, `${size}-split-${bars}.json`), 'utf8'))
     return { code, stdout, steps, table: readFileSync(join(out, 'split.md'), 'utf8'), out }
   }
-  const [duo, phone, ipad, shut, mute, hung] = await Promise.all([
+  const [duo, phone, ipad, shut, mute, hung, own, stripless, rewound, asked, empty, stale] = await Promise.all([
     walk('duo', 'duo', 18921), walk('phone', 'phone', 18922), walk('ipad', 'ipad-13', 18923),
     walk('shut', 'phone', 18924, { FC_PANE: 'unopened' }), walk('mute', 'phone', 18925, { FC_PANE: 'mute', FC_LIMITS: 'said=1' }),
     // As native.yml walks a device, and its fourth picture never comes.
     walk('hung', 'duo', 18926, { FC_BARS: 'one', FC_KEEP: '1', FC_SECONDS: '600', FC_HANG: 'picture:duo:4', FC_LIMITS: 'picture=2' }),
+    // The app as it ships (ov-2285), and with a strip that goes with the hidden list.
+    walk('own', 'duo', 18927, { FC_BARS: 'app' }), walk('stripless', 'duo', 18928, { FC_BARS: 'app', FC_PANE: 'stripless' }),
+    // A ticket that is at its newest note once folded; and an iPad asked for the system's columns.
+    walk('rewound', 'duo', 18929, { FC_BARS: 'app', FC_PANE: 'rewound' }), walk('asked', 'ipad-13', 18930, { FC_BARS: 'system' }),
+    // Columns with nothing in them; and XCTest's own box for the app, which doesn't turn with it.
+    walk('empty', 'duo', 18931, { FC_BARS: 'app', FC_PANE: 'empty' }), walk('stale', 'duo', 18932, { FC_BARS: 'app', FC_PANE: 'stale' }),
   ])
   for (const { code, stdout } of [duo, phone, ipad]) assert.equal(code, 0, stdout)
   const at = (walked, bars, step) => { const { said } = walked.steps(bars).find(found => found.step === step); return [said.folded, said.open, said.chat] }
@@ -206,6 +228,28 @@ test('the UI test goes back from a ticket with the chat closed, and a step that 
   assert.match(ipad.table, /typed: folded or turned, the box has 'half'/)
   assert.match(duo.table, /typed: folded or turned, the box has 'half'/)
   assert.deepEqual(readdirSync(duo.out).filter(name => /[":<>|*?\r\n]/.test(name)), [])
+
+  assert.equal(own.code, 0, own.stdout)
+  assert.deepEqual(readdirSync(own.out).filter(name => name.startsWith('split-duo-app-')).sort((a, b) => parseInt(a.slice(14)) - parseInt(b.slice(14))).slice(-4).map(name => name.replace(/^split-duo-app-\d+-|\.png$/g, '')),
+    ['a-swipe-the-other-way', 'the-chat-with-the-list-hidden', 'the-list-shown-again', 'the-list\'s-edge-dragged'])
+  assert.match(own.table, /the list's edge, held 6 points past it, went from 320 to 415/)
+  assert.equal(stripless.code, 1)
+  assert.match(readFileSync(join(stripless.out, 'duo-split-app.log'), 'utf8'), /with the list hidden there is no way to the chat/)
+
+  assert.match(own.table, /the ticket, folded or turned, is read from note 49, and was from 49\n/)
+  assert.equal(rewound.code, 1)
+  assert.match(readFileSync(join(rewound.out, 'duo-split-app.log'), 'utf8'), /the ticket lost its place: folded or turned, from note 49 to 57; opened or turned back, from note 49 to 57/)
+  // It still took every picture.
+  assert.ok(readdirSync(rewound.out).includes(readdirSync(own.out).find(name => name.endsWith('edge-dragged.png'))))
+  assert.equal(asked.code, 0, asked.stdout)
+  assert.match(asked.table, /## ipad-13, the app, on the system's columns/)
+
+  assert.equal(empty.code, 1, empty.stdout)
+  assert.match(readFileSync(join(empty.out, 'duo-split-app.log'), 'utf8'), /error: .*not taken: a tap on ticket:t-1960, which is not on show/)
+  assert.equal(stale.code, 0, stale.stdout)
+  assert.match(stale.table, /the window is 951 by 669, and to XCTest the app is 669 by 951/)
+  assert.match(stale.table, /the list's edge, held 6 points past it, went from 320 to 415/)
+  assert.doesNotMatch(stale.table, /not taken/)
 
   assert.equal(shut.code, 1)
   assert.match(shut.stdout, /split both: at 'a ticket opened', no ticket is open/)

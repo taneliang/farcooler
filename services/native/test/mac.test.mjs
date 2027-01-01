@@ -4,6 +4,7 @@
 
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { once } from 'node:events'
 import { createRequire } from 'node:module'
@@ -13,6 +14,7 @@ import { join, resolve } from 'node:path'
 import { after, test } from 'node:test'
 
 import { holds, keysIn, NAMES, OPENED, PARTS, SCREENS, sizeOf, table, WINDOWS } from '../scripts/mac-shoot.mjs'
+import { real } from '../scripts/pods.mjs'
 import { slideAsked } from '../src/test-setup/slide-asked.ts'
 import { boardRead, landingsRead, needsList, orchestratorThread } from '../src/fixture.ts'
 
@@ -51,6 +53,11 @@ test('FC_MAC=1 writes the Mac\'s project, and without it nothing of the Mac\'s i
   assert.equal(of(mac)['ios.buildReactNativeFromSource'], 'true')
   assert.equal(of(mac).EXPO_USE_PRECOMPILED_MODULES, 'false')
   assert.match(mac.read('Podfile'), /:mac_catalyst_enabled => true/)
+  // Each app's lock is of the Podfile written now: `pod install` refuses another. A plugin that writes in it changes both (ov-2285).
+  for (const [built, lock] of [[mac, 'mac/Podfile.lock'], [phone, 'Podfile.lock']]) {
+    const [, pinned] = /^PODFILE CHECKSUM: (\w+)$/m.exec(readFileSync(join(app, lock), 'utf8'))
+    assert.equal(pinned, createHash('sha1').update(real(built.read('Podfile'))).digest('hex'), `${lock} is of another Podfile: write the pins again (README.md, "The native code is pinned")`)
+  }
   assert.equal(mac.read('MacCatalyst/RNSScreen.mm').split('!TARGET_OS_MACCATALYST').length, 4)
   // Both targets take them from the project, so neither may say otherwise.
   for (const settings of mac.whole) for (const [name, value] of Object.entries(SETTINGS)) assert.equal(settings[name], value, name)
@@ -125,6 +132,8 @@ fi
   const broken = await run('broken', { BROKEN: '1' })
   assert.equal(broken.code, 1)
   assert.match(broken.said, /Files that failed:\n\/a\/One\.swift\n\/a\/Two\.mm\n/)
+  // Where anyone can read them, each once.
+  assert.equal(broken.said.split('::error::/a/One.swift:2:3: error: no').length, 2)
   const blank = await run('blank', { BLANK: '1' })
   assert.equal(blank.code, 1)
   assert.match(blank.said, /has no Contents\/Resources\/main\.jsbundle/)
@@ -176,6 +185,7 @@ const names = JSON.parse(process.env.NAMES)
 const rows = process.env.BLANK === screen ? [screen + '-list', 'pane-thread', 'ov-1951 · Board: keep the tab across a reload'] : [...shows[screen] ?? ['device']]
 if (screen === 'needs' && !process.env.UNNAMED) rows.push('Board: keep the tab across a reload')
 if (process.env.STRAY === screen) rows.push('{"n":0}')
+require('fs').rmSync(process.env.SHOWN + '.columns', { force: true })
 writeFileSync(process.env.SHOWN, JSON.stringify({ name: process.env.MISNAMED === screen ? 'Far Cooler Test' : names[screen] ?? 'Home', words: process.env.BARE === screen ? rows : [...rows, 'strip-ask'] }))
 note({ what: 'core: start', ok: true }).then(async () => {
   if (screen !== 'device') return
@@ -196,10 +206,38 @@ png.writeUInt32BE(Number(readFileSync(process.env.SHOWN + '.wide', 'utf8')), 16)
 writeFileSync(process.argv.at(-1), png)
 `)
   program(join(dir, 'window'), `#!/usr/bin/env node
-const { readFileSync, writeFileSync } = require('fs')
+const { existsSync, readFileSync, writeFileSync } = require('fs')
 const [what, , width, height] = process.argv.slice(2), wide = Math.min(Number(width), Number(process.env.WIDEST ?? 9999))
 if (what === 'size') writeFileSync(process.env.SHOWN + '.wide', String(wide))
 const shown = () => JSON.parse(readFileSync(process.env.SHOWN, 'utf8'))
+// The app's columns, as they should be: a sidebar of 220 that the list's column goes under, a list whose scroll bar is just short of its edge, and one that is
+// hidden when it is dragged shut. STUCK: the strip goes with a hidden list, the edge is never dragged wider, the sidebar never
+// comes back, one column has no Back, and a ticket made again is at its newest note, of 60.
+const kept = process.env.SHOWN + '.columns', stuck = !!process.env.STUCK
+const is = { wide: 320, two: true, note: 57, ...existsSync(kept) && JSON.parse(readFileSync(kept, 'utf8')) }
+const list = !is.chat && (is.two ? !is.hidden : !is.open), x = is.bare ? 0 : 220
+const on = { 'column-list': list, 'ticket:t-1960': list && !is.scrolled, 'ticket-box': is.open && !is.chat, 'pane-box': is.chat, 'Show the list': is.two && is.hidden && !is.chat && !stuck, BackButton: !is.two && is.open && !stuck }
+on['strip-ask'] = !is.chat && !(stuck && is.hidden)
+if (what === 'size') { if (stuck && is.two !== wide >= 760) is.note = 57; is.two = wide >= 760 }
+if (what === 'scroll') is.note -= Math.round(Number(height) / 100)
+if (what === 'drag') {
+  const past = Number(width) - (x + is.wide), to = Number(process.argv[6]) - x
+  if (past < 0) is.scrolled = true
+  else if (past > 3) {}
+  else if (to < 130) is.hidden = true
+  else if (past === 3 && !stuck) is.wide = Math.min(480, Math.max(260, to - past))
+}
+if (what === 'key') is.bare = stuck || !is.bare
+if (what === 'click') {
+  if (!on[width]) { console.error('nothing on show is ' + width); process.exit(1) }
+  if (width === 'ticket:t-1960') { is.open = true; is.note = 57 }
+  if (width === 'BackButton') is.open = false
+  if (width === 'Show the list') is.hidden = false
+  if (width === 'strip-ask') is.chat = true
+}
+writeFileSync(kept, JSON.stringify(is))
+if (what === 'texts') { for (const [i, text] of ['Note ' + (is.note - 1) + ': words', 'Note ' + is.note + ': words', 'Note · progress', 'Note ' + (is.note + 1) + ': words'].entries()) console.log(JSON.stringify({ text, top: -60 + 60 * i, height: 50, of: 300 })); process.exit() }
+if (what === 'where') { console.log(JSON.stringify({ frame: !on[width] ? null : width === 'column-list' ? [0, 0, x + is.wide, 700] : [x + 16, 100, is.wide - 32, 60] })); process.exit() }
 const lines = what === 'blob' ? [{ blob: '0a1b' }] : what === 'read' ? [{ role: 'AXWindow', words: ['SceneWindow', shown().name] }, { role: 'AXGroup', words: shown().words }] : [what === 'size' ? { id: 7, width: wide, height: Number(height) } : { width: 1920 }]
 console.log(lines.map(line => JSON.stringify(line)).join('\\n'))
 `)
@@ -221,7 +259,7 @@ esac
 /// The hands (mac-hands.test.mjs) are left out unless `hands` gives them time.
 async function open(name, env = {}, hands = 0) {
   const { dir, bin } = standIns(name), out = join(dir, 'out')
-  const seconds = JSON.stringify({ start: 20, drawn: 0.1, settle: 0, parts: 5, hand: 0, hands })
+  const seconds = JSON.stringify({ start: 20, drawn: 0.1, settle: 0, columns: 0, parts: 5, hand: 0, hands })
   const ran = await exec('bash', [join(app, 'scripts/mac.sh'), 'open', join(dir, 'App.app'), out], { env: { ...clean, HOME: dir, GITHUB_STEP_SUMMARY: '', PATH: `${bin}:${process.env.PATH}`, SHOWN: join(dir, 'shown'), DRAWN: JSON.stringify(DRAWN), REFUSALS: JSON.stringify(REFUSED), NAMES: JSON.stringify(NAMES), PARTS: PARTS.join(), FC_MAC_PORT: '0', FC_MAC_SECONDS: seconds, ...env } })
   return { ...ran, out, shots: existsSync(out) ? readdirSync(out).filter(file => /^mac-.*\.png$/.test(file)) : [] }
 }
@@ -269,6 +307,25 @@ test('the run takes every picture, and fails a blank list, a narrow window and a
   assert.equal(other.code, 1)
   for (const what of [/FAILED: camera was refused: no camera/, /FAILED: plantedKey was refused: SIGNED/, /FAILED: the session key fc-test-session is in the app's defaults/, /FAILED: alone was refused: .*not associated/, /FAILED: needs at 900: the opened ticket is not named/, /FAILED: home at 900: the slide check's line shows/]) assert.match(other.said, what)
   assert.doesNotMatch(other.said, /FAILED: keychain/)
+})
+
+test('the columns are dragged, hidden and narrowed, and a person who would be stuck there fails the run', async () => {
+  const taken = out => readdirSync(out).filter(file => /^columns-\d+-.*\.png$/.test(file)).length
+  const [good, stuck] = await Promise.all([open('columns'), open('stuck', { STUCK: '1', GITHUB_ACTIONS: 'true' })])
+  assert.equal(good.code, 0, good.said)
+  assert.match(good.said, /the edge, held 3 points past the list's column, made it 60 points wider/)
+  assert.match(good.said, /dragged shut, the list is hidden/)
+  assert.equal(readFileSync(join(good.out, 'wrong.txt'), 'utf8'), '')
+  assert.equal(taken(good.out), 20)
+  for (const when of ['700 wide', '1280 wide', '600 wide']) assert.ok(good.said.includes(`columns: ${when}, the ticket is read from note 48, and was from 48`), when)
+  assert.equal(stuck.code, 1)
+  for (const what of [/FAILED: columns, the edge of the list dragged: held at each of 0, 1, .* it did not move/, /FAILED: columns, the sidebar again: the sidebar did not come back: the list ended at 540 beside it and at 320 without, and now at 320/, /FAILED: columns, the list hidden: the strip is not on show/, /FAILED: columns, the list hidden: 'Show the list' is not on show/, /FAILED: columns, Ask: .*nothing on show is strip-ask/, /FAILED: columns, 700 wide: Back is not on show/, /FAILED: columns, 700 wide: the ticket was read from note 48, and is now from 57/, /FAILED: columns, Back, at 600: there is no way back/]) assert.match(stuck.said, what)
+  // GitHub shows them to anyone, ten at most.
+  assert.match(stuck.said, /^::error::columns, the edge of the list dragged: held at each of 0, 1,/m)
+  assert.ok(stuck.said.match(/^::error::/gm).length <= 10)
+  assert.match(readFileSync(join(stuck.out, 'wrong.txt'), 'utf8'), /^columns, the edge of the list dragged: held/m)
+  // What went before is still pictured, and what comes after is tried.
+  assert.ok(taken(stuck.out) >= 9, stuck.said)
 })
 
 test('the run tries the hands, and fails by name what an app does not do', async () => {

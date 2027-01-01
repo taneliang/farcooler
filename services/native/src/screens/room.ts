@@ -9,6 +9,8 @@ import { useSafeAreaFrame, useSafeAreaInsets, type EdgeInsets } from 'react-nati
 import { appLayoutOf, type Fold, type Layout } from '@farcooler/glacier-core/select/layout'
 import { useFold } from './fold'
 
+const MAC = !!(Platform as { isMacCatalyst?: boolean }).isMacCatalyst
+
 export interface Room { width: number; height: number; insets: EdgeInsets; layout: Layout; fold: Fold | null }
 
 /// On iOS the size is the app's own root view's, which comes with its edges in one event: React Native's window size
@@ -20,7 +22,7 @@ export function useRoom(): Room {
   const insets = useSafeAreaInsets()
   const fold = useFold()
   const { width, height } = Platform.OS === 'ios' ? root : win
-  return useMemo(() => ({ width, height, insets, layout: appLayoutOf(width, height, insets), fold }), [width, height, insets, fold])
+  return useMemo(() => ({ width, height, insets, layout: appLayoutOf(width, height, insets, MAC), fold }), [width, height, insets, fold])
 }
 
 /// The space round a dialog: `least`, or the system's edge where that is more, each side by itself.
