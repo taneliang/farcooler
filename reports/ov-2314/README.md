@@ -35,6 +35,10 @@ JavaScript scrolled by the rest of the box, with no animation.
 - **The page catches up once all is still.** React Native finds what a finger is on by its own layout, so with the move
   alone it could have let go of a press on Send. So the page is then laid out that much higher, and the view is moved that
   much less, in one step that shows nothing.
+- **What is centred where the conversation goes** is kept in the part left over the keyboard: the chat's first page and its
+  spinner, and a ticket with no lines yet. JavaScript moves it there, from the top of the page to what is left of it, over
+  about the keyboard's own time. The box doesn't wait for that. With
+  Reduce Motion it is there at once.
 - **A ticket's box** is the same view, cut off under the tabs. Its Terminal and Changes tabs make room as before.
 - **A reply on Needs you** is scrolled over the keyboard whole, in the keyboard's animation.
 - **The Duo's poses** need no cases of their own: the view asks where its own foot and the keyboard are in the window.
@@ -58,6 +62,7 @@ or leaves the conversation.
 - **On the Duo:** open, folded, half folded and on its side. The Simulator job measures a phone upright only.
 - **A reply on Needs you**, which the test doesn't measure.
 - **An iPad** with a floating, a split and a hardware keyboard.
+- **The chat's first page and a ticket with no lines**, with the keyboard up: their words in the middle of what is left.
 - **Send with the keyboard up**, with a finger that moves a little.
 
 ## Android

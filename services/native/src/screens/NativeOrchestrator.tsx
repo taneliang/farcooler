@@ -61,7 +61,7 @@ import { useTheme } from '../shared/theme'
 import { testSetup } from '../test-setup'
 import { Bar, Behind, CLEAR } from './behind'
 import { ConnectionLine, useSendHeld, useSpins } from './Connection'
-import { Follows, RISES } from './follows'
+import { Follows, RISES, Uncovered } from './follows'
 import { KeptList, type KeptListHandle } from './kept-list'
 import { useKeyboardClosed } from './keyboard-closed'
 import { KitButton } from './kit-button'
@@ -206,7 +206,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
       </View>
       <Follows onCovers={setCovers}>
       {says.firstRun ? (
-        <View style={styles.first}>
+        <Uncovered><View style={styles.first}>
           <Text style={styles.firstText}>{words.firstRun.intro}</Text>
           <Text style={styles.firstText}>{words.firstRun.prompt}</Text>
           <View>{words.firstRun.asks.map((text, i, all) => {
@@ -220,9 +220,9 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
             )
           })}</View>
           {!terminal && !seat && <Text style={styles.muted}>{words.noOrchestrator}</Text>}
-        </View>
+        </View></Uncovered>
       ) : opening && !view.lines.length ? (
-        <View style={styles.center}>{spins && <Spinner />}</View>
+        <Uncovered><View style={styles.center}>{spins && <Spinner />}</View></Uncovered>
       ) : (
         <View style={over.reach}><View style={[over.list, { top: -above, bottom: -below }]}><ViewerHost><KeptList
           {...insets}

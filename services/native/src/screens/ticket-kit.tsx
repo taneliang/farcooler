@@ -21,7 +21,7 @@ import { Ask } from './ask'
 import { Edge, Faded, fadeOf } from './faded'
 import { Form } from './form'
 import { headerMenu, noHeaderButton, useHeader } from './header'
-import { Follows, Spare } from './follows'
+import { Follows, Spare, Uncovered } from './follows'
 import { KeptList, type KeptListHandle } from './kept-list'
 import { KitButton } from './kit-button'
 import { Menu as SystemMenu } from './menu'
@@ -37,6 +37,8 @@ const none = (): void => {}
 const fadeUnder = (room: number): ReactNode => <Edge at="top" tall={fadeOf(room / 2)} />
 /// The tabs and the question are over the conversation, which goes up under them with the keyboard.
 const Together = ({ children }: { children: ReactNode }): ReactNode => <Follows over={fadeUnder}>{children}</Follows>
+/// Over the list, which has no lines then and is still there to be pulled.
+const Clear = ({ children }: { children: ReactNode }): ReactNode => <Uncovered style={marks.clear}>{children}</Uncovered>
 
 type Props<K extends keyof TicketKit> = ComponentProps<Required<TicketKit>[K]>
 
@@ -137,7 +139,7 @@ function Over({ children }: Props<'Over'>): ReactNode {
 }
 
 export const ticketKit: TicketKit = {
-  List, Body, Words, Quiet, Question: Asked, Composer, Outgoing, Delivered: () => <State said={DELIVERED} />, Follows: Together, Spare, Tabs, Menu, Dialog, Picker, Button, Glyph: LineGlyph, Icon: Mark, Loading, EmptyMark, Over,
+  List, Body, Words, Quiet, Question: Asked, Composer, Outgoing, Delivered: () => <State said={DELIVERED} />, Follows: Together, Clear, Spare, Tabs, Menu, Dialog, Picker, Button, Glyph: LineGlyph, Icon: Mark, Loading, EmptyMark, Over,
   // The navigator draws Back.
   Back: () => null,
   Scroll: Brief,
@@ -152,6 +154,7 @@ const marks = StyleSheet.create({
   column: { width: 16, alignItems: 'center' },
   over: { flexGrow: 0, flexShrink: 0 },
   page: { paddingBottom: space['6'] },
+  clear: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1, pointerEvents: 'none' },
 })
 
 type Styles = ReturnType<typeof make>

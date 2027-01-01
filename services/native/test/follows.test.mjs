@@ -55,6 +55,54 @@ test('what a page has over the conversation cuts it off, and stays', () => {
   assert.deepEqual([box.props.children[0].type, box.props.children[1]], ['KeyboardFollow', 'fade for Infinity'])
 })
 
+/// What is centred in the conversation's place, drawn with `covers` of it taken by the keyboard, as the page moves and at rest.
+function uncovered(still = false) {
+  let covers = 0, at, last, was
+  const moves = []
+  const react = {
+    createContext: value => ({ value }),
+    useContext: () => covers,
+    useState: first => [at ??= first(), () => {}],
+    useEffect: (run, on) => { if (last && on.every((each, i) => each === last[i])) return; last = on; run() },
+    useRef: first => was ??= { current: first },
+  }
+  const Animated = {
+    View: 'Animated.View', Value: class { constructor(now) { this.now = now } setValue(now) { this.now = now } },
+    timing: (value, { toValue, duration }) => ({ start: () => { moves.push([value.now, toValue, duration > 0]); value.now = toValue } }),
+  }
+  const { Uncovered } = load('src/screens/follows.tsx', { react, 'react-native': { Animated, Easing: { out: of => of }, StyleSheet: { create: styles => styles }, View: 'View' }, '../../modules/fc-device/keyboard-follow': { KeyboardFollow: 'KeyboardFollow' }, './motion': { useStill: () => still } })
+  return { moves, draw: (takes, props) => { covers = takes; return Uncovered({ children: 'words', ...props }) } }
+}
+
+test('what is centred where the conversation goes stays in what is left over the keyboard', () => {
+  const { draw, moves } = uncovered()
+  const placed = (covers, props) => { const box = draw(covers, props), { top, bottom, position } = Object.assign({}, ...box.props.children.props.style); return [position, top.now, bottom] }
+  const middle = ([, top, bottom], covers, tall = 700) => (top + tall - bottom) / 2 - covers
+  placed(0)
+  assert.equal(middle(placed(0), 0), 350)
+  // The page's top 300 are out of sight over its place, and the words are in the middle of the other 400.
+  assert.equal(middle(placed(300), 300), 200)
+  assert.deepEqual(placed(300), ['absolute', 300, 0], 'its height is not the page\'s, so it pushes no box down')
+  assert.equal(middle(placed(0), 0), 350)
+  assert.deepEqual(moves, [[0, 300, true], [300, 0, true]], 'it goes there with the keyboard and not in one step, and nothing moves before one comes')
+  const calm = uncovered(true)
+  calm.draw(0)
+  calm.draw(300)
+  assert.deepEqual([calm.draw(300).props.children.props.style[1].top.now, calm.moves], [300, []], 'with Reduce Motion it is there at once')
+  const over = { position: 'absolute' }
+  assert.ok(draw(0, { style: over }).props.style.includes(over))
+})
+
+test('all that is centred there is kept so: the first run, the spinner, and a ticket with no lines', () => {
+  const chat = read('src/screens/NativeOrchestrator.tsx')
+  for (const style of ['first', 'center']) {
+    assert.equal(chat.split(`<View style={styles.${style}}>`).length, 2)
+    assert.ok(chat.includes(`<Uncovered><View style={styles.${style}}>`), style)
+  }
+  assert.match(read('src/shared/Ticket.tsx'), /<Clear><Empty title=\{words\.empty\}[^>]*><\/Clear>/)
+  assert.match(read('src/screens/ticket-kit.tsx'), /const Clear = [^\n]*<Uncovered style=\{marks\.clear\}>[\s\S]*ticketKit: TicketKit = \{[^\n]*\n[^\n]*\bClear,/)
+})
+
 test('with no such view, on Android, the page is a plain box', () => {
   const { RISES, draw, told } = follows(false, { over: () => 'fade' })
   assert.deepEqual([RISES, draw().type, told], [false, 'View', []])

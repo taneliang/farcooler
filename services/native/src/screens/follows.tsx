@@ -8,10 +8,11 @@
 ///
 /// On Android, and in an iPhone build from before, the box round the page has all of it (above-keyboard.tsx).
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Animated, Easing, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
 
 import { KeyboardFollow, type Cover } from '../../modules/fc-device/keyboard-follow'
+import { useStill } from './motion'
 
 /// Whether UIKit moves it: then the box round the page gives up no height for the keyboard.
 export const RISES = KeyboardFollow !== null
@@ -45,8 +46,28 @@ export function Follows({ children, over, onCovers }: { children: ReactNode; ove
   return over ? <View collapsable={false} style={[styles.fill, styles.clips]}>{moved}{over(room - covers)}</View> : moved
 }
 
+/// What is centred where the conversation goes, in the part of it that is left over the keyboard: the rest is out of sight above
+/// (ov-2314). It goes there beside UIKit's move and not in one step, which would show. `style` is its place, if not the page's rest.
+/// What is in it has no say in the page's height, so it can't push the message box behind the keyboard.
+/// With Reduce Motion it is there at once.
+export function Uncovered({ style, children }: { style?: StyleProp<ViewStyle>; children: ReactNode }): ReactNode {
+  const covers = useContext(Covers)
+  const still = useStill()
+  const was = useRef(covers)
+  const [top] = useState(() => new Animated.Value(covers))
+  useEffect(() => {
+    if (was.current === covers) return
+    was.current = covers
+    if (still) top.setValue(covers)
+    else Animated.timing(top, { toValue: covers, duration: MOVE_MS, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start()
+  }, [top, covers, still])
+  return <View style={[styles.fill, style]}><Animated.View style={[styles.left, { top }]}>{children}</Animated.View></View>
+}
+/// About as long as the keyboard's own.
+const MOVE_MS = 250
+
 /// What a page leaves out while little of it shows over the keyboard, as on the open iPhone Duo's side.
 export const Spare = ({ children }: { children: ReactNode }): ReactNode => useContext(PageRoom) < SHORT ? null : children
 const SHORT = 240
 
-const styles = StyleSheet.create({ fill: { flex: 1, minHeight: 0 }, clips: { overflow: 'hidden' } })
+const styles = StyleSheet.create({ fill: { flex: 1, minHeight: 0 }, clips: { overflow: 'hidden' }, left: { position: 'absolute', right: 0, bottom: 0, left: 0 } })

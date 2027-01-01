@@ -137,6 +137,8 @@ export interface TicketKit {
   Delivered?: ComponentType
   /// The app's: what the Activity and the box are in, which goes with a keyboard that is swiped away.
   Follows?: ComponentType<{ children: ReactNode }>
+  /// Round what is centred in the Activity's place: the part of it that a keyboard leaves in sight.
+  Clear?: ComponentType<{ children: ReactNode }>
   /// Round what is drawn only while the page has the room: what the agent does now, which the state line says too.
   Spare?: ComponentType<{ children: ReactNode }>
   Tabs: ComponentType<{ label: string; items: readonly { id: string; label: string; count?: number }[]; value: string; onChange(tab: string): void }>
@@ -645,6 +647,7 @@ function Activity(props: Pick<TicketProps, 'thread' | 'age' | 'notTaken' | 'onPr
   const { actions, store, sync } = useGlacier()
   const { quiet, older } = view
   const Spare = kit.Spare ?? Fragment
+  const Clear = kit.Clear ?? Fragment
   const { asked, runner, to, control } = props
   const out = useSelector(useMemo(() => (state: State) => state.ui.drafts[`ticket:${ticket}`]?.out, [ticket]))
   const lines = useMemo(() => withOutgoing(asked ? view.lines.filter(line => line !== `need:${asked}`) : view.lines, out, to ? toThread(to) : toNotes(ticket)), [view.lines, asked, out, to, ticket])
@@ -701,7 +704,7 @@ function Activity(props: Pick<TicketProps, 'thread' | 'age' | 'notTaken' | 'onPr
 
   return <>
     <View {...look(s.body, { c: 'g-activity-list' })}>
-      {live && !lines.length && !view.doing && <Empty title={words.empty} of="message-square" kit={kit} s={s} />}
+      {live && !lines.length && !view.doing && <Clear><Empty title={words.empty} of="message-square" kit={kit} s={s} /></Clear>}
       <Minutes>
         <kit.List label={words.activity} lines={lines} row={row} activeKey={activeKey} onActive={line => actions.activate(list, line)} onNearStart={page} onOpen={i => toggle(lines[i])} />
       </Minutes>

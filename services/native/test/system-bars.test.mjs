@@ -123,6 +123,11 @@ test('a page and a tab come and go as the system has them, and with Reduce Motio
       assert.equal(source.match(/LayoutAnimation\.|Animated\.timing/g).length, 2)
       assert.match(source, /if \(!still\) LayoutAnimation/)
       assert.match(source, /if \(still\) at\.setValue\(1\)\s+else Animated\.timing/)
+    } else if (file === 'screens/follows.tsx') {
+      // What is centred in the conversation's place goes to the middle of what the keyboard leaves of it (ov-2314).
+      const source = read(`src/${file}`)
+      assert.equal(source.match(/LayoutAnimation|Animated\.timing/g).length, 1)
+      assert.match(source, /if \(still\) top\.setValue\(covers\)\s+else Animated\.timing/)
     } else if (file !== 'screens/sticky.ios.tsx' && file !== 'wiring/slide.tsx') assert.doesNotMatch(read(`src/${file}`), /LayoutAnimation|Animated\.(timing|spring|decay|loop)|animated: true|scrollToEnd|reanimated/, file)
   }
 })
