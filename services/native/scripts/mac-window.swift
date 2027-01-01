@@ -265,10 +265,10 @@ func named(_ element: AXUIElement) -> String {
 /// What is on show at a point of the screen, and whose.
 func under(_ point: CGPoint) -> String {
   var found: AXUIElement?
-  guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &found) == .success, let found = found else { return "nothing" }
+  guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &found) == .success, let element = found else { return "nothing" }
   var owner: pid_t = 0
-  AXUIElementGetPid(found, &owner)
-  return "\(named(found)) of \(NSRunningApplication(processIdentifier: owner)?.localizedName ?? "process \(owner)")"
+  AXUIElementGetPid(element, &owner)
+  return "\(named(element)) of \(NSRunningApplication(processIdentifier: owner)?.localizedName ?? "process \(owner)")"
 }
 
 func focus(_ pid: pid_t) {

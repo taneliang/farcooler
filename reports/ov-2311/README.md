@@ -1,7 +1,7 @@
 # The first hands-on run on a Mac: its eight failures (ov-2311)
 
 **Six were the walk's fault, one was the app's, and one was the walk's with a gap in the app behind it.** All are
-changed here. **No Mac has run any of it yet:** the Swift isn't compiled either, as there is no compiler on this machine. The
+changed here. **No Mac has run any of it yet:** the Swift is only typechecked, by Swift 6.1 on Linux against hand-written stand-ins for Apple's frameworks: all of mac-window.swift and Keys.swift, and the changed parts of MacHand.swift, SessionKeys.swift and NoticeKeys.swift. The
 next `mac` run of native.yml decides.
 
 From run 53039056040 (dabc451f5). In its order:
