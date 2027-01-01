@@ -201,6 +201,23 @@ async fn a_ticket_gets_one_pull_request_that_is_made_ready_and_waited_on() {
 }
 
 /// The owner's remote may be a path through a link, to another disk say (ov-2188).
+#[tokio::test]
+async fn a_pull_request_goes_to_a_remote_whose_path_leads_through_a_link() {
+    let (dir, runtime, f) = hub("pass", "merge").await;
+    let link = dir.path().join("link");
+    std::os::unix::fs::symlink(f.remote.parent().unwrap(), &link).unwrap();
+    let (root, mut config) = (runtime.root.clone(), runtime.coding.clone().unwrap());
+    drop(runtime);
+    config.pull_request.as_mut().unwrap().remote = Some(link.join("github-remote.git").to_string_lossy().into_owned());
+    std::fs::write(root.join("coding.json"), serde_json::to_vec(&config).unwrap()).unwrap();
+    let mut runtime = Runtime::open(&root).unwrap();
+    let definition = per_ticket_pull_request(&runtime, false, 5000);
+    enqueue_item(&mut runtime, "w", "one", definition);
+    let state = until(&mut runtime, |s| matches!(phase_of(s, "one"), Some(Phase::Done | Phase::Failed | Phase::Uncertain))).await;
+    assert_eq!(phase_of(&state, "one"), Some(Phase::Done), "{:?}", state.items.get("one"));
+    adapters::git(&f.remote, &["rev-parse", "--verify", &format!("refs/heads/{}", head_of("one"))]).await.unwrap();
+}
+
 /// The pull request's remote can't be read as its branch is about to be pushed, nor as it is about to be opened, and comes
 /// back once each has met that (ov-2329). Neither step spends an attempt, and the pull request is opened once.
 #[tokio::test]
@@ -223,23 +240,6 @@ async fn a_branch_push_and_a_pull_request_wait_out_a_remote_that_comes_back() {
     back.await.unwrap();
     assert_eq!((outbox(&runtime, StageKind::PushBranch), outbox(&runtime, StageKind::OpenPr)), (1, 1), "no attempt is spent");
     assert_eq!(count(&f, "create"), 1);
-}
-
-#[tokio::test]
-async fn a_pull_request_goes_to_a_remote_whose_path_leads_through_a_link() {
-    let (dir, runtime, f) = hub("pass", "merge").await;
-    let link = dir.path().join("link");
-    std::os::unix::fs::symlink(f.remote.parent().unwrap(), &link).unwrap();
-    let (root, mut config) = (runtime.root.clone(), runtime.coding.clone().unwrap());
-    drop(runtime);
-    config.pull_request.as_mut().unwrap().remote = Some(link.join("github-remote.git").to_string_lossy().into_owned());
-    std::fs::write(root.join("coding.json"), serde_json::to_vec(&config).unwrap()).unwrap();
-    let mut runtime = Runtime::open(&root).unwrap();
-    let definition = per_ticket_pull_request(&runtime, false, 5000);
-    enqueue_item(&mut runtime, "w", "one", definition);
-    let state = until(&mut runtime, |s| matches!(phase_of(s, "one"), Some(Phase::Done | Phase::Failed | Phase::Uncertain))).await;
-    assert_eq!(phase_of(&state, "one"), Some(Phase::Done), "{:?}", state.items.get("one"));
-    adapters::git(&f.remote, &["rev-parse", "--verify", &format!("refs/heads/{}", head_of("one"))]).await.unwrap();
 }
 
 #[tokio::test]
