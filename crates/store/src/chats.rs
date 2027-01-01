@@ -124,9 +124,12 @@ impl Store {
     }
 
     /// Raise how far `reader` has read `workspace`, to `at_ms` but never past
-    /// `now_ms`. `false` when they had read that far already.
+    /// the later of `now_ms` and the kept words' time: words dated by a clock
+    /// since set back can still be marked read. `false` when they had read
+    /// that far already.
     pub fn mark_chat_read(&self, reader: Reader, workspace: Uuid, at_ms: i64, now_ms: i64) -> Result<bool> {
-        let (w, at) = (uuid_blob(workspace), at_ms.min(now_ms));
+        let latest = self.chat_words(workspace)?.map_or(now_ms, |(_, said)| said.max(now_ms));
+        let (w, at) = (uuid_blob(workspace), at_ms.min(latest));
         self.chat_reads(reader, &[workspace], now_ms)?;
         let changed = self
             .conn()
@@ -185,5 +188,22 @@ mod tests {
         store.remove_member("bob").unwrap();
         store.set_member("bob", "Bob", &[]).unwrap();
         assert_eq!(read_of(&store, bob, ws, now), now - FIRST_LOOK_MS);
+    }
+
+    #[test]
+    fn words_dated_by_a_clock_since_set_back_can_still_be_marked_read() {
+        let store = Store::open_in_memory().unwrap();
+        let ws = a_workspace(&store);
+        let now = 10 * FIRST_LOOK_MS;
+        let ahead = now + 8 * 60 * 60 * 1000;
+        assert!(store.note_chat_words(ws, "one", ahead).unwrap());
+        assert!(store.mark_chat_read(Reader::Owner, ws, ahead, now).unwrap());
+        assert_eq!(read_of(&store, Reader::Owner, ws, now), ahead);
+        // The next line is dated after it, unread until it too is marked.
+        assert!(store.note_chat_words(ws, "two", now + 1).unwrap());
+        let (_, said) = store.chat_words(ws).unwrap().unwrap();
+        assert!(said > read_of(&store, Reader::Owner, ws, now));
+        assert!(store.mark_chat_read(Reader::Owner, ws, said + 1_000, now + 2).unwrap());
+        assert_eq!(read_of(&store, Reader::Owner, ws, now), said, "never past the words");
     }
 }

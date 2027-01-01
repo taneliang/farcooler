@@ -4599,7 +4599,8 @@ message WorkspaceChatRow {
 }
 
 // `workspace.chat_read`: the person has read a workspace's words up to
-// `at_ms`, the row's own. Merged by max, clamped to the runner's clock.
+// `at_ms`, the row's own. Merged by max, clamped to the later of the runner's
+// clock and the words' time.
 message WorkspaceChatRead {
   bytes workspace_id = 1;
   int64 at_ms = 2;
