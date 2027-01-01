@@ -238,6 +238,24 @@ pub(crate) fn persisted_blocks_but(store: &farcooler_store::Store, taken: &std::
     items
 }
 
+/// The uncertain landing groups with no card of their own, each with its members' cards. Their stops are the
+/// orchestrator's first, as a card's is (`needs_you::stops`, ov-2244).
+pub(crate) fn uncertain_landings(store: &farcooler_store::Store) -> Vec<(Stuck, Vec<uuid::Uuid>)> {
+    let mut landings = Vec::new();
+    for workspace in store.workflow_workspaces().unwrap_or_default() {
+        let Ok(Some(state)) = store.workflow_state(&workspace) else { continue };
+        for (item, run) in state.items {
+            if run.phase != farcooler_workflow::Phase::Uncertain || run.group_of.is_none() { continue; }
+            if store.workflow_item_task(&workspace, &item).ok().flatten().is_some() { continue; }
+            if leftover_wait(&workspace, &run).is_some_and(|wait| overdue(&wait, now_ms())) { continue; }
+            let Some(question) = run.failure else { continue };
+            let cards = run.members.iter().filter_map(|m| store.workflow_item_task(&workspace, &m.item).ok().flatten()).collect();
+            landings.push((Stuck { workspace: workspace.clone(), item, since_ms: run.since_ms, question }, cards));
+        }
+    }
+    landings
+}
+
 /// Hold observations are keyed by effect so a replaced step cannot inherit
 /// an earlier agent's wait. The active turn or recovery owns their lifetime.
 type LeftoverTable = Mutex<HashMap<Key, Stuck>>;

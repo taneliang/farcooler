@@ -155,6 +155,24 @@ pub fn break_revoked_marks(store: &crate::Store) {
 /// Fixture-only: run one statement on the store's connection (no params).
 pub fn exec_for_tests(store: &crate::Store, sql: &str) { store.conn().execute(sql, []).unwrap(); }
 
+/// Leave a seeded landing group unsure what its push did, since `since_ms`.
+pub fn seed_landing_uncertain(store: &crate::Store, workspace: Uuid, group: &str, reason: &str, since_ms: i64) {
+    let mut state = store.workflow_state(&workspace.to_string()).unwrap().unwrap();
+    let item = state.items.get_mut(group).unwrap();
+    (item.phase, item.failure, item.since_ms) = (farcooler_workflow::Phase::Uncertain, Some(reason.into()), since_ms);
+    store.workflow_state_for_tests(&state).unwrap();
+}
+
+/// Fixture-only: make `task`'s notes and its column `by_ms` older, as though that long had passed.
+pub fn age_card_for_tests(store: &crate::Store, task: Uuid, by_ms: i64) {
+    behind_fences(store, &["tasks"], |conn| {
+        let id = task.as_bytes().as_slice();
+        conn.execute_batch("DROP TRIGGER task_notes_forbid_update").unwrap();
+        conn.execute("UPDATE task_notes SET at = at - ?1 WHERE task_id = ?2", rusqlite::params![by_ms, id]).unwrap();
+        conn.execute("UPDATE tasks SET status_since = status_since - ?1 WHERE id = ?2", rusqlite::params![by_ms, id]).unwrap();
+    })
+}
+
 /// Fixture-only: the row count of `table`.
 pub fn count_rows_for_tests(store: &crate::Store, table: &str) -> i64 {
     store.conn().query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0)).unwrap()

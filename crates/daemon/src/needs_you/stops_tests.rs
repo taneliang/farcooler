@@ -35,7 +35,7 @@ fn fail(svc: &Service, workspace: Uuid, task: &Task) {
     }
 }
 
-fn stopped(svc: &Service, workspace: Uuid) -> Task {
+pub(crate) fn stopped(svc: &Service, workspace: Uuid) -> Task {
     let task = run(svc, workspace, "drill-in", Definition::coding());
     fail(svc, workspace, &task);
     svc.store.get_task(task.id).unwrap()
@@ -230,6 +230,80 @@ async fn with_no_orchestrator_a_stop_is_the_owners_at_once() {
     assert!(!items[0].question.starts_with(NOBODY_ACTED));
     assert_eq!(items[0].task.as_ref().unwrap().key, task.key);
     assert_eq!(watcher.needs_you_count().await, Some(1));
+}
+
+/// A board request as `task ask` sends it.
+async fn call(svc: &Arc<Service>, watcher: &Arc<Watcher>, method: &str, payload: pb::request::Payload) -> pb::result::Value {
+    let peer = farcooler_transport::Peer { client_id: None, scope: pb::Scope::Control };
+    let req = pb::Request { method: method.into(), payload: Some(payload), ..Default::default() };
+    let caller = (Some(std::process::id() as i32), &std::sync::OnceLock::new());
+    crate::rpc_board::dispatch(svc, watcher, &peer, caller, req).await.unwrap_or_else(|e| panic!("{method}: {e:?}"))
+}
+
+/// `task ask`: the question, then the move to needs decision, each as the CLI sends it.
+async fn ask(svc: &Arc<Service>, watcher: &Arc<Watcher>, task: Uuid, body: &str) {
+    let id: bytes::Bytes = task.as_bytes().to_vec().into();
+    let note = pb::TaskNoteAppend { task_id: id.clone(), kind: pb::TaskNoteKind::Question as i32, body: body.into(),
+        extra_json: json!({ "decider": "owner", "options": ["Drop it", "Keep it"] }).to_string(), actor: "manager".into(),
+        ..Default::default() };
+    call(svc, watcher, "task.note", pb::request::Payload::TaskNoteAppend(note)).await;
+    let to = pb::TaskSetStatus { task_id: id, status: pb::TaskStatus::NeedsDecision as i32, actor: "manager".into() };
+    call(svc, watcher, "task.set_status", pb::request::Payload::TaskSetStatus(to)).await;
+}
+
+/// `task ask` on a run's stopped card, which the engine owns and nobody may move.
+#[tokio::test]
+async fn task_ask_passes_a_runs_stop_on() {
+    let (_dir, svc, workspace) = runner().await;
+    orchestrator(&svc, workspace).await;
+    let watcher = Watcher::new(svc.clone());
+    let task = stopped(&svc, workspace);
+    assert!(svc.store.task_is_engine_owned(task.id).unwrap());
+    ask(&svc, &watcher, task.id, "Drop the drill-in, or keep it?").await;
+    let items = listed(&svc, &watcher, SystemTime::now()).await;
+    assert_eq!(items.len(), 1);
+    assert!(items[0].question.starts_with("Drop the drill-in, or keep it?"), "{}", items[0].question);
+}
+
+/// A landing group has no card: its stop is held as a card's is, told on a member's card, and passed on by asking on
+/// a card that names it.
+#[tokio::test]
+async fn a_stopped_landing_is_the_orchestrators_first() {
+    use farcooler_store::testing::{seed_landing_groups, seed_landing_uncertain};
+    const LOST: &str = "The push lost its session without a receipt.";
+    let (_dir, svc, workspace) = runner().await;
+    let pane = orchestrator(&svc, workspace).await;
+    let watcher = Watcher::new(svc.clone());
+    let members = seed_landing_groups(&svc.store, workspace, 1);
+    seed_landing_uncertain(&svc.store, workspace, "group-000", LOST, crate::watch::now_millis());
+    watcher.tell_landings_changed(workspace);
+    watcher.tell_landings_changed(workspace);
+
+    assert_eq!(listed(&svc, &watcher, SystemTime::now()).await, []);
+    assert_eq!(watcher.needs_you_count().await, Some(0));
+    let told: Vec<String> = svc.store.notes_for(members[0].id, None).unwrap().into_iter()
+        .filter(|n| n.extra["message"]["to"] == "the orchestrator").map(|n| n.body).collect();
+    assert_eq!(told.len(), 1);
+    assert!(told[0].contains("group-000") && told[0].contains(LOST), "{told:?}");
+
+    let items = listed(&svc, &watcher, later(ACT_WITHIN_MS + 60_000)).await;
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].question, format!("{NOBODY_ACTED}{LOST}"));
+
+    // Passed on: the owner has the orchestrator's words, and only those, however long it takes.
+    let card = svc.store.create_task(workspace, "A landing stopped", Actor::Manager).unwrap();
+    ask(&svc, &watcher, card.id, "The landing group-000 may or may not have pushed. Push again?").await;
+    let items = listed(&svc, &watcher, later(ACT_WITHIN_MS + 60_000)).await;
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].kind(), NeedsYouKind::Decision);
+    assert!(items[0].question.starts_with("The landing group-000"), "{}", items[0].question);
+
+    // With no orchestrator it is the owner's at once.
+    svc.store.add_note(card.id, NoteKind::Answer, Actor::User, "Keep it", json!({})).unwrap();
+    assert_eq!(listed(&svc, &watcher, SystemTime::now()).await, []);
+    svc.stop_terminal(pane).await.expect("stopped");
+    let items = listed(&svc, &watcher, SystemTime::now()).await;
+    assert_eq!(items.iter().map(|i| i.question.as_str()).collect::<Vec<_>>(), [LOST]);
 }
 
 /// Read the panes while this test's tmux server is stopped, as a stalled one reads.

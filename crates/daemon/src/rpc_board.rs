@@ -80,6 +80,14 @@ pub(crate) async fn dispatch(
             // Every stop for a person names its reason, who decides, and the choices (ov-1977).
             if let (Ok(id), Some(to)) = (crate::task_ops::required_id(&p.task_id), crate::task_ops::status_from_wire(p.status)) {
                 farcooler_store::wait_line::refuse_without(&svc.store, id, to)?;
+                // `task ask` on a card that already waits has nothing to move, whoever holds the card (ov-2244): a
+                // run's own stop is there, and refusing the move told the orchestrator its question wasn't asked.
+                if to == farcooler_store::models::TaskStatus::NeedsDecision {
+                    let card = svc.store.get_task(id)?;
+                    if card.status == to {
+                        return Ok(result::Value::Task(crate::task_starts::pb_one(svc, &card)?));
+                    }
+                }
             }
             // A person's hand never moves a card; an agent's does, through the engine, when the card is a
             // tracker-only ticket (ov-951). Anything else falls through to the store, which refuses an owned card.

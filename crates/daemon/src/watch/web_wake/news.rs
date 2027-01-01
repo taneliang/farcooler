@@ -132,6 +132,11 @@ impl Main {
     }
 }
 
+/// A commit as a person names it.
+fn short(sha: &str) -> &str {
+    sha.get(..7).unwrap_or(sha)
+}
+
 fn locked<T>(of: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     of.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -219,6 +224,8 @@ impl Watcher {
 
     /// The landings moved: main may have turned red, or green again.
     pub(crate) fn web_main(&self) {
+        // A landing that stopped is told on the same moves (ov-2244).
+        self.tell_orchestrator_of_landings();
         let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
         {
             // Held over the read, so of two boards' passes the later look is the one kept.
@@ -232,9 +239,9 @@ impl Watcher {
             let fixing = self.service.store.workflow_red_main_fix().ok().flatten().map(|(workspace, _)| workspace);
             for red in &reds {
                 let held = Uuid::parse_str(&red.workspace).is_ok_and(|w| stops::orchestrated(&self.service, w));
-                let at = if held { red.since.saturating_add(stops::ACT_WITHIN_MS) } else { red.since };
-                due.insert(red.resource.clone(), at);
-                if held && (now < at || fixing.as_deref() == Some(red.workspace.as_str())) {
+                let at = if held { self.red_due(red) } else { Some(red.since) };
+                due.insert(red.resource.clone(), at.unwrap_or(i64::MAX));
+                if held && (at.is_none_or(|at| now < at) || fixing.as_deref() == Some(red.workspace.as_str())) {
                     main.waiting.insert(red.resource.clone());
                     if main.handed.insert(red.sha.clone()) {
                         self.tell_orchestrator_of_red(red);
@@ -317,13 +324,21 @@ impl Watcher {
             .unwrap_or_default()
     }
 
+    /// When a red main an orchestrator takes is the owner's to hear of, or `None` while the orchestrator's question
+    /// about it is what they have.
+    fn red_due(&self, red: &RedMain) -> Option<i64> {
+        stops::acted_without_card(&self.service, &red.workspace, short(&red.sha), red.since, &[])
+            .map(|acted| acted.saturating_add(stops::ACT_WITHIN_MS))
+    }
+
     /// Main went red where an orchestrator takes it first: told on one of the landing's cards (ov-2244).
     fn tell_orchestrator_of_red(&self, red: &RedMain) {
         let store = &self.service.store;
         let card = self.red_tickets(red).iter().find_map(|t| store.workflow_item_task(&red.workspace, t).ok().flatten());
         let Some(task) = card.and_then(|id| store.get_task(id).ok()) else { return };
         let body = format!("Main is red at {}, and it is yours to settle. The owner isn't told unless nobody acts for an hour: \
-            mark the fix with `workflow red-main-fix`, or ask them in plain words with `task ask`.", red.sha.get(..7).unwrap_or(&red.sha));
+            mark the fix with `workflow red-main-fix`. If only they can decide, `task create` a card for it, then `task ask \
+            <its key> --body \"… {sha} …\" --decider owner --option \"…\"`, naming {sha} in it.", short(&red.sha), sha = short(&red.sha));
         let extra = serde_json::json!({ "message": { "to": "the orchestrator" } });
         match store.send_runner_notice(task.id, &body, extra) {
             Ok(_) => {
@@ -338,8 +353,8 @@ impl Watcher {
     /// "Main is red", and which commit and tickets it went red at.
     fn red_line(&self, red: &RedMain) -> Line {
         let tickets = self.red_tickets(red);
-        let overdue = now_millis() >= red.since.saturating_add(stops::ACT_WITHIN_MS)
-            && Uuid::parse_str(&red.workspace).is_ok_and(|w| stops::orchestrated(&self.service, w));
+        let overdue = Uuid::parse_str(&red.workspace).is_ok_and(|w| stops::orchestrated(&self.service, w))
+            && self.red_due(red).is_some_and(|due| now_millis() >= due);
         let unacted = if overdue { " No one has acted on it for an hour." } else { "" };
         let after = match tickets.len() {
             0 => String::new(),
@@ -349,7 +364,7 @@ impl Watcher {
         Line {
             id: format!("main_red:{}", red.sha),
             line: farcooler_core::MAIN_IS_RED.to_string(),
-            about: format!("CI failed at {}{after}.{unacted}", red.sha.get(..7).unwrap_or(&red.sha)),
+            about: format!("CI failed at {}{after}.{unacted}", short(&red.sha)),
             ticket: None,
             terminal: None,
             workspace: Uuid::parse_str(&red.workspace).ok().map(|w| w.to_string()),

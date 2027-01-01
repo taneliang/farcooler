@@ -13,7 +13,8 @@
 //! - **`needs`**, on the count notice, when the list holds an item no waking
 //!   notice has told of (`Watcher::web_news`).
 //!
-//! **What isn't news:** an item from before this daemon started; one on a pane
+//! **What isn't news:** an item from before this daemon started, unless it is a stop held back for an orchestrator
+//! and not told since (ov-2244); one on a pane
 //! the owner has on screen; a member's, who is pushed themselves (ov-633); one
 //! the owner's own write made; and one that left the list and came back within
 //! `AGAIN_AFTER_MS`, until that has passed. A task whose notice window is open
@@ -248,6 +249,9 @@ impl Watcher {
             entry.gone |= !present.contains(key.as_str());
             !entry.gone || now - entry.at_ms < AGAIN_AFTER_MS
         });
+        // Stops held back from the owner are still to be told, however old (`needs_you::stops`).
+        let owed = self.service.store.owed_stops().unwrap_or_default();
+        let mut paid = Vec::new();
         let mut news = News::default();
         for item in &read.items {
             match told.items.get(&item.key) {
@@ -259,16 +263,25 @@ impl Watcher {
                 None => {}
             }
             let settle = if item.terminal.is_some() { SETTLE_MS } else { 0 };
-            let old = item.since_ms.map_or(first, |since| since < started + settle);
+            let old = !owed.contains(&item.key) && item.since_ms.map_or(first, |since| since < started + settle);
             if old || item.terminal.is_some_and(|t| self.is_watched(t, now)) || (members && self.is_a_members(item)) {
                 told.items.insert(item.key.clone(), Entry::now(now));
+                paid.extend(owed.get(&item.key).cloned());
             } else if item.task.is_some_and(|t| windows.contains(&t)) {
                 news.later = true;
             } else {
                 news.wake = true;
             }
         }
+        self.web_paid(&paid);
         news
+    }
+
+    /// These items need no telling any more.
+    fn web_paid(&self, items: &[String]) {
+        if !items.is_empty() && let Err(error) = self.service.store.paid_stops(items) {
+            tracing::warn!(%error, "couldn't record what the owner was told of");
+        }
     }
 
     /// Each item's notice line and what it is about.
@@ -369,8 +382,9 @@ impl Watcher {
             Some(pairing) => self.send_until_landed(pairing, &outgoing, &|| true).await == Sent::Landed,
             None => true,
         };
-        if !landed {
-            self.web_untold(&telling);
+        match landed {
+            true => self.web_paid(&telling),
+            false => self.web_untold(&telling),
         }
         landed
     }

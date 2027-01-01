@@ -173,6 +173,9 @@ pub struct Inputs {
     pub orchestrated: std::collections::HashSet<Uuid>,
     /// When somebody last acted on each such stop (`stops::acted_at`).
     pub acted: HashMap<Uuid, i64>,
+    /// The stopped landings with no card that an orchestrator takes, by (workspace, item): when somebody last acted,
+    /// or `None` while its question about one is the owner's (`stops::acted_without_card`).
+    pub landings: HashMap<(String, String), Option<i64>>,
     pub worktrees: HashMap<Uuid, WorktreeFacts>,
     /// Workspace names, by id.
     pub workspaces: HashMap<Uuid, String>,
@@ -305,6 +308,12 @@ async fn gather_with(
     inputs.engine_stuck = crate::engine_stuck::list();
     // An uncertain run is one stop, and its card says it: the orchestrator's, or in its words, never the raw block.
     inputs.engine_stuck.extend(crate::engine_stuck::persisted_blocks_but(&svc.store, &taken));
+    for (stuck, cards) in crate::engine_stuck::uncertain_landings(&svc.store) {
+        if Uuid::parse_str(&stuck.workspace).is_ok_and(|w| inputs.orchestrated.contains(&w)) {
+            let acted = stops::acted_without_card(svc, &stuck.workspace, &stuck.item, stuck.since_ms, &cards);
+            inputs.landings.insert((stuck.workspace, stuck.item), acted);
+        }
+    }
     crate::engine_stuck::include_refusals(&svc.store, &mut inputs.engine_stuck);
     crate::engine_stuck::include_process_cleanups(&svc.store, &mut inputs.engine_stuck);
     inputs.at_limit = crate::engine_stuck::include_limits(&svc.store, &mut inputs.engine_stuck);
@@ -591,7 +600,8 @@ pub fn assemble(inputs: &Inputs, now: SystemTime) -> Vec<pb::NeedsYouItem> {
         signals.extend(task_signal(task, inputs, now_ms));
     }
     signals.extend(inputs.pr_requests.iter().enumerate().map(|(i, r)| pr::request_signal(i, r)));
-    signals.extend(inputs.engine_stuck.iter().enumerate().map(|(i, s)| engine::signal(i, s, &inputs.tasks)));
+    signals.extend(inputs.engine_stuck.iter().enumerate()
+        .filter_map(|(i, s)| stops::landing_signal(engine::signal(i, s, &inputs.tasks), s, inputs, now_ms)));
     let mut quiet = login::items(inputs, now_ms);
     quiet.extend(kept::items(inputs, now_ms));
 
@@ -770,4 +780,4 @@ pub(crate) mod run_tests;
 
 #[cfg(test)]
 #[path = "needs_you/stops_tests.rs"]
-mod stops_tests;
+pub(crate) mod stops_tests;

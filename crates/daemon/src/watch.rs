@@ -784,7 +784,9 @@ pub struct Watcher {
     /// Whether a count notice is already scheduled. See `schedule_count_notice`.
     count_pending: std::sync::atomic::AtomicBool,
     /// The engine stops that were the owner's at the last look (`release_held_stops`, ov-2244).
-    pub(crate) owners_stops: std::sync::Mutex<std::collections::HashSet<Uuid>>,
+    pub(crate) owners_stops: std::sync::Mutex<std::collections::HashSet<String>>,
+    /// The stopped landings an orchestrator has been told of (`tell_orchestrator_of_landings`).
+    pub(crate) told_landings: std::sync::Mutex<std::collections::HashSet<String>>,
     /// The key inventory the relay last took in full (ov-510). See `beat`.
     inventory_ack: crate::push::InventoryAck,
     /// The needs-you count the relay was last told, by any notice. A count
@@ -2825,6 +2827,7 @@ impl Watcher {
             host_walk: crate::hostwalk::HostWalk::default(),
             count_pending: std::sync::atomic::AtomicBool::new(false),
             owners_stops: Default::default(),
+            told_landings: Default::default(),
             inventory_ack: crate::push::InventoryAck::default(),
             last_count: std::sync::Mutex::new(None),
             web_wakes: Default::default(),
