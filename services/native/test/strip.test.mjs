@@ -2,23 +2,12 @@
 // (ov-2265). Its own styles, laid out by React Native's own Yoga (test/yoga/layout.cpp), which wants a C++ compiler.
 
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
-import { after, before, test } from 'node:test'
+import { test } from 'node:test'
 
 import { load } from './load.mjs'
+import { yogaLayout } from './yoga/layout.mjs'
 
-const app = resolve(import.meta.dirname, '..')
-const yoga = join(app, 'node_modules/react-native/ReactCommon/yoga')
-const out = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'strip-'))
-const program = join(out, 'layout')
-after(() => rmSync(out, { recursive: true, force: true }))
-before(() => {
-  const sources = readdirSync(join(yoga, 'yoga'), { recursive: true }).filter(name => name.endsWith('.cpp')).map(name => join(yoga, 'yoga', name))
-  execFileSync(process.env.CXX ?? 'c++', ['-std=c++20', '-I', yoga, join(app, 'test/yoga/layout.cpp'), ...sources, '-o', program])
-})
+const layout = yogaLayout()
 
 /// The app's strip, as on `os`, with the system's parts and ours that it draws with as names.
 function strips(os) {
@@ -60,8 +49,8 @@ function boxes(element, t, depth = 0, lines = [], ids = []) {
 }
 
 function heights({ lines, ids }) {
-  const said = execFileSync(program, { input: lines.join('\n'), encoding: 'utf8' }).trim().split('\n').map(Number)
-  return Object.fromEntries(ids.map((id, i) => [id, said[i]]))
+  const said = layout(lines)
+  return Object.fromEntries(ids.map((id, i) => [id, said[i].height]))
 }
 
 for (const [name, os] of [['Android', 'android'], ['iOS before 26', 'ios']]) {

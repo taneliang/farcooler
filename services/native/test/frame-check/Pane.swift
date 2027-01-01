@@ -36,6 +36,8 @@ public enum Fault: String {
   case forgotten
   /// It stays over another tab's page.
   case over
+  /// Its message box stays one line tall (ov-2313), or does only for what is pasted, or has no limit, or stays tall once sent.
+  case short, unpasted, endless, left
   /// A list makes a row for every ticket.
   case many
   /// One ticket's change draws every row.
@@ -67,6 +69,22 @@ public enum Fault: String {
   var folded = false
   var wide = false
   var typed = ""
+  var pasted = false
+  /// How tall the text view is: iOS's own lines of 17 pt, to eight of the design's, or two where the chat is short.
+  var boxTall: CGFloat {
+    let own: CGFloat = 61.0 / 3, lines = CGFloat(max(1, typed.split(separator: "\n", omittingEmptySubsequences: false).count))
+    if fault == .short || (fault == .unpasted && pasted) { return own }
+    if fault == .left, sent { return 3 * own }
+    return fault == .endless ? lines * own : min(lines * own, screen.height < 500 ? 44 : 176)
+  }
+  var sent = false
+  func type(_ text: String) {
+    sent = false
+    pasted = pasted && !typed.isEmpty
+    for letter in text { if letter == "\u{8}" { _ = typed.popLast() } else { typed.append(letter) } }
+  }
+  func paste() { typed += UIPasteboard.general.string ?? ""; pasted = true; sent = false }
+  func send() { typed = ""; pasted = false; sent = true }
   var turned = false
   /// How often the pane was made.
   var made = 1

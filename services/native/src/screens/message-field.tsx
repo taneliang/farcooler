@@ -13,7 +13,7 @@
 ///   Shift-Return makes the line: there the key command takes Return alone (wiring/keys.tsx, ov-2262).
 
 import { useContext, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react'
-import { Animated, Easing, LayoutAnimation, Platform, Pressable, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native'
+import { Animated, Easing, LayoutAnimation, PixelRatio, Platform, Pressable, StyleSheet, TextInput, useWindowDimensions, View, type StyleProp, type TextStyle } from 'react-native'
 
 import { Icon } from '../icons/Icon'
 import { boxPad, tallestBox } from '../pane'
@@ -91,9 +91,9 @@ export function MessageField({ value, onChange, label, sendLabel, onSend, onBlur
         {sendInside && GLASS && inCard && <View pointerEvents="none" style={styles.cardFill} />}
         {!sendInside && before}
         <Pressable accessible={false} focusable={false} onPress={() => box.current?.focus()} {...touch} style={[styles.words, { paddingVertical: pad }, !(before && !sendInside) && styles.alone]}>
-          <Growing line={lineHeight} still={still}>{onLayout => (
+          <Growing line={lineHeight} still={still}>{(onLayout, held) => (
             <TextInput ref={box} testID={`${testID}-box`} value={value} onChangeText={change} onLayout={onLayout} onFocus={() => keysHere.focused(keys)} onBlur={() => { keysHere.blurred(keys); onBlur?.() }} {...touch}
-              style={[styles.text, WEB, WEB && { lineHeight }, { fontSize, maxHeight: tallest }]}
+              style={[styles.text, WEB, WEB && { lineHeight }, { fontSize, maxHeight: tallest }, held]}
               placeholder={label} placeholderTextColor={theme.placeholder} accessibilityLabel={label} editable={editable} multiline submitBehavior="newline" />
           )}</Growing>
         </Pressable>
@@ -115,26 +115,36 @@ export function MessageField({ value, onChange, label, sendLabel, onSend, onBlur
   )
 }
 
-/// A browser's text view grows with its words by this, in the app's web export (the pictures). A phone's does by itself.
+/// A browser's text view grows with its words by this, in the app's web export (the pictures). A phone's does by itself,
+/// where nothing round it has a height (`Growing`).
 const WEB = (Platform.OS === 'web' ? { fieldSizing: 'content', outlineStyle: 'none', display: 'block' } : null) as object | null
 
 /// A window on the text view, which moves to its height.
-function Growing({ line, still, children }: { line: number; still: boolean; children(onLayout: (event: { nativeEvent: { layout: { height: number } } }) => void): ReactNode }): ReactNode {
+///
+/// Once the window has a height, the text view is out of its flow (ov-2313). In it, Yoga measures the text view in at most
+/// the window's height (`computeFlexBasisForChild`), and React Native cuts a text view to what it is measured in
+/// (`measureContent`'s `clamp`): one line, as the window was made, whatever was typed. A browser has no such rule.
+///
+/// It is at a whole pixel there. At half of one Yoga may round its height up, which moves it, and rounds it down again.
+function Growing({ line, still, children }: { line: number; still: boolean; children(onLayout: (event: { nativeEvent: { layout: { height: number } } }) => void, held: StyleProp<TextStyle>): ReactNode }): ReactNode {
   const [tall, setTall] = useState<number | null>(null)
   const was = useRef<number | null>(null)
   return (
-    // Shorter than a line of the design's, one line is in the middle.
-    <View style={[gone.window, { height: tall === null ? undefined : Math.max(tall, line), minHeight: line, justifyContent: tall !== null && tall >= line ? 'flex-start' : 'center' }]}>
+    <View style={[gone.window, { height: tall === null ? undefined : Math.max(tall, line), minHeight: line }]}>
       {children(({ nativeEvent: { layout: { height } } }) => {
         if (!height || height === was.current) return
         if (was.current !== null) moveNext(still)
         was.current = height
         setTall(height)
-      })}
+        // Shorter than a line of the design's, one line is in the middle.
+      }, tall !== null && [gone.held, { top: PixelRatio.roundToNearestPixel(Math.max(0, line - tall) / 2) }])}
     </View>
   )
 }
-const gone = StyleSheet.create({ window: { overflow: 'hidden' } })
+const gone = StyleSheet.create({
+  window: { overflow: 'hidden', justifyContent: 'center' },
+  held: { position: 'absolute', left: 0, width: '100%' },
+})
 
 /// Send as it comes: Messages' grows from its middle, and so does Material's.
 function Appears({ still, children }: { still: boolean; children: ReactNode }): ReactNode {

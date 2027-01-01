@@ -199,6 +199,68 @@ final class FrameTests: XCTestCase {
     }
   }
 
+  /// The message box grows with its words (ov-2313), in the chat and on a ticket, each way up, and folded and open on
+  /// iPhone Duo: a line at a time as they are typed, at once as they are pasted, to a limit of two lines or more, and back
+  /// to one line as they are deleted and as they are sent. A reply on Needs you is the same box, in test/message-field.test.mjs.
+  func testTheBoxGrows() {
+    UIPasteboard.general.string = "one\ntwo\nthree\nfour"
+    for (screen, id) in [("orchestrator", "pane"), ("ticket/t-1951", "ticket")] {
+      step("turn upright")
+      launch(screen, until: "\(id)-box")
+      for pose in duo ? ["folded-upright", "folded-side", "open-side", "open-upright"] : ["upright", "side"] {
+        let at = "\(id), \(pose)"
+        XCTAssertTrue(poses(pose), "\(at): the app did not turn: \(app.frame)")
+        let box = found("\(id)-box")
+        step("type")
+        box.tap()
+        let one = tall(box)
+        var was = one, all = [one], typed = "line"
+        box.typeText(typed)
+        for line in 2...10 {
+          step("type line \(line)")
+          box.typeText("\nline")
+          typed += "\nline"
+          let now = tall(box), more = now - was
+          all.append(now)
+          // The line that meets the limit may show in part, but never the second.
+          XCTAssertTrue(more > (line == 2 ? one * 0.7 : -1) && more < one * 1.3, "\(at): line \(line) made the box \(now) tall, from \(was), and one line is \(one)")
+          was = now
+        }
+        print("the box grows, \(at): \(all)")
+        XCTAssertTrue(all[8] == all[9], "\(at): the box has no limit: \(all)")
+        step("type backwards")
+        box.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: typed.count))
+        XCTAssertEqual(tall(box), one, accuracy: 1, "\(at): the box with its words deleted")
+        paste(in: box)
+        XCTAssertEqual(box.value as? String, "one\ntwo\nthree\nfour", "\(at): what was pasted")
+        XCTAssertEqual(tall(box), all[3], accuracy: 1, "\(at): the box with four lines pasted, and one line is \(one)")
+        step("type Send")
+        found("\(id)-send").tap()
+        XCTAssertEqual(tall(box), one, accuracy: 1, "\(at): the box with its words sent")
+      }
+    }
+  }
+
+  /// How tall the box is once it is the same twice.
+  private func tall(_ box: XCUIElement) -> CGFloat {
+    var was: CGFloat = -1, now = box.frame.height
+    for _ in 0..<20 where now != was {
+      Thread.sleep(forTimeInterval: 0.4)
+      (was, now) = (now, box.frame.height)
+    }
+    return now
+  }
+
+  /// By the system's own menu, which a long press brings.
+  private func paste(in box: XCUIElement) {
+    for _ in 1...3 {
+      step("type by pasting")
+      box.press(forDuration: 1)
+      if found("Paste").waitForExistence(timeout: 5) { return found("Paste").tap() }
+    }
+    XCTFail("no Paste in the box's menu")
+  }
+
   /// The Board's 600 live rows, by our list and by SwiftUI's (ov-2088, src/test-setup/Rows.tsx): scrolled while tickets
   /// change, each keeps ov-1754's counts, as scripts/parts-walk.mjs holds Android's to. Times are printed and judge nothing.
   func testRowsStayFew() throws {

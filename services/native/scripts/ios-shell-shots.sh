@@ -2,7 +2,8 @@
 # The app on iOS Simulators (ov-2025, ov-2060), on the stand-in runner: iPhone Duo (ov-2098), a phone, the smallest iPad
 # and the 13-inch one. `shoot` takes Needs you with its questions and with none, a ticket beside its list, the Board and
 # the chat, upright and on its side, light and dark: 40 pictures of iPhone Duo, folded and open (ov-2230), and 20 of any
-# other. `turn` checks that turning the device keeps the orchestrator's place and what is typed.
+# other. `turn` checks that turning the device keeps the orchestrator's place and what is typed, and that the message box
+# grows with its words.
 # scripts/shell-shots.mjs checks where the parts go; the pictures are for the visual review.
 #
 #   scripts/ios-shell-shots.sh build <tests folder>
@@ -20,7 +21,7 @@
 # tar, since an artifact's own zip drops the bit that lets the app run: `App.app` and `tests`. scripts/ios-shoot.mjs is `shoot` and `turn`, and holds each
 # step's time limit (ov-2137).
 #
-# `parts` runs the native parts' checks (ov-2088), and how the chat slides (ov-2271), on a Simulator that is up, with
+# `parts` runs the native parts' checks (ov-2088), how the message box grows (ov-2313), and how the chat slides (ov-2271), on a Simulator that is up, with
 # the test build installed: native.yml's Simulator job runs it on every build.
 #
 # A test that fails leaves failed-<test>.png and .txt in the output folder: the
@@ -64,8 +65,8 @@ run() {
   TEST_RUNNER_FC_OUT=$out xcodebuild test-without-building -xctestrun "$tests" -destination "id=$udid" "$@" >> "$log" 2>&1
 }
 run -only-testing:Frame/FrameTests/testTabsKeepThePlace -only-testing:Frame/FrameTests/testTabsKeepWhatIsTyped \
-  -only-testing:Frame/FrameTests/testRowsStayFew || code=1
+  -only-testing:Frame/FrameTests/testRowsStayFew -only-testing:Frame/FrameTests/testTheBoxGrows || code=1
 run -only-testing:Frame/FrameTests/testTheChatSlides || code=1
-grep -E '^kept |^not kept|^turned to |^the tabs turned to |^back from |^rows-|^slides, |^main thread, |error: |Test Case .*(passed|failed)' "$log" || true
+grep -E '^kept |^the box grows|^not kept|^turned to |^the tabs turned to |^back from |^rows-|^slides, |^main thread, |error: |Test Case .*(passed|failed)' "$log" || true
 [ "$code" = 0 ] || tail -30 "$log"
 exit "$code"

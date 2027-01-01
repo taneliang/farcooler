@@ -100,15 +100,16 @@ struct Node: XCUIElementSnapshot {
   let id: String
   init(id: String) { self.id = id }
   public var isHittable: Bool { split?.shows(id) ?? true }
-  public func waitForExistence(timeout: TimeInterval) -> Bool { split != nil || ["pane-box", "column-list", "chat", "rows-said", "tabs-made", "slide-said"].contains(id) || id == "Nothing is waiting on you." && pane.nothing }
+  public func waitForExistence(timeout: TimeInterval) -> Bool { split != nil || ["pane-box", "column-list", "chat", "rows-said", "tabs-made", "slide-said", "ticket-box", "Paste"].contains(id) || id == "Nothing is waiting on you." && pane.nothing }
   public var exists: Bool { split.map { $0.shows(id) } ?? (id == "Nothing is waiting on you." ? pane.nothing : id == "pane-thread" ? pane.fault != .bare : id != "pane-box" || pane.tab == 0 || pane.fault == .over) }
   public var label: String { id == "tabs-made" ? "made \(pane.made)" : id == "slide-said" ? pane.slideSays() : pane.listSays() }
-  public func tap() { if let split { split.tap(id) } else if id == "strip-chat" { pane.choose(0) } else if id == "to-work", pane.slides { pane.choose(1) } else if let tab = Int(id) { pane.choose(tab + 1) } }
-  public func typeText(_ text: String) { pane.typed += text }
-  public var value: Any? { id == "pane-box" ? pane.typed : nil }
+  public func tap() { if let split { split.tap(id) } else if id == "Paste" { pane.paste() } else if id.hasSuffix("-send") { pane.send() } else if id == "strip-chat" { pane.choose(0) } else if id == "to-work", pane.slides { pane.choose(1) } else if let tab = Int(id) { pane.choose(tab + 1) } }
+  public func typeText(_ text: String) { pane.type(text) }
+  public func press(forDuration: TimeInterval) {}
+  public var value: Any? { id.hasSuffix("-box") ? pane.typed : nil }
   public func snapshot() throws -> XCUIElementSnapshot { pane.sync(); return id == "pane-thread" ? pane.list() : pane.snapshot() }
   public var debugDescription: String { "what XCTest saw" }
-  public var frame: CGRect { pane.sync(); return split?.frame(id) ?? (id == "rows-said" ? pane.rowsSaid : id == "column-list" ? pane.column : pane.screen) }
+  public var frame: CGRect { pane.sync(); return split?.frame(id) ?? (id.hasSuffix("-box") ? CGRect(x: pane.box.minX, y: pane.box.maxY - pane.boxTall, width: pane.box.width, height: pane.boxTall) : id == "rows-said" ? pane.rowsSaid : id == "column-list" ? pane.column : pane.screen) }
   /// Where a finger takes the chat by is its foot, and its head.
   public func coordinate(withNormalizedOffset: CGVector) -> XCUICoordinate { XCUICoordinate(at: CGPoint(x: pane.screen.midX, y: id == "strip-chat" ? pane.screen.maxY - 40 : id == "chat-title" ? 40 : 0)) }
   public func descendants(matching: ElementType) -> XCUIElementQuery { XCUIElementQuery(id: "") }
@@ -136,6 +137,10 @@ struct Node: XCUIElementSnapshot {
   public enum State { case notRunning, runningForeground }
   public var state: State { .runningForeground }
 }
+
+/// Its key for deleting is a letter that a person can't type.
+public struct XCUIKeyboardKey: Sendable { public static let delete = XCUIKeyboardKey(rawValue: "\u{8}"); public let rawValue: String }
+@MainActor public final class UIPasteboard { public static let general = UIPasteboard(); public var string: String? }
 
 public struct XCUIGestureVelocity: Sendable { public static let `default` = XCUIGestureVelocity(), fast = XCUIGestureVelocity() }
 @MainActor public final class XCUICoordinate {

@@ -75,7 +75,7 @@ test('the native parts: a tab bar and lists that keep to it pass, and ones that 
     writeFileSync(join(scratch, 'said.json'), JSON.stringify(said))
     const env = { ...process.env, PATH: `${join(app, 'test/frame-check/bin')}:${process.env.PATH}`, FC_SAID: join(scratch, 'said.json') }
     execFileSync(script, ['build', tests], { env, stdio: ['ignore', 'ignore', 'inherit'] })
-    const all = ['testTabsKeepThePlace', 'testTabsKeepWhatIsTyped', 'testRowsStayFew', 'testTheChatSlides']
+    const all = ['testTabsKeepThePlace', 'testTabsKeepWhatIsTyped', 'testRowsStayFew', 'testTheChatSlides', 'testTheBoxGrows']
     for (const [fault, failing, words] of [
       ['none', [], /rows-native: \{/],
       ['switched', all.slice(0, 1), /error: back from tab 1: the conversation is gone, was row \d.*is at its newest line and shows [1-9]\d* of the \d+ texts in it.*: ".+" at \d+.*Two seconds later: still none.*The chat: made 1/],
@@ -90,9 +90,13 @@ test('the native parts: a tab bar and lists that keep to it pass, and ones that 
       ['redraws', all.slice(2, 3), /one ticket's change drew 1 to 88 rows/],
       // Late frames are said and judge nothing (ov-2287).
       ['slow', [], /slides, slide, close by drag: 30 frames at 60, 2 missed \(6%\), longest 50\.1 ms, 0 rows drawn/],
-      ['drawn', all.slice(3), /error: .*the chat draws rows as it slides: slide, close by drag: .*longest 16\.7 ms, 3 rows drawn; .*slide-writing, open by tap: /],
+      ['drawn', all.slice(3, 4), /error: .*the chat draws rows as it slides: slide, close by drag: .*longest 16\.7 ms, 3 rows drawn; .*slide-writing, open by tap: /],
       ['busy', [], /slides, slide, close by tap: 30 frames at 60, 0 missed/],
-      ['stiff', all.slice(3), /error: .*the chat didn't go by a drag/],
+      ['stiff', all.slice(3, 4), /error: .*the chat didn't go by a drag/],
+      ['short', all.slice(4), /error: XCTAssertTrue failed - pane, upright: line 2 made the box 20\.3\d* tall, from 20\.3\d*, and one line is 20\.3/],
+      ['unpasted', all.slice(4), /error: .*pane, upright: the box with four lines pasted, and one line is 20\.3/],
+      ['endless', all.slice(4), /error: .*pane, upright: the box has no limit/],
+      ['left', all.slice(4), /error: .*pane, upright: the box with its words sent/],
       // Put back only a while after the turn, it is waited for. One that ends up elsewhere fails, by however much (ov-2300).
       ['settling', [], /turned to 3: row/],
       ['adrift', all.slice(0, 1), /error: XCTAssertEqual failed: .*turned to 3/],
@@ -465,6 +469,9 @@ test('turning the device: a pane that keeps its place passes, and one that doesn
     for (const size of SIZES) {
       const log = kept.log(size)
       assert.match(log, /testTurningKeepsThePlace\]' passed[\s\S]*testTurningKeepsWhatIsTyped\]' passed/, log)
+      const grew = readFileSync(join(scratch, 'none', `${size}-growing.log`), 'utf8')
+      assert.match(grew, /testTheBoxGrows\]' passed/, grew)
+      assert.equal(grew.match(/^the box grows, (pane|ticket), /gm).length, size === 'duo' ? 8 : 4, grew)
       t.diagnostic(`${size}: ${log.match(/^turned to 3: .*/m)[0]}`)
     }
     assert.equal(kept.status, 0)

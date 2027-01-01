@@ -371,7 +371,7 @@ class Size {
       // What is left of the test would go on turning the device.
       await Promise.all([RUNNER, APP].map(id => this.quietly(['simctl', 'terminate', this.udid, id], 5)))
     }
-    for (const line of text(log).split('\n')) if (/^shot |^not taken|^kept |^not kept|^turned to |error: |Test Case .*(passed|failed)/.test(line)) console.log(line)
+    for (const line of text(log).split('\n')) if (/^shot |^not taken|^kept |^not kept|^turned to |^the box grows|error: |Test Case .*(passed|failed)/.test(line)) console.log(line)
     return how
   }
 
@@ -405,6 +405,8 @@ class Size {
   async turning() {
     await this.up()
     await this.tests('turning', ['testTurningKeepsThePlace', 'testTurningKeepsWhatIsTyped'], {}, Math.min(this.end, now() + this.set.turning))
+    // By itself, so that neither takes the other's time (ov-2313).
+    await this.tests('growing', ['testTheBoxGrows'], {}, Math.min(this.end, now() + this.set.turning))
   }
 
   /// The trial's walk, with one bar, the one we would ship, and with both. A walk that fails keeps what it had seen.
