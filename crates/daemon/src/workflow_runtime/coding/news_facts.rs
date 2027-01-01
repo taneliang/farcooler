@@ -2,7 +2,7 @@
 //! the machine has room, and what a workspace could start in it.
 use super::*;
 use farcooler_workflow::news;
-use farcooler_workflow::scheduling::Budget;
+use super::scheduling::{Room, at_start};
 
 impl CommandHandle {
     /// The runs with what is observed of each laid on it, as the Plan has them (`None` when the board has none), and
@@ -30,30 +30,32 @@ impl Exec {
         }))
     }
 
-    /// The tickets at rest in a column work starts from, with nothing they wait for. With a start policy the columns and
-    /// the budget are its own, runner-wide as the scheduler counts them; without one it is To Do.
+    /// The tickets that could start now, first in line first. With a start policy they are what the scheduler would
+    /// start (`may_start`); without one, those at rest in To Do with nothing they wait for.
     fn startable(&self, workspace: &str, state: &State, load: Option<f64>) -> Result<Vec<String>> {
         let policy = self.store.workflow_configuration(workspace)?.and_then(|c| c.definition.start_policy);
         let starts = |column: &str| policy.as_ref().map_or(column == "todo", |p| p.columns.contains(column));
-        let mut keys: Vec<&String> = state.items.iter().filter(|(_, item)| item.definition.is_ticket() && item.follows.is_none()
-            && item.phase == Phase::WaitingApproval && starts(&item.definition.stages[item.stage].id)).map(|(key, _)| key).collect();
+        let mut keys: Vec<&String> = state.items.iter().filter(|(_, item)| at_start(item, starts)).map(|(key, _)| key).collect();
         if keys.is_empty() { return Ok(Vec::new()); }
-        if let Some(policy) = &policy {
-            let mut active = 0;
-            if matches!(policy.budget, Budget::Fixed(_)) {
-                for board in self.store.workflow_scheduling_workspaces()? {
-                    active += self.state_shared(&board)?.map_or(0, |s| s.items.values().filter(|i| scheduling::active(i)).count());
-                }
-            }
-            if !policy.budget.permits(active, load.map(|load| (load * 1000.0) as u64)) { return Ok(Vec::new()); }
-        }
         let order = self.board_order(state)?;
-        keys.sort_by_key(|key| order.get(*key).copied().unwrap_or(usize::MAX));
-        let none = Default::default();
-        let dependencies = policy.as_ref().map_or(&none, |p| &p.dependencies);
+        keys.sort_by_key(|key| (state.red_main_fix.as_ref() != Some(*key), order.get(*key).copied().unwrap_or(usize::MAX)));
         let mut startable = Vec::new();
+        if policy.is_none() {
+            for key in keys {
+                if self.dependencies_ready(workspace, key, &Default::default(), state)? { startable.push(key.clone()); }
+            }
+            return Ok(startable);
+        }
+        let all = self.store.workflow_scheduling_workspaces()?;
+        let configs = self.configurations(&all)?;
+        let mut boards = Vec::new();
+        for board in &all {
+            if let Some(state) = self.state_shared(board)? { boards.push((board.as_str(), state)); }
+        }
+        let room = Room { configs: &configs, load: load.map(|load| (load * 1000.0) as u64), now_ms: now(),
+            busy: boards.iter().flat_map(|(_, s)| s.items.values()).filter(|i| scheduling::active(i)).count() };
         for key in keys {
-            if self.dependencies_ready(workspace, key, dependencies, state)? { startable.push(key.clone()); }
+            if self.may_start(|| boards.iter().map(|(w, s)| (*w, &**s)), &room, workspace, state, key)? { startable.push(key.clone()); }
         }
         Ok(startable)
     }

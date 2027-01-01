@@ -10,7 +10,6 @@ const REFUSED_RETRY_MS: i64 = 60_000;
 pub(in crate::workflow_runtime) struct Scheduler {
     boards: BTreeMap<String, Board>,
     refused: BTreeMap<(String, String, bool), i64>,
-    last_start_ms: Option<i64>,
     recovered_start: bool,
     #[cfg(test)]
     state_reads: usize,
@@ -66,17 +65,16 @@ impl Runtime {
         // Admission history outlives both completed runs and runtime restarts. Read it once,
         // rather than parsing the durable event log on every one-second service scan.
         if !scan.recovered_start {
-            scan.last_start_ms = self.store.workflow_last_automatic_start_ms()?;
+            *self.last_start.lock().unwrap() = self.store.workflow_last_automatic_start_ms()?;
             scan.recovered_start = true;
         }
         // Inventory belongs to the runner, even when this pass was woken for only one board.
         let all = self.store.workflow_scheduling_workspaces()?;
         scan.boards.retain(|w, _| all.contains(w));
         scan.refused.retain(|(w, _, _), _| all.contains(w));
-        let mut configs = BTreeMap::new();
+        let configs = self.configurations(&all)?;
         for workspace in &all {
-            let config = self.store.workflow_configuration(workspace)?;
-            let enabled = config.as_ref().is_some_and(|c| c.definition.start_policy.is_some());
+            let enabled = configs.get(workspace).is_some_and(|c| c.definition.start_policy.is_some());
             let revision = self.store.workflow_state_revision(workspace)?;
             if !scan.boards.get(workspace).is_some_and(|b| b.revision == revision && b.policy_enabled == enabled) {
                 let state = if enabled || self.store.workflow_has_runs(workspace)? {
@@ -85,15 +83,9 @@ impl Runtime {
                 } else { None };
                 scan.boards.insert(workspace.clone(), Board { revision, policy_enabled: enabled, state });
             }
-            // Deleted boards' runs still consume capacity, but their publications cannot hold other boards paused.
-            if !self.service_mode || !self.store.workflow_board_deleted(workspace)? {
-                if let Some(config) = config { configs.insert(workspace.clone(), config); }
-            }
         }
         let mut busy = scan.boards.values().filter_map(|b| b.state.as_ref())
             .flat_map(|s| s.items.values()).filter(|i| active(i)).count();
-        let budgets: Vec<_> = configs.values().filter_map(|c| c.definition.start_policy.as_ref()).map(|p| &p.budget).collect();
-        let start_gap_ms = budgets.iter().filter_map(|b| b.start_gap_ms()).max();
         // The boards share one start allowance, so the board with the red-main fix is read first (ov-2070).
         let mut workspaces: Vec<_> = workspaces.iter().collect();
         workspaces.sort_by_key(|w| !scan.boards.get(*w).and_then(|b| b.state.as_ref()).is_some_and(|s| s.red_main_fix.is_some()));
@@ -111,11 +103,7 @@ impl Runtime {
             let config = configs.get(workspace);
             let policy = config.and_then(|c| c.definition.start_policy.as_ref());
             if let Some(policy) = policy {
-                let startable = |key: &String| {
-                    let item = &state.items[key];
-                    item.definition.is_ticket() && item.phase == Phase::WaitingApproval
-                        && policy.columns.contains(&item.definition.stages[item.stage].id)
-                };
+                let startable = |key: &String| at_start(&state.items[key], |column| policy.columns.contains(column));
                 let mut starts: Vec<_> = keys.iter().filter(|key| startable(key)).cloned().collect();
                 if starts.len() > 1 {
                     let order = self.board_order(state)?;
@@ -127,7 +115,6 @@ impl Runtime {
                     }
                 }
             }
-            let removed_member = config.is_some_and(|c| crate::workflow_deciders::names_a_removed_member(&self.store, &c.definition).is_some());
             for key in keys {
                 let state = scan.boards[workspace].state.as_ref().unwrap();
                 let Some(item) = state.items.get(&key) else { continue };
@@ -139,21 +126,11 @@ impl Runtime {
                 if scan.refused.get(&retry_key).is_some_and(|until| now_ms < *until) { continue; }
                 let command = if queue { Command::Queue { item: key.clone() } } else {
                     let (Some(config), Some(policy)) = (config, policy) else { continue };
-                    if removed_member || !item.definition.is_ticket() || item.follows.is_some() || item.phase != Phase::WaitingApproval
-                        || !policy.columns.contains(&item.definition.stages[item.stage].id) { continue; }
-                    // Active runs consume budget even while waiting for an execution slot.
-                    // All published machine constraints apply together. The red-main fix passes only a full
-                    // count of runs: waiting for one to finish, it would miss the slots freed meanwhile (ov-2070).
-                    // `Fixed(0)` is a pause, not a count, and holds it too.
-                    let marked = state.red_main_fix.as_deref() == Some(key.as_str());
-                    if start_gap_ms.is_some_and(|gap| scan.last_start_ms.is_some_and(|last|
-                        now_ms < last || (now_ms.saturating_sub(last) as u64) < gap))
-                        || !budgets.iter().all(|b| (marked && matches!(b, Budget::Fixed(1..))) || b.permits(busy, load))
-                        || file_conflict(&scan.boards, &configs, workspace, &key, policy)
-                        || !self.dependencies_ready(workspace, &key, &policy.dependencies, state)? { continue; }
+                    let boards = || scan.boards.iter().filter_map(|(w, b)| Some((w.as_str(), b.state.as_ref()?)));
+                    if !self.may_start(boards, &Room { configs: &configs, busy, load, now_ms }, workspace, state, &key)? { continue; }
                     let ordinal = state.items.values().filter(|i| !i.definition.is_ticket() && i.group_of.is_none()).count() + state.archive.len();
                     Command::Start { never_land: false, start_load: Some(farcooler_workflow::StartLoad { sample_milli: load,
-                        below_milli: budgets.iter().filter_map(|b| match b { Budget::Load { below_milli, .. } => Some(*below_milli), _ => None }).min() }), item: key.clone(), definition: config.definition.clone(), policy_pin: config.pin.clone(),
+                        below_milli: budgets(&configs).filter_map(|b| match b { Budget::Load { below_milli, .. } => Some(*below_milli), _ => None }).min() }), item: key.clone(), definition: config.definition.clone(), policy_pin: config.pin.clone(),
                         resource: Exec::item_resource(workspace, &key), dependencies: policy.dependencies.get(&key).cloned().unwrap_or_default(),
                         initial_candidate: matches!(config.definition.stages[0].kind, StageKind::Tracker).then(|| config.pin.clone()),
                         models: with_ticket_picks(policy.models(&config.definition, ordinal), item, &config.definition),
@@ -175,7 +152,7 @@ impl Runtime {
                         board.revision = Some(next.revision);
                         board.state = Some(next);
                         scan.refused.remove(&retry_key);
-                        if !queue { scan.last_start_ms = Some(now_ms); }
+                        if !queue { *self.last_start.lock().unwrap() = Some(now_ms); }
                     }
                     other => {
                         // Refusals do not change revision, and ownership can clear outside workflow state.
@@ -192,7 +169,57 @@ impl Runtime {
         Ok(())
     }
 }
+/// Whether `item` is a ticket at rest in a column work `starts` from.
+pub(super) fn at_start(item: &Item, starts: impl Fn(&str) -> bool) -> bool {
+    item.definition.is_ticket() && item.follows.is_none() && item.phase == Phase::WaitingApproval
+        && starts(&item.definition.stages[item.stage].id)
+}
+fn budgets(configs: &BTreeMap<String, Configuration>) -> impl Iterator<Item = &Budget> {
+    configs.values().filter_map(|c| c.definition.start_policy.as_ref()).map(|p| &p.budget)
+}
+/// What every automatic start on the runner shares.
+pub(super) struct Room<'a> {
+    pub configs: &'a BTreeMap<String, Configuration>,
+    /// The active runs of every board.
+    pub busy: usize,
+    pub load: Option<u64>,
+    pub now_ms: i64,
+}
 impl Exec {
+    /// What each of `workspaces` has published. Deleted boards' runs still consume capacity, but their publications
+    /// cannot hold other boards paused.
+    pub(super) fn configurations(&self, workspaces: &[String]) -> Result<BTreeMap<String, Configuration>> {
+        let mut configs = BTreeMap::new();
+        for workspace in workspaces {
+            if self.service_mode && self.store.workflow_board_deleted(workspace)? { continue; }
+            if let Some(config) = self.store.workflow_configuration(workspace)? { configs.insert(workspace.clone(), config); }
+        }
+        Ok(configs)
+    }
+
+    /// Whether `workspace`'s start policy starts the ticket `key` now. The scheduler starts by this, and the
+    /// orchestrator is told of free slots by it (`news_facts`), so neither names a ticket the other holds (ov-2258).
+    /// `boards` is every board's state, `workspace`'s `state` among them.
+    pub(super) fn may_start<'b, I: Iterator<Item = (&'b str, &'b State)>>(&self, boards: impl Fn() -> I, room: &Room,
+        workspace: &str, state: &State, key: &str) -> Result<bool>
+    {
+        let Some(config) = room.configs.get(workspace) else { return Ok(false) };
+        let Some(policy) = config.definition.start_policy.as_ref() else { return Ok(false) };
+        if !state.items.get(key).is_some_and(|item| at_start(item, |column| policy.columns.contains(column))) { return Ok(false); }
+        // Active runs consume budget even while waiting for an execution slot.
+        // All published machine constraints apply together. The red-main fix passes only a full
+        // count of runs: waiting for one to finish, it would miss the slots freed meanwhile (ov-2070).
+        // `Fixed(0)` is a pause, not a count, and holds it too.
+        let marked = state.red_main_fix.as_deref() == Some(key);
+        let last = *self.last_start.lock().unwrap();
+        let paced = budgets(room.configs).filter_map(|b| b.start_gap_ms()).max().is_some_and(|gap| last.is_some_and(|last|
+            room.now_ms < last || (room.now_ms.saturating_sub(last) as u64) < gap));
+        Ok(!paced && budgets(room.configs).all(|b| (marked && matches!(b, Budget::Fixed(1..))) || b.permits(room.busy, room.load))
+            && !file_conflict(boards(), room.configs, workspace, key, policy)
+            && crate::workflow_deciders::names_a_removed_member(&self.store, &config.definition).is_none()
+            && self.dependencies_ready(workspace, key, &policy.dependencies, state)?)
+    }
+
     /// Whether nothing `key` waits for is unfinished: what the policy's `dependencies` name, and its card's blockers.
     pub(super) fn dependencies_ready(&self, workspace: &str, key: &str, dependencies: &BTreeMap<String, BTreeSet<String>>, state: &State) -> Result<bool> {
         if dependencies.get(key).is_some_and(|deps| deps.iter().any(|d| !finished(state, d))) { return Ok(false); }
@@ -217,21 +244,21 @@ fn with_ticket_picks(mut models: BTreeMap<String, String>, ticket: &Item, defini
 }
 
 /// File claims last through landing, even though landing releases build capacity.
-fn file_conflict(boards: &BTreeMap<String, Board>, configs: &BTreeMap<String, Configuration>, workspace: &str,
+fn file_conflict<'b>(mut boards: impl Iterator<Item = (&'b str, &'b State)>, configs: &BTreeMap<String, Configuration>, workspace: &str,
     key: &str, policy: &StartPolicy) -> bool {
     let mine = configs.get(workspace);
-    boards.iter().any(|(other_workspace, board)| {
+    boards.any(|(other_workspace, state)| {
         let other = configs.get(other_workspace);
         if workspace != other_workspace && mine.and_then(|c| c.adapter.as_ref()).zip(other.and_then(|c| c.adapter.as_ref()))
             .is_some_and(|(a, b)| match (a, b) {
                 (farcooler_protocol::workflow_config::AdapterConfiguration::Coding(a),
                  farcooler_protocol::workflow_config::AdapterConfiguration::Coding(b)) => a.repository != b.repository,
             }) { return false; }
-        board.state.as_ref().is_some_and(|state| state.items.iter().any(|(other_key, item)| {
+        state.items.iter().any(|(other_key, item)| {
             !item.definition.is_ticket() && item.group_of.is_none() && !item.stopped_before_landing() && !matches!(item.phase, Phase::Done | Phase::Failed | Phase::Cancelled)
                 && (policy.conflicts(key, other_key) || item.definition.start_policy.as_ref().is_some_and(|p|
                     p.conflicts(key, other_key) || policy.conflicts_with(key, p, other_key)))
-        }))
+        })
     })
 }
 
@@ -1087,6 +1114,50 @@ mod tests {
         complete(&runtime, "a", 102);
         runtime.schedule_with_load(&["other".into()], 103, Some(0)).unwrap();
         assert!(active(&runtime.state("other").unwrap().unwrap().items["b"]));
+    }
+
+    /// ov-2258: the orchestrator is told of free slots for what the scheduler would start, and for nothing it holds.
+    #[tokio::test]
+    async fn a_ticket_the_scheduler_holds_back_is_not_news_of_free_slots() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut runtime = Runtime::create(&dir.path().join("runtime")).await.unwrap();
+        runtime.seams.seed_load = Some(std::sync::Arc::new(|| Some(1.0)));
+        runtime.set_effect_cap(3);
+        let mut d = build_only(Budget::Fixed(3));
+        let files = &mut d.start_policy.as_mut().unwrap().files;
+        for key in ["a", "b"] { files.insert(key.into(), ["shared.rs".into()].into()); }
+        publish(&runtime, d.clone());
+        track(&runtime, &["a", "b"]);
+        runtime.schedule_with_load(&["w".into()], 100, Some(0)).unwrap();
+        // What could start, and whether free slots are news for it.
+        let told = |runtime: &Runtime| {
+            let (state, machine) = runtime.news_facts("w").unwrap();
+            let told = farcooler_workflow::news::standing(&state.unwrap(), &[], Some(&machine), 100).iter().any(|n| n.key == "room");
+            (machine.startable, told)
+        };
+        let budget = |runtime: &Runtime, workspace: &str, d: &mut Definition, budget: Budget| {
+            d.start_policy.as_mut().unwrap().budget = budget;
+            publish_on(runtime, workspace, d.clone());
+        };
+        budget(&runtime, "w", &mut d, Budget::Fixed(2));
+        assert_eq!(told(&runtime), (vec![], false), "a's run has the file b claims");
+        track(&runtime, &["c", "d"]);
+        assert_eq!(told(&runtime), (vec!["c".into(), "d".into()], true));
+        budget(&runtime, "w", &mut d, Budget::Fixed(1));
+        assert_eq!(told(&runtime), (vec![], false), "a full count");
+        assert!(super::super::coding_verbs_tests::set_red_main_fix(&runtime, "d", true));
+        assert_eq!(told(&runtime), (vec!["d".into()], true), "which the red-main fix passes");
+
+        // Another board's budget holds this one's starts too.
+        let mut other = build_only(Budget::Unlimited);
+        budget(&runtime, "other", &mut other, Budget::Load { below_milli: 1000, min_start_gap_ms: 1 });
+        assert_eq!(told(&runtime), (vec![], false), "its load limit");
+        budget(&runtime, "other", &mut other, Budget::Load { below_milli: 2000, min_start_gap_ms: now() as u64 });
+        assert_eq!(told(&runtime), (vec![], false), "its gap between starts");
+        budget(&runtime, "other", &mut other, Budget::Fixed(0));
+        assert_eq!(told(&runtime), (vec![], false), "its pause");
+        budget(&runtime, "other", &mut other, Budget::Unlimited);
+        assert_eq!(told(&runtime), (vec!["d".into()], true));
     }
 
     #[tokio::test]

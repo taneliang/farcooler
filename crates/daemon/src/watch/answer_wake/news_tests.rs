@@ -127,3 +127,40 @@ async fn news_taken_before_it_could_be_withdrawn_was_told() {
     b.pump().await;
     assert_eq!(mailbox.take_oldest().unwrap(), None, "the same stop, told already");
 }
+
+/// The orchestrator ends before it has the message, and the run is settled before the next one starts.
+#[tokio::test]
+async fn news_settled_while_no_orchestrator_runs_is_not_told_to_the_next_one() {
+    let b = board().await;
+    let pane = b.orchestrator().await;
+    let (mut state, first, second) = first_failed(&b);
+    fail(&mut state, &second);
+    let commit = |state: &State| b.svc.store.workflow_state_for_tests(state).unwrap();
+    commit(&state);
+    b.watcher.tell_news(b.task.workspace_id).await;
+    assert_eq!(b.messages().len(), 1);
+    b.svc.stop_terminal(pane.id).await.unwrap();
+    assert!(!crate::needs_you::stops::orchestrated(&b.svc, b.task.workspace_id), "nobody seated");
+
+    // One of the two is settled: the message keeps the other.
+    state.items.get_mut(&first).unwrap().phase = Phase::Running;
+    commit(&state);
+    b.watcher.tell_news(b.task.workspace_id).await;
+    let waiting: Vec<String> = b.messages().into_iter().map(|w| w.body).collect();
+    assert!(waiting.len() == 1 && !waiting[0].contains(&first) && waiting[0].contains(&second), "{waiting:?}");
+
+    state.items.get_mut(&second).unwrap().phase = Phase::Running;
+    commit(&state);
+    b.watcher.tell_news(b.task.workspace_id).await;
+    let mailbox = orchestrators_mailbox(&b).await;
+    b.pump().await;
+    assert_eq!(mailbox.take_oldest().unwrap(), None, "settled news");
+
+    // With nobody seated and nothing waiting, nothing new is queued.
+    let pane = b.svc.live_orchestrator(b.task.workspace_id).unwrap().unwrap();
+    b.svc.stop_terminal(pane.id).await.unwrap();
+    fail(&mut state, &first);
+    commit(&state);
+    b.watcher.tell_news(b.task.workspace_id).await;
+    assert!(b.messages().is_empty(), "{:?}", b.messages());
+}

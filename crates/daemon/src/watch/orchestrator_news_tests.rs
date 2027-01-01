@@ -239,6 +239,38 @@ async fn a_blocked_landing_is_told_once_and_one_in_line_never() {
     told_once(&board, None, 0, &["Landing", &key, "is blocked", "self-test failed twice"]);
 }
 
+/// A target is shared. The workspace whose push turned it red hears of the red; the others, of what it holds.
+#[tokio::test]
+async fn a_landing_held_by_another_workspaces_red_main_is_told_once_and_by_its_own_is_not() {
+    let mut board = Board::with_a_landing().await;
+    let (svc, host) = (board.svc.clone(), Uuid::now_v7());
+    let root = svc.store.create_repository_root(host, "/repos/other", 0).unwrap();
+    let repository = svc.store.create_repository(host, root.id, "other", "/repos/other/.git", "").unwrap();
+    let other = svc.store.ensure_main_workspace(repository.id).unwrap().id;
+    seed_landing_groups(&svc.store, other, 1);
+    let red = || LandingCi::Red { observed_ms: now_millis(), origin: None, inherited: vec![] };
+    let hold = |board: &mut Board| {
+        let hold = svc.store.workflow_landing_holds().unwrap().remove("ref:origin:main").expect("red");
+        let group = board.item("group-000");
+        (group.phase, group.failure) = (Phase::Blocked, Some(hold));
+    };
+    seed_landing_verdict(&svc.store, other, "group-000", &"b".repeat(40), red());
+    hold(&mut board);
+    let key = board.key.clone();
+    told_once(&board, None, 0, &["Landing", &key, "is blocked", "Main CI is red at bbbbbbbbbbbb", "Another workspace"]);
+
+    // Another red holds it, hours on.
+    seed_landing_verdict(&svc.store, other, "group-000", &"c".repeat(40), red());
+    hold(&mut board);
+    told_once(&board, None, 0, &["Main CI is red at cccccccccccc"]);
+
+    seed_landing_verdict(&svc.store, board.workspace, "group-000", &"a".repeat(40), red());
+    hold(&mut board);
+    board.look(None, START + HOUR_MS);
+    let bodies = board.bodies();
+    assert!(bodies.len() == 1 && bodies[0].starts_with("CI failed on main at aaaaaaa") && !bodies[0].contains("is blocked"), "{bodies:?}");
+}
+
 #[tokio::test]
 async fn red_ci_after_a_landing_is_told_once() {
     let mut board = Board::with_a_landing().await;

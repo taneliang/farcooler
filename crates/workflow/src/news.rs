@@ -41,9 +41,9 @@ pub struct Machine {
     pub startable: Vec<String>,
 }
 
-/// A landing target that CI found red, by the group that pushed `sha`.
+/// The landing target `resource`, that CI found red, by the group that pushed `sha`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Red { pub group: String, pub sha: String }
+pub struct Red { pub resource: String, pub group: String, pub sha: String }
 
 /// One thing that needs the orchestrator, for as long as it stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -73,11 +73,11 @@ pub fn is_observed(key: &str) -> bool { is_stall(key) || is_measured(key) }
 pub fn is_stall(key: &str) -> bool { key.starts_with(STALLED) }
 
 /// Everything in `state` that needs the orchestrator at `now`, most urgent first. `reds` are this workspace's red
-/// targets.
+/// targets: one that another workspace turned red is news here only for what it holds.
 pub fn standing(state: &State, reds: &[Red], machine: Option<&Machine>, now: i64) -> Vec<News> {
     let mut news: Vec<News> = reds.iter().map(|red| of_red(state, red)).collect();
     news.extend(state.items.iter().filter(|(id, item)| item.group_of.is_some() && !is_over(state, id, item, now))
-        .filter_map(|(id, group)| of_landing(id, group)));
+        .filter_map(|(id, group)| of_landing(id, group, reds)));
     news.extend(state.items.iter().filter(|(_, item)| item.group_of.is_none()).filter_map(|(id, item)| of_run(state, id, item)));
     if let Some(machine) = machine { of_machine(state, machine, &mut news); }
     news
@@ -135,14 +135,16 @@ fn is_over(state: &State, id: &str, group: &Item, now: i64) -> bool {
     })
 }
 
-fn of_landing(id: &str, group: &Item) -> Option<News> {
+fn of_landing(id: &str, group: &Item, reds: &[Red]) -> Option<News> {
     let (word, why) = match group.phase {
         // Red CI on the target is told as that.
         Phase::Failed if group.pushed.is_some() && matches!(group.landing_ci, Some(LandingCi::Red { .. })) => return None,
         Phase::Failed => ("failed", group.failed_reason()),
         Phase::Uncertain => ("is uncertain", uncertain(group)),
         Phase::Stalled => ("stalled", Some(stalled(group))),
-        // Blocked with no such reason is a landing in line. Behind a red main, the red is the news.
+        // Behind a main this workspace turned red, the red is the news. Another's red is told nowhere else here.
+        Phase::Blocked if group.landing_hold().is_some() => return held_by_red(id, group, reds),
+        // Blocked with no such reason is a landing in line.
         Phase::Blocked => ("is blocked", Some(group.failed_reason()?)),
         _ => return of_gate(id, group),
     };
@@ -151,6 +153,17 @@ fn of_landing(id: &str, group: &Item) -> Option<News> {
         text: format!("{} {word}: {}", landing(id, &tickets), why.unwrap_or_default()),
         after_ms: if group.phase == Phase::Uncertain { UNCERTAIN_MS } else { 0 },
         owners_later: group.phase == Phase::Uncertain || group.self_test_wait().is_some(), items: tickets })
+}
+
+/// A landing that waits for a red main another workspace's landing made.
+fn held_by_red(id: &str, group: &Item, reds: &[Red]) -> Option<News> {
+    let hold = group.landing_hold()?;
+    if reds.iter().any(|red| red.resource == group.resource) { return None; }
+    let tickets = tickets(group);
+    // By the commit too: held by another red later on, it is blocked again.
+    let commit = hold.split_once(" at ").and_then(|(_, rest)| rest.split_whitespace().next()).unwrap_or_default();
+    Some(News { key: format!("blocked:{}:{commit}", occurrence(id, group)), after_ms: 0, owners_later: false,
+        text: format!("{} is blocked: {hold} Another workspace's landing turned it red.", landing(id, &tickets)), items: tickets })
 }
 
 fn uncertain(item: &Item) -> Option<String> {
@@ -176,7 +189,6 @@ fn of_run(state: &State, id: &str, item: &Item) -> Option<News> {
         Phase::Stalled => news(key("stalled"), format!("{id} stalled at {}: {}", step(item), stalled(item)), 0, false),
         Phase::WaitingJoin if !item.never_lands => {
             let why = match &item.queue_hold {
-                Some(hold) if hold.reason.starts_with("Main CI is red") => return None,
                 Some(hold) => hold.reason.clone(),
                 None if item.left_queue => "It was taken out of its landing and not queued again.".into(),
                 None => "Nothing has queued it: `workflow queue` does.".into(),

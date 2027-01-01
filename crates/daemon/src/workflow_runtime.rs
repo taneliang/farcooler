@@ -69,6 +69,8 @@ pub struct Exec {
     store: std::sync::Arc<Store>,
     service_mode: bool,
     resource: String,
+    /// When the scheduler last started a ticket, in every copy, once it has read it.
+    last_start: std::sync::Arc<std::sync::Mutex<Option<i64>>>,
     base: String,
     coding: Option<CodingConfig>,
     /// When this copy was started, by the sweep's clock and by the monotonic one, so a wait measures

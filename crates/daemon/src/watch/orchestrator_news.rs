@@ -8,7 +8,8 @@
 //! Each piece is told once, by the book the store keeps (`Store::news_book`), which outlives a restart. It is told as any
 //! other message of the runner's (`answer_wake::messages`): on a card, in the queue, typed by the same pump, which holds
 //! it behind a person's draft. Until the pump begins, the message waiting is kept to what still stands. A board with its
-//! wake switch off, or with no orchestrator running, is told nothing: its stops are the owner's (ov-2244).
+//! wake switch off, or with no orchestrator running, is told nothing: its stops are the owner's (ov-2244). A message
+//! that was waiting when its orchestrator ended is kept so for the next one.
 
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -94,9 +95,12 @@ impl Watcher {
         });
     }
 
-    /// Whether the runner tells `workspace`'s orchestrator anything.
+    /// Whether the runner tells `workspace`'s orchestrator anything. With none running, a message that waits for the next
+    /// one is still kept to what stands: the pump hands it over the moment one starts.
     fn tells_news(&self, workspace: Uuid) -> bool {
-        self.service.store.wakes_orchestrator(workspace).unwrap_or(false) && stops::orchestrated(&self.service, workspace)
+        let store = &self.service.store;
+        store.wakes_orchestrator(workspace).unwrap_or(false)
+            && (stops::orchestrated(&self.service, workspace) || store.waiting_news(workspace).is_ok_and(|waiting| waiting.is_some()))
     }
 
     /// Tell `workspace`'s orchestrator what needs it and hasn't been told. Answers how long until the next piece comes
@@ -128,7 +132,7 @@ impl Watcher {
         let store = &self.service.store;
         let board = workspace.to_string();
         let reds: Vec<Red> = store.workflow_red_mains().map_err(|_| DomainError::Conflict { what: "red_mains" })?.into_iter()
-            .filter(|red| red.workspace == board).map(|red| Red { group: red.group, sha: red.sha }).collect();
+            .filter(|red| red.workspace == board).map(|red| Red { resource: red.resource, group: red.group, sha: red.sha }).collect();
         let standing = news::standing(state, &reds, machine, now);
         let before = store.news_book(workspace)?;
         if standing.is_empty() && before == NewsBook::default() { return Ok(None); }
