@@ -11,7 +11,8 @@ import WebKit
 /// - `hover`: it is shaded while the pointer is over it.
 /// - `drop`: files dropped on it are copied and said by `onFiles`.
 /// - `box`: with `drop`, it holds one message box: so are files pasted while the keyboard is inside it, and ones dropped on
-///   the box's own text view. A whole chat is without it, and takes what is dropped anywhere on it but its box (ov-2311).
+///   the box's own text view. A whole chat is without it, takes what is dropped anywhere on it but its box (ov-2311), and is
+///   marked while a file is held over it or its box (ov-2336).
 /// - `back`: a two-finger swipe to the right says `onBack`.
 public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteractionDelegate, UIGestureRecognizerDelegate, UITextDropDelegate {
   let onPick = EventDispatcher()
@@ -20,8 +21,8 @@ public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteract
 
   var entries: [[String: String]] = [] { didSet { menuInteraction.map(removeInteraction); menuInteraction = nil; if !entries.isEmpty { let added = UIContextMenuInteraction(delegate: self); addInteraction(added); menuInteraction = added } } }
   var hover = false { didSet { hovering.isEnabled = hover } }
-  var drop = false { didSet { dropInteraction.map(removeInteraction); dropInteraction = nil; if drop { let added = UIDropInteraction(delegate: self); addInteraction(added); dropInteraction = added } else { catcher?.removeFromSuperview(); catcher = nil } } }
-  var box = false { didSet { setNeedsLayout() } }
+  var drop = false { didSet { dropInteraction.map(removeInteraction); dropInteraction = nil; if drop { let added = UIDropInteraction(delegate: self); addInteraction(added); dropInteraction = added }; cover() } }
+  var box = false { didSet { cover(); setNeedsLayout() } }
   var back = false { didSet { swipe.isEnabled = back } }
 
   private var menuInteraction: UIContextMenuInteraction?
@@ -29,6 +30,10 @@ public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteract
   /// What answered for the message box's text view before this did: React Native's own.
   private weak var textsOwn: UITextDropDelegate?
   private var catcher: Catcher?
+  /// What in this chat a file is held over now: the chat is marked while there is any.
+  private var held = Set<ObjectIdentifier>() { didSet { mark() } }
+  /// The swipe looking for what scrolls under it, which the cover over a chat is not to answer.
+  private static var looking = false
   private lazy var hovering = UIHoverGestureRecognizer(target: self, action: #selector(hovered(_:)))
   private lazy var swipe = UIPanGestureRecognizer(target: self, action: #selector(swiped(_:)))
 
@@ -49,17 +54,18 @@ public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteract
   public override func layoutSubviews() {
     super.layoutSubviews()
     if drop, box { askFirst(in: self) }
+    cover()
   }
 
-  /// And as something is held over it: a text view made since, or a `drop` turned on since, lays nothing out here.
-  ///
-  /// What is held over a whole chat is over the chat and not the row there (ov-2323): in a Mac's run a file let go over a row was taken
-  /// by nothing, though the chat round it takes files. The message box's text view did take one, so what the chat answers
-  /// with is a text view too. The box in the chat keeps its own.
-  public override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-    if drop, box { askFirst(in: self) }
-    let hit = super.hitTest(point, with: event)
-    guard drop, !box, let hit, let event, Self.drags(event), !inBox(hit) else { return hit }
+  /// A whole chat has a text view of its own over it, there from the start, as a file let go over a row was taken by
+  /// nothing (ov-2323) and the message box's text view did take one. The box in the chat keeps its own.
+  private func cover() {
+    guard drop, !box else {
+      catcher?.removeFromSuperview()
+      catcher = nil
+      held = []
+      return
+    }
     let catcher = self.catcher ?? Catcher(frame: bounds)
     if self.catcher == nil {
       catcher.textDropDelegate = self
@@ -67,12 +73,25 @@ public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteract
       addSubview(catcher)
     }
     catcher.frame = bounds
+    bringSubviewToFront(catcher)
+  }
+
+  /// What is held over a whole chat is over that text view and not the row there. Asked for any other reason, it isn't there.
+  ///
+  /// And a text view made since, or a `drop` turned on since, in a box lays nothing out here.
+  public override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    if drop, box { askFirst(in: self) }
+    let hit = super.hitTest(point, with: event)
+    guard let catcher, let hit, !Self.looking, Self.drags(event), !inBox(hit) else { return hit }
     return catcher
   }
 
-  /// UIKit has no public name for a drag's event. It is the one that is none of those with a name.
-  private static func drags(_ event: UIEvent) -> Bool {
-    ![UIEvent.EventType.touches, .motion, .remoteControl, .presses, .scroll, .hover, .transform].contains(event.type)
+  /// UIKit has no public name for a drag's event. It is one that is none of those with a name, or none is given: the
+  /// Mac's runs took no file over a row while an event had to be there (ov-2336). A click, a scroll and the pointer
+  /// each come with a named one.
+  private static func drags(_ event: UIEvent?) -> Bool {
+    guard let event else { return true }
+    return ![UIEvent.EventType.touches, .motion, .remoteControl, .presses, .scroll, .hover, .transform].contains(event.type)
   }
 
   private func inBox(_ view: UIView) -> Bool {
@@ -82,6 +101,26 @@ public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteract
       at = here.superview
     }
     return false
+  }
+
+  /// A file is held over `view`, or no longer is. The chat it is in shows that it will be taken.
+  private func hold(_ view: UIView, _ session: UIDropSession, _ over: Bool) {
+    var at: UIView? = self
+    while let here = at {
+      if let chat = here as? MacHand, chat.drop, !chat.box {
+        if !over { chat.held.remove(ObjectIdentifier(view)) } else if session.items.contains(where: { isFile($0.itemProvider) }) { chat.held.insert(ObjectIdentifier(view)) }
+        return
+      }
+      at = here.superview
+    }
+  }
+
+  private func mark() {
+    guard let catcher else { return }
+    let over = !held.isEmpty
+    catcher.layer.borderWidth = over ? 2 : 0
+    catcher.layer.borderColor = over ? tintColor.cgColor : nil
+    catcher.backgroundColor = over ? tintColor.withAlphaComponent(0.08) : .clear
   }
 
   /// Over the whole of a chat, and there for a drag alone: no click finds it, no screen reader hears it, and it never has the keyboard.
@@ -128,6 +167,21 @@ public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteract
     if dropped.isEmpty { textsOwn?.textDroppableView?(textDroppableView, willPerformDrop: request) } else { take(dropped) }
   }
 
+  public func textDroppableView(_ textDroppableView: UIView & UITextDroppable, dropSessionDidEnter session: UIDropSession) {
+    hold(textDroppableView, session, true)
+    textsOwn?.textDroppableView?(textDroppableView, dropSessionDidEnter: session)
+  }
+
+  public func textDroppableView(_ textDroppableView: UIView & UITextDroppable, dropSessionDidExit session: UIDropSession) {
+    hold(textDroppableView, session, false)
+    textsOwn?.textDroppableView?(textDroppableView, dropSessionDidExit: session)
+  }
+
+  public func textDroppableView(_ textDroppableView: UIView & UITextDroppable, dropSessionDidEnd session: UIDropSession) {
+    hold(textDroppableView, session, false)
+    textsOwn?.textDroppableView?(textDroppableView, dropSessionDidEnd: session)
+  }
+
   // MARK: The pointer
 
   @objc private func hovered(_ recognizer: UIHoverGestureRecognizer) {
@@ -160,7 +214,9 @@ public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteract
     guard gestureRecognizer === swipe else { return super.gestureRecognizerShouldBegin(gestureRecognizer) }
     let speed = swipe.velocity(in: self)
     guard speed.x > 0, speed.x > 2 * abs(speed.y) else { return false }
+    Self.looking = true
     var under = hitTest(swipe.location(in: self), with: nil)
+    Self.looking = false
     while let view = under, view !== self {
       // A page's own scrolling parts can't be asked from here, so none of a page goes back.
       if view is WKWebView { return false }
@@ -183,6 +239,10 @@ public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteract
   public func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {
     UIDropProposal(operation: .copy)
   }
+
+  public func dropInteraction(_ interaction: UIDropInteraction, sessionDidEnter session: UIDropSession) { hold(self, session, true) }
+  public func dropInteraction(_ interaction: UIDropInteraction, sessionDidExit session: UIDropSession) { hold(self, session, false) }
+  public func dropInteraction(_ interaction: UIDropInteraction, sessionDidEnd session: UIDropSession) { hold(self, session, false) }
 
   public func dropInteraction(_ interaction: UIDropInteraction, performDrop session: UIDropSession) {
     take(session.items.map(\.itemProvider).filter(isFile))

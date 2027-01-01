@@ -28,14 +28,15 @@ class UIHoverGestureRecognizer: UIGestureRecognizer {}
 class UIPanGestureRecognizer: UIGestureRecognizer {
   enum Mask { case continuous }
   var allowedScrollTypesMask = Mask.continuous
-  func velocity(in view: UIView) -> CGPoint { .zero }
+  static var speed = CGPoint.zero
+  func velocity(in view: UIView) -> CGPoint { Self.speed }
   func translation(in view: UIView) -> CGPoint { .zero }
 }
 protocol UIGestureRecognizerDelegate: AnyObject {}
 
 final class UIEvent { enum EventType: Int { case touches, motion, remoteControl, presses, scroll = 10, hover = 11, transform = 14, drag = 9 }; let type: EventType; init(_ type: EventType) { self.type = type } }
 protocol UIInteraction: AnyObject {}
-class CALayer { var backgroundColor: Int? }
+class CALayer { var backgroundColor: Int?, borderColor: Int?, borderWidth: CGFloat = 0 }
 class UIColor { static let label = UIColor(), clear = UIColor(); func withAlphaComponent(_ by: CGFloat) -> UIColor { self }; var cgColor: Int { 0 } }
 
 class UIView: UIResponder {
@@ -47,7 +48,9 @@ class UIView: UIResponder {
   var interactions: [UIInteraction] = []
   init(frame: CGRect) { self.frame = frame }
   override var next: UIResponder? { superview }
+  var tintColor: UIColor = .label
   func addSubview(_ view: UIView) { view.superview = self; subviews.append(view) }
+  func bringSubviewToFront(_ view: UIView) { subviews.removeAll { $0 === view }; subviews.append(view) }
   func removeFromSuperview() { superview?.subviews.removeAll { $0 === self }; superview = nil }
   func addInteraction(_ one: UIInteraction) { interactions.append(one) }
   func removeInteraction(_ one: UIInteraction) { interactions.removeAll { $0 === one } }
@@ -140,6 +143,9 @@ extension UITextView: UITextDroppable {}
 protocol UITextDropDelegate: AnyObject {
   func textDroppableView(_ textDroppableView: UIView & UITextDroppable, proposalForDrop request: UITextDropRequest) -> UITextDropProposal
   func textDroppableView(_ textDroppableView: UIView & UITextDroppable, willPerformDrop request: UITextDropRequest)
+  func textDroppableView(_ textDroppableView: UIView & UITextDroppable, dropSessionDidEnter session: UIDropSession)
+  func textDroppableView(_ textDroppableView: UIView & UITextDroppable, dropSessionDidExit session: UIDropSession)
+  func textDroppableView(_ textDroppableView: UIView & UITextDroppable, dropSessionDidEnd session: UIDropSession)
 }
 protocol UIDropInteractionDelegate: AnyObject {}
 class UIDropInteraction: UIInteraction { weak var delegate: UIDropInteractionDelegate?; init(delegate: UIDropInteractionDelegate) { self.delegate = delegate } }

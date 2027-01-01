@@ -46,7 +46,8 @@ test('the app\'s keys are none that the system has, and a file is taken anywhere
     sidebar: 'hidden, Show Sidebar then shown, Hide Sidebar', 'no sidebar': 'none, Show Sidebar',
     'file on a row': 'taken dropped.txt', 'file on read-only words': 'taken dropped.txt', 'file on between rows': 'taken dropped.txt',
     'file on the box': 'taken  dropped.txt', 'words on a row': 'refused', 'words on the box': 'the words',
-    'a click on a row': 'true', 'a click on the box': 'true', 'asked with no event': 'true', 'file where none is taken': 'nothing took it',
+    'a click on a row': 'true', 'a click on the box': 'true', 'swipe over what scrolls': 'false', 'file asked with no event': 'dropped.txt',
+    'held over': 'plain marked marked plain plain', 'file where none is taken': 'nothing took it',
   })
   // With one workspace there is none to go to, and what can't be done does nothing.
   const one = run({ workspaces: [{ id: 'a', label: 'alpha' }], canBack: false })

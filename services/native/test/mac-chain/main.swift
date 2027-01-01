@@ -111,7 +111,46 @@ do {
   print("words on the box:", let_go(at: CGPoint(x: 50, y: 560), drag, of: whole, NSItemProvider(file: nil)))
   print("a click on a row:", whole.hitTest(CGPoint(x: 50, y: 30), with: touch) === row)
   print("a click on the box:", whole.hitTest(CGPoint(x: 50, y: 560), with: touch) === typed)
-  print("asked with no event:", whole.hitTest(CGPoint(x: 50, y: 30), with: nil) === row)
+  // A scroll view in a row, scrolled across: the swipe back has to find it under the chat's cover.
+  let across = UIScrollView(frame: CGRect(x: 0, y: 0, width: 400, height: 60))
+  across.contentSize = CGSize(width: 800, height: 60)
+  across.contentOffset = CGPoint(x: 100, y: 0)
+  row.addSubview(across)
+  let back = MacHand()
+  back.frame = whole.frame
+  back.addSubview(whole)
+  back.back = true
+  UIPanGestureRecognizer.speed = CGPoint(x: 100, y: 0)
+  let swipe = Mirror(reflecting: back).children.compactMap { $0.value as? UIPanGestureRecognizer }.first!
+  print("swipe over what scrolls:", back.gestureRecognizerShouldBegin(swipe))
+}
+// Some of the system's drags may say no event at all (ov-2336).
+do {
+  let (whole, box, _, _) = chat(on: true)
+  guard let hit = whole.hitTest(CGPoint(x: 50, y: 30), with: nil) as? UITextView else { fatalError("no cover") }
+  let session = UIDropSession([UIDragItem(NSItemProvider(file: file))])
+  hit.textDropDelegate!.textDroppableView(hit, willPerformDrop: UITextDropRequest(session))
+  print("file asked with no event:", got(whole), got(box))
+}
+// The chat is marked while a file is held over it or its box, and no longer.
+do {
+  let (whole, _, _, typed) = chat(on: true)
+  let cover = whole.hitTest(CGPoint(x: 50, y: 30), with: drag) as! UITextView
+  _ = whole.hitTest(CGPoint(x: 50, y: 560), with: drag)
+  let files = UIDropSession([UIDragItem(NSItemProvider(file: file))]), words = UIDropSession([UIDragItem(NSItemProvider(file: nil))])
+  func marked() -> String { cover.layer.borderWidth > 0 ? "marked" : "plain" }
+  var seen = [marked()]
+  cover.textDropDelegate!.textDroppableView(cover, dropSessionDidEnter: files)
+  seen.append(marked())
+  // On to the box: which is told first isn't said.
+  typed.textDropDelegate!.textDroppableView(typed, dropSessionDidEnter: files)
+  cover.textDropDelegate!.textDroppableView(cover, dropSessionDidExit: files)
+  seen.append(marked())
+  typed.textDropDelegate!.textDroppableView(typed, dropSessionDidEnd: files)
+  seen.append(marked())
+  cover.textDropDelegate!.textDroppableView(cover, dropSessionDidEnter: words)
+  seen.append(marked())
+  print("held over:", seen.joined(separator: " "))
 }
 do {
   let (whole, _, _, _) = chat(on: false)
