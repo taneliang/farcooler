@@ -181,3 +181,22 @@ test('the app asks for all of the display\'s rate while the chat moves', () => {
   assert.match(read('modules/fc-device/ios/ChatSlide.swift'), /preferredFrameRateRange = CAFrameRateRange\(minimum: min\(80, most\), maximum: most, preferred: most\)/)
   assert.match(read('modules/fc-device/android/src/main/java/dev/farcooler/device/ChatSlide.kt'), /REQUESTED_FRAME_RATE_CATEGORY_HIGH/)
 })
+
+/// React Native on Android asks `pointerEvents` only of its own views, so the system's one takes each touch within it.
+test('beside the lists the layer itself is only its column, so a press on the work is the work\'s', () => {
+  const fill = { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }
+  for (const native of ['ChatSlide', null]) {
+    const { Slid } = load('src/wiring/slide.tsx', {
+      'react-native': { Animated: { View: 'Animated.View' }, Platform: { OS: 'android' }, StyleSheet: { absoluteFill: fill }, View: 'View' },
+      '../../modules/fc-device/chat-slide': { ChatSlide: native, ChatGrip: native }, '../test-setup': { testSetup: null },
+    })
+    const layer = beside => {
+      const { type, props } = Slid({ slide: { up: true, still: true, heard() {}, down: { interpolate: () => 0 }, seen: true }, height: 800, beside, children: null })
+      assert.equal(type, native ?? 'Animated.View')
+      const { left, right, width } = Object.assign({}, ...[props.style].flat(9).filter(Boolean))
+      return { left, right, width }
+    }
+    assert.deepEqual(layer(380), { left: 'auto', right: 0, width: 380 })
+    assert.deepEqual(layer(null), { left: 0, right: 0, width: undefined })
+  }
+})

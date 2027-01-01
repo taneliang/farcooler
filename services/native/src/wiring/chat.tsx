@@ -124,9 +124,9 @@ export function Chat({ width, height, insets, slide, shows, over, beside, onTouc
   const lowered = { top: (t.type.bar.fontSize - t.type.detail.fontSize) * BASELINE * by }
   const raised = { paddingTop: Math.max(0, (t.touch - t.type.bar.lineHeight * by) / 2) }
   return (
-    <Slid slide={slide} height={height} testID="chat" accessibilityLabel={name} accessibilityViewIsModal={shows && !beside} onStartShouldSetResponderCapture={onTouch} pointerEvents={shows ? 'auto' : 'none'}
+    <Slid slide={slide} height={height} beside={beside ? width : null} testID="chat" accessibilityLabel={name} accessibilityViewIsModal={shows && !beside} onStartShouldSetResponderCapture={onTouch} pointerEvents={shows ? 'auto' : 'none'}
       accessibilityElementsHidden={!shows} importantForAccessibility={shows ? 'auto' : 'no-hide-descendants'} aria-hidden={!shows} onAccessibilityEscape={over ? onAway : undefined}
-      style={[{ backgroundColor: t.bgPanel }, beside && { left: 'auto', width, borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: t.border }]}>
+      style={[{ backgroundColor: t.bgPanel }, beside && { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: t.border }]}>
       {/* As wide as the window, past the conversation's own column: a file dropped beside it is meant for it too (ov-2323). */}
       <FilesOver style={styles.takes}><View style={[styles.words, { paddingLeft: insets.left, paddingRight: insets.right, paddingBottom: insets.bottom }]}>
         {/* It starts at the window's top, over its own padding: the conversation measures in it how much of itself a keyboard covers (NativeOrchestrator.tsx). */}

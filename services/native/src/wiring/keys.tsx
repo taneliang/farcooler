@@ -84,7 +84,7 @@ function Commands({ app }: { app: Wired }): ReactNode {
       step: by => setPalette(was => was && { ...was, chosen: Math.max(0, Math.min(entries.current.length - 1, was.chosen + by)) }),
       run: () => { const entry = entries.current[palette?.chosen ?? 0]; if (entry) run(entry.id) },
     },
-    work: () => place.work(), down: place.down, toChat: place.toChat, showBeside: on => showBeside(app, on), back: place.backByKey, close: place.close, tab: place.tab,
+    work: () => place.work(), down: place.down, toChat: place.toChat, used: place.used, showBeside: on => showBeside(app, on), back: place.backByKey, close: place.close, tab: place.tab,
     page: kind => place.link({ kind }),
     closeSheet: () => place.container.goBack(),
     closeTops: () => keysHere.closeTops(),

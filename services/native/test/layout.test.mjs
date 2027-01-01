@@ -93,6 +93,14 @@ test('the chat has a column of its own on a 13-inch iPad on its side, with its n
   }
 })
 
+test('an Android tablet on its side has it too, by the same room', () => {
+  for (const width of [1280, 1366]) {
+    const [nav, list, item, chat] = beside(width, 800)
+    assert.deepEqual([nav, list, chat], ['rail', 320, 380])
+    assert.ok(item >= BESIDE.item)
+  }
+})
+
 test('an 11-inch iPad, an iPad upright or sharing its screen, and the Duo have the chat over the lists', () => {
   const sizes = {
     '11-inch': [[834, 1210], [1210, 834], [834, 1194], [1194, 834], [820, 1180], [1180, 820]], upright: [[1032, 1376], [1024, 1366]],

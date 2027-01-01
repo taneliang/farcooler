@@ -600,6 +600,20 @@ test('crossing the size and back keeps what is opened and typed, and shows what 
   shows(besides(besides(opens(2, { kept: { full: true, spaces: {} } }), true), false), 'chat fc')
 })
 
+test('beside the chat, what a key does in the work is what was used last, with no touch on it', () => {
+  const wide = () => besides(opens(2, { kept: { full: true, spaces: {} } }), true)
+  for (const start of [wide(), used(wide(), true), used(tapTab(wide(), 'board'), true)]) for (const s of [tapTab(start, 'board'), tapTab(tapTab(start, 'landings'), 'board')]) {
+    shows(besides(s, false), 'board fc | nothing')
+    shows(fold(s), 'board fc')
+    shows(turn(s, 1), 'board fc')
+  }
+  // The same list again, a part of its ticket, and what is open closed.
+  shows(besides(tapTab(wide(), 'needs'), false), 'needs fc | ticket t5 ask n1')
+  const open = used(tapRow(tapTab(wide(), 'board'), ticket('t9')), true)
+  assert.equal(shown(besides(showPart(open, 'changes'), false)).over, null)
+  shows(besides(closeOpen(open), false), 'board fc | nothing')
+})
+
 test('no sequence of actions breaks a rule', () => {
   const seen = new Set()
   for (let seed = 1; seed <= 300; seed++) {

@@ -154,15 +154,18 @@ export function useSlide({ shows, over, beside, height, still: calm, words, work
 
 const placeOf = (way: 1 | -1, dy: number, height: number): number => Math.min(1, Math.max(0, (way < 0 ? 1 : 0) + dy / height))
 
-/// The chat's own layer, over the whole window.
-export function Slid({ slide, height, style, children, ...rest }: ViewProps & { slide: Slide; height: number; style?: StyleProp<ViewStyle> }): ReactNode {
+/// The chat's own layer: over the whole window, or `beside`, as wide as its column at the window's right. The layer itself is
+/// that wide, and not only what is in it: on Android the system's view takes every touch within it, whatever
+/// `pointerEvents` says, as React Native asks that only of views of its own.
+export function Slid({ slide, height, beside, style, children, ...rest }: ViewProps & { slide: Slide; height: number; beside: number | null; style?: StyleProp<ViewStyle> }): ReactNode {
   const { up, still, heard, down, seen } = slide
+  const layer = [StyleSheet.absoluteFill, beside !== null && { left: 'auto' as const, width: beside }]
   if (ChatSlide) return (
-    <ChatSlide pointerEvents="box-none" style={StyleSheet.absoluteFill} up={up} still={still} counts={testSetup !== null} onSlide={({ nativeEvent }) => heard(nativeEvent)}>
+    <ChatSlide pointerEvents="box-none" style={layer} up={up} still={still} counts={testSetup !== null} onSlide={({ nativeEvent }) => heard(nativeEvent)}>
       <View {...rest} collapsable={false} style={[StyleSheet.absoluteFill, style]}>{children}</View>
     </ChatSlide>
   )
-  return <Animated.View {...rest} collapsable={false} style={[StyleSheet.absoluteFill, style, { transform: [{ translateY: down.interpolate({ inputRange: [0, 1], outputRange: [0, height] }) }] }, !seen && GONE]}>{children}</Animated.View>
+  return <Animated.View {...rest} collapsable={false} style={[layer, style, { transform: [{ translateY: down.interpolate({ inputRange: [0, 1], outputRange: [0, height] }) }] }, !seen && GONE]}>{children}</Animated.View>
 }
 /// Out of sight and not read aloud. A browser keeps its layout, as the system's own views do.
 const GONE = (Platform.OS === 'web' ? { visibility: 'hidden' } : { display: 'none' }) as ViewStyle

@@ -72,7 +72,7 @@ test('the palette finds by every word, and arrows step over what cannot be chose
 function asked(id, over = {}) {
   const said = []
   const note = name => (...args) => { said.push([name, ...args].join(' ')) }
-  const names = ['work', 'down', 'toChat', 'back', 'close', 'tab', 'page', 'closeSheet', 'closeTops', 'show', 'showBeside', 'focusChat', 'focusSearch']
+  const names = ['work', 'down', 'toChat', 'back', 'close', 'tab', 'page', 'closeSheet', 'closeTops', 'show', 'showBeside', 'used', 'focusChat', 'focusSearch']
   act(id, {
     here: { list: null, box: null, top: null }, chat: false, over: false, place: 'needs', columns: true, opened: null, openIn: () => false, sheet: false, workspaces: ['a', 'b'], workspace: 'a',
     palette: { open: false, show: note('palette.show'), close: note('palette.close'), step: note('palette.step'), run: note('palette.run') },
@@ -93,8 +93,11 @@ test('⌘J goes to the chat\'s box, and pressed there goes back', () => {
 test('⌘J goes between the chat beside the lists and the page, and ⇧⌘J hides it or shows it, where there is room', () => {
   const box = { testID: CHAT_BOX, blur() {} }
   assert.deepEqual(asked('chat', { beside: true }), ['toChat', 'focusChat'])
-  // Both are on show: the keys leave the box, and nothing moves.
-  assert.deepEqual(asked('chat', { beside: true, here: { list: null, box, top: null } }), [])
+  // Both are on show: the keys leave the box, and nothing moves. The work is what was used last.
+  assert.deepEqual(asked('chat', { beside: true, here: { list: null, box, top: null } }), ['used false'])
+  // So it is at the list a key asks for, which may be the one on show already.
+  assert.deepEqual(asked('find', { beside: true, place: 'board' }), ['used false', 'focusSearch'])
+  assert.deepEqual(asked('go:board', { beside: true }), ['used false', 'tab board'])
   assert.deepEqual(asked('beside', { beside: true }), ['showBeside false'])
   assert.deepEqual(asked('beside', { beside: false }), ['showBeside true'])
   assert.deepEqual(asked('beside', { beside: null }), [])

@@ -26,6 +26,8 @@ export interface KeyApp {
   work(): void
   down(): void
   toChat(): void
+  /// The chat beside the work was used, or the work was. It goes nowhere.
+  used(chat: boolean): void
   /// Shows the chat's own column, or hides it.
   showBeside(on: boolean): void
   back(): void
@@ -81,8 +83,11 @@ export function act(id: string, app: KeyApp): void {
     return
   }
   if (goes(id)) leave(app)
-  /// From the chat to the work under it, as it was.
-  const uncover = (): void => { if (app.chat) (app.over ? app.down : app.work)() }
+  /// From the chat to the work under it, as it was, or to the work beside it: no touch says so there.
+  const uncover = (): void => {
+    if (app.chat) return (app.over ? app.down : app.work)()
+    if (app.beside) app.used(false)
+  }
   /// `to`'s list, on show. In one column, what is open there is over it, and Back closes that and keeps the list's scroll.
   /// The system's tab pressed again would go to its top, so it isn't pressed.
   const list = (to: 'needs' | 'board' | 'landings' | 'home'): void => {

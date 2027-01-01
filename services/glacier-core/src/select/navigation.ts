@@ -275,17 +275,18 @@ export function toWork(s: Nav, needing = false): Nav {
 export const tapRow = (s: Nav, item: Item, look?: Look): Nav => s.at !== null && levelOf(s) === 'work' ? opens(s, s.at, item, look) : s
 
 /// Another list, with what it has open. The one showing goes to its top, which with one column closes what is over it.
+/// Beside the chat it may be a key that asks, with no touch on the work: it is what was used last all the same.
 export function tapTab(s: Nav, place: Place): Nav {
   const space = here(s)
   if (!space || levelOf(s) !== 'work') return s
-  if (space.place !== place) return enter(s, s.at!, { over: false, place })
-  return enter(s, s.at!, { over: false, ...withList(space, place, { spot: null, ...(s.columns === 1 && { open: null }) }) })
+  if (space.place !== place) return enter(s, s.at!, { level: 'work', over: false, place })
+  return enter(s, s.at!, { level: 'work', over: false, ...withList(space, place, { spot: null, ...(s.columns === 1 && { open: null }) }) })
 }
 
 /// Another part of the ticket showing.
 export const showPart = (s: Nav, part: Part | null, agent?: string | null): Nav => {
   const open = openOn(s)
-  return open && pageOf(open).kind === 'ticket' ? withOpen(s, { part, spot: null, chosen: true, ...(agent !== undefined && { agent }) }) : s
+  return open && pageOf(open).kind === 'ticket' ? withOpen(used(s, false), { part, spot: null, chosen: true, ...(agent !== undefined && { agent }) }) : s
 }
 
 /// A link, in a chat or on a page, or a notification: its workspace's Work, at the thing in its own list, or the chat. A
@@ -355,7 +356,7 @@ export function back(s: Nav): Nav | null {
 export function closeOpen(s: Nav): Nav | null {
   const open = openOn(s)
   if (!open || !onStrip(s) || s.menu) return null
-  const space = here(s)!, next = settled(withSpace(s, s.at!, withList(space, space.place, { open: null }))), now = openOn(next)
+  const space = here(s)!, next = settled(withSpace(s, s.at!, { level: 'work', over: false, ...withList(space, space.place, { open: null }) })), now = openOn(next)
   return now && sameItem(now.item, open.item) ? null : next
 }
 

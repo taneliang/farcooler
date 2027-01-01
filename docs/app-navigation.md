@@ -53,6 +53,7 @@ a chat of at least 360 all have to fit. The chat grows to 380, and the item has 
 | --- | --- | --- |
 | Mac, 1440 and up, with its sidebar | 232 | Its own column |
 | 13-inch iPad on its side (1376, or 1366) | Folded to icons, 72 | Its own column |
+| Android tablet on its side, 1280 and up | Icons, 72 | Its own column |
 | 13-inch iPad upright, or sharing its screen | | Over the lists |
 | 11-inch iPad, either way up | | Over the lists |
 | iPhone Duo, open or folded | | Over the lists |
@@ -64,8 +65,8 @@ a chat of at least 360 all have to fit. The chat grows to 380, and the item has 
 - **Nothing takes the other's column.** A link in the chat opens in the list and the item beside it.
 - **Back stops at the list,** as the chat is on show already.
 - **Resizing, turning and hiding** keep the typed words, the line being read and the opened item: it is the same
-  conversation, not made again. With room for only one, the one you touched last shows. Hiding always
-  shows the lists.
+  conversation, not made again. With room for only one, the one you used last shows, by touch or by
+  key. Hiding always shows the lists.
 - **Partly folded,** a display keeps the chat over the lists, as the fold parts the columns.
 
 ## Every action

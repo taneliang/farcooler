@@ -32,7 +32,7 @@ With no room, as before. At the left a ticket, and at the right the chat over th
 - **The rule goes by what the navigation really takes.** A Mac's sidebar made wider can take the column away, and a
   hidden one can give it. On an iPad the system's bar at the top counts as the icons would, so 1376 and not less has the room.
   Opening the iPad's sidebar puts the chat back over the lists.
-- **With room for only one, the one you touched last shows.** Hiding always shows the lists, by the button and by ⇧⌘J alike.
+- **With room for only one, the one you used last shows,** by touch or by key. Hiding always shows the lists, by the button and by ⇧⌘J alike.
 - **Ask is in the chat's head** while a ticket is open, since the strip that had it is gone.
 - **The choice is kept with the app's other small things on the device,** and not with the account. Until you choose, it shows.
 - **The command is in the Go menu,** as the app has no View items of its own yet.
@@ -41,7 +41,7 @@ With no room, as before. At the left a ticket, and at the right the chat over th
 
 | What | Result |
 | --- | --- |
-| `layout`, `navigation`, `keys` and `shell-room` tests | Pass. Each size above is in `layout.test.mjs` |
+| `layout`, `navigation`, `keys`, `slide` and `shell-room` tests | Pass. Each size above is in `layout.test.mjs`, and an Android tablet's |
 | `shell-shots.mjs`, "the chat's own column": 9 sizes, light and dark, in both looks | Pass: the widths above, Ask, and the typed words, the line being read and the ticket kept over turning, hiding and a restart |
 | `nav-walk.mjs`: every action against the model | Pass, 1,211 actions |
 | The rest of `shell-shots.mjs` | 13 fail: a failed Stop, the conversation, and the Duo's typed words. Each of the three groups fails on the commit before this one too |
@@ -50,4 +50,5 @@ With no room, as before. At the left a ticket, and at the right the chat over th
 ## Not seen yet
 
 - On a Mac: ⇧⌘J from the menu bar, a sidebar dragged wider or hidden, and resizing with the split view's columns.
+- On an Android tablet: a press on the lists beside the chat. The layer's width is tested, but no tablet or emulator has run it.
 - On an iPad: turning a 13-inch with the keyboard up, and the system's sidebar opened and closed.
