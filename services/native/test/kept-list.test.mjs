@@ -145,6 +145,20 @@ test('a row that itself moved isn\'t followed: the rows round it that stayed say
   assert.equal(drawnTo(rows(['a', 'b', 'd', 'e', 'f', 'c'], { a: 50, b: 50 }), place), true)
 })
 
+test('a row in a conversation with little on show shows no more of itself at a new width, and is back where it was at the old one', () => {
+  // Of the note only the room under its words is on show: twice that would be a line of them, and the first that is read.
+  const lines = ['new', 'note', 'old'], all = rows(lines, { new: 100, note: 110, old: 60 }), grown = rows(lines, { new: 100, note: 220, old: 60 })
+  const [wide, narrow, wider] = [{ width: 740, height: 110 }, { width: 440, height: 220 }, { width: 900, height: 40 }]
+  const place = placeAt(all, 130), there = resized(all, place, wide, narrow, true)
+  assert.equal(edgeOf(grown, there), 130)
+  assert.equal(edgeOf(grown, resized(all, place, undefined, narrow, true)), 130, 'and in a list that is made again')
+  assert.equal(edgeOf(all, resized(all, there, narrow, wide, true)), 130, 'and back')
+  assert.equal(edgeOf(all, resized(all, resized(all, place, wide, wider, true), wider, wide, true)), 130, 'and by way of any other width')
+  // With more of it on show, its share, and so in any other list.
+  assert.equal(edgeOf(grown, resized(all, placeAt(all, 160), wide, narrow, true)), 220)
+  assert.equal(edgeOf(grown, resized(all, place, wide, narrow, false)), 160)
+})
+
 test('a row being read that opens, closes or grows stays under its title, and one that wraps to a new width stays at its line', () => {
   const lines = ['a', 'b', 'c'], closed = { width: 400, height: 50 }, open = { width: 400, height: 200 }
   const at = (height, place) => edgeOf(rows(lines, { a: 50, b: height, c: 50 }), place)

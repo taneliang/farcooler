@@ -24,6 +24,7 @@ import { addressShowing, arrive, type Kept } from '../mac/address'
 import { MAC } from '../mac/is'
 import { keepHad, readHad } from '../mac/kept'
 import { addressOf, type RunnerSource } from '../runner/source'
+import { windowLog } from '../screens/list-log'
 import { SPLIT } from '../screens/split'
 import { testSetup } from '../test-setup'
 import { asking, startsWith } from './asking'
@@ -108,6 +109,7 @@ export function usePlace({ source, glacier, workspace, columns, beside = false, 
   }, [held, act, source])
 
   // How many columns there are, before it is drawn.
+  useLayoutEffect(() => windowLog?.('window', { columns: columns ? 2 : 1 }), [columns])
   useLayoutEffect(() => move(s => besides(turn(s, columns ? 2 : 1), beside)), [columns, beside, move])
 
   // The workspaces the runner names, and the one on show, which the menu of them or the runner itself changed.
@@ -180,11 +182,7 @@ export function usePlace({ source, glacier, workspace, columns, beside = false, 
   /// How often each list was asked back to its top: the system does it by itself on iOS (kept-list.tsx).
   const [tops, setTops] = useState<Readonly<Partial<Record<Place, number>>>>({})
   const tab = useCallback((place: Place): void => {
-    if (held.read().at !== null && held.read().spaces[held.read().at!].place === place) {
-      // For the Mac's walk, which presses none: one it reads there is the system's own (scripts/mac-columns.mjs, ov-2335).
-      testSetup?.note('place: the same tab', { place })
-      setTops(was => ({ ...was, [place]: (was[place] ?? 0) + 1 }))
-    }
+    if (held.read().at !== null && held.read().spaces[held.read().at!].place === place) setTops(was => ({ ...was, [place]: (was[place] ?? 0) + 1 }))
     act(s => tapTab(s, place))
   }, [held, act])
   /// A press on the system's bar, before the navigator has moved. iOS closes what is over the list by itself, and says so,

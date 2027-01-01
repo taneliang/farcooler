@@ -4,7 +4,9 @@
 
 /// A place in a list: a row, and how far through it (0 to 1, and `into` in points). `lines` are the rows it was among, for
 /// when its own goes, or moves away from them. `past` is how far beyond the row's end it is, which only the last row's can be.
-export interface Place { line: string; through: number; into: number; past: number; lines: readonly string[] }
+export interface Place { line: string; through: number; into: number; past: number; lines: readonly string[]
+  /// How tall its row was and how far into it, as it was last read: each new width goes by that, and not by the width before it.
+  read?: { tall: number; into: number } }
 
 /// The rows' heights: `known` where every one is, before it is drawn, else as each was last drawn. `top` is where a row
 /// that is drawn now starts, undefined for one that isn't.
@@ -95,18 +97,27 @@ function markOf({ lines }: Rows, { line, lines: were }: Place): { line: string; 
   return others.length ? { line: others.at(-1)!, end: true } : null
 }
 
+/// Less than what is under a note's words, which is 35 points, and a line of them.
+const LITTLE = 48
+
 /// How a row was drawn: its height, at the width its words had.
 export interface Drawn { width: number; height: number }
 
 /// `place` as its own row is laid out again, `was` to `is`. A row that opens, closes or is written in at the width it had
 /// does so under its title, so what is read in it stays as far from its top as it was. At a new width its words wrap anew, and
 /// the place is as far through them. In an `inverted` list a place counts from the row's foot, and its top is the far edge.
+/// Of a row in an inverted list that has little on show, those points stay and not the share: wrapped to more lines, more of it would
+/// show, and it would be the first that is read where the next one was (ov-2341).
 /// Not for a row that is stood for by another: its height says nothing of where the place is.
 export function resized(rows: Rows, place: Place, was: Drawn | undefined, is: Drawn, inverted: boolean): Place {
   if (!is.height || !markOf(rows, place)?.own) return place
-  const into = !was?.height || Math.abs(was.width - is.width) > 1 ? place.through * is.height
-    : inverted ? Math.max(0, is.height - (was.height - place.into)) : Math.min(is.height, place.into)
-  return { ...place, into, through: into / is.height }
+  if (was?.height && Math.abs(was.width - is.width) <= 1) {
+    const into = inverted ? Math.max(0, is.height - (was.height - place.into)) : Math.min(is.height, place.into)
+    return { ...place, into, through: into / is.height, read: undefined }
+  }
+  const read = place.read ?? { tall: place.through ? place.into / place.through : was?.height ?? 0, into: place.into }
+  const into = inverted && read.into < LITTLE && read.into <= read.tall / 2 ? Math.min(is.height, read.into) : place.through * is.height
+  return { ...place, into, through: into / is.height, read }
 }
 
 /// Whether every row before `place` has been drawn, so where it is now is known and no guess.

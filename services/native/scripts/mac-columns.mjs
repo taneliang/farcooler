@@ -12,6 +12,7 @@ import { ROW } from './split-mac.mjs'
 
 const S = 1 // the key's virtual code
 const FADED = 20 // what of the Activity's top is faded (src/screens/faded.tsx)
+const MOST = 80 // of the list's lines printed after a step: half from its start, half from its end
 const COLUMN = 'column-list', SHOW = 'Show the list', ASK = 'strip-ask', BACK = ['BackButton', 'Back']
 /// Each by one thing that only it has. A list under a page of one column may say it is there, so that is
 /// never asked: `back` is, which only one column has.
@@ -21,12 +22,12 @@ const PARTS = { list: [ROW, 'the list'], column: [COLUMN, 'the list\'s column'],
 const PAST = [0, 1, 2, 3, 4, 6, 8, -1, -2]
 
 export async function columns({ launch, ask, call, until, sleep, settle, hand, fail, out }) {
-  let pid, shape, notes, count = 0, edge = 0, presses = 0
+  let pid, shape, notes, count = 0, edge = 0, heard = 0
   const open = async (...more) => {
     const opened = await launch('board', ...more)
     if (!opened.start?.ok) throw new Error(`the core ${opened.start ? `said ${opened.start.text}` : 'never answered'}`)
     ;({ pid, notes } = opened)
-    presses = 0
+    heard = 0
     await until(20, () => where(ROW) !== null)
   }
   const size = (width, height) => { [shape] = ask('size', pid, width, height) }
@@ -44,17 +45,19 @@ export async function columns({ launch, ask, call, until, sleep, settle, hand, f
         if (is !== want) fail(`columns, ${name}: ${called} is ${is ? '' : 'not '}on show`)
       }
     } catch (error) { fail(`columns, ${name}: ${error.message}`) }
-    // No step here presses a tab, so each is the system's own. One takes an open ticket to its newest note (ov-2335).
-    const now = (await notes()).filter(({ what }) => what === 'place: the same tab').length
-    if (now > presses) console.log(`columns: ${name}, the system pressed the tab on show again: ${now - presses}`)
-    presses = now
+    if (place === null) return
+    // What the ticket's list heard and did meanwhile, and the window's columns (src/screens/list-log.ts). reports/ov-2341 says what each order means.
+    const all = (await notes()).filter(({ what }) => what === 'list: ticket').flatMap(({ lines }) => lines), now = all.slice(heard)
+    heard = all.length
+    const said = now.map(({ at, what, ...more }) => `columns:   ${at} ms, ${what}${Object.entries(more).map(([name, is]) => `, ${name} ${is}`).join('')}`)
+    if (said.length) console.log([`columns: ${name}, the ticket's list:`, ...said.length <= MOST ? said : [...said.slice(0, MOST / 2), `columns:   and ${said.length - MOST} more`, ...said.slice(-MOST / 2)]].join('\n'))
   }
+  let place = null
   const key = () => ask('key', pid, S, 'control', 'command')
   /// Which of a long ticket's numbered notes (src/fixture-ticket.ts) is the first on show in its Activity.
   const first = () => ask('texts', pid, 'ticket-activity').map(({ text, top, height, of }) => ({ n: Number(/^Note (\d+):/.exec(text)?.[1]), top, end: top + height, of }))
     .filter(({ n, top, end, of }) => n && end > FADED && top < of).sort((a, b) => a.top - b.top)[0] ?? null
   const note = () => first()?.n ?? null
-  let place = null
   const reads = when => {
     if (place === null) return
     const now = note()

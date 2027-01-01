@@ -112,7 +112,7 @@ async function walk(name, title, run, { at = 'orchestrator', quiet = null } = {}
   try {
     await page.addInitScript(([look, quiet]) => { localStorage.setItem('fc.look', look); if (quiet) localStorage.setItem('fc.quiet', quiet) }, [look, quiet])
     const app = new App(page, cdp, name, what => { done = what }, quiet === 'one' ? [DECISION] : NEEDS)
-    await app.size(name, true)
+    await app.size(name)
     await page.goto(`http://127.0.0.1:${server.address().port}/${at}`, { timeout: 60_000 })
     await page.getByTestId('chat').waitFor({ state: 'attached', timeout: 60_000 })
     await app.rest()
@@ -139,7 +139,8 @@ class App {
   }
   get two() { return this.nav.columns === 2 }
   read(nav) { return model.needsNow(nav, 'w', this.waiting.map(({ id, ticket }) => ({ id, ticket })), nav.opens) }
-  async size(name) {
+  /// `before` is done right before the window has its new size.
+  async size(name, before) {
     const { width, height, insets, fold } = SIZES[name]
     this.name = name
     await this.cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom: 0, left: 0, right: 0, ...insets } })
@@ -147,6 +148,7 @@ class App {
     // The first is for a page not opened yet.
     if (this.page.url() === 'about:blank') await this.page.addInitScript(([fold]) => { if (fold && !localStorage.getItem('fc.walked')) localStorage.setItem('fc.fold', fold) }, said)
     else await this.page.evaluate(([fold]) => { localStorage.setItem('fc.walked', '1'); if (fold) localStorage.setItem('fc.fold', fold); else localStorage.removeItem('fc.fold') }, said)
+    await before?.()
     await this.page.setViewportSize({ width, height: height - 1 })
     await this.page.setViewportSize({ width, height })
   }
@@ -234,7 +236,7 @@ class App {
   ticketRow = (title, id) => this.row(title, { kind: 'ticket', id }, list => list.getByTestId('board-list').getByText(title))
   answers = (label, id) => this.does(`answering ${id}`, () => this.on('need-page').getByRole('button', { name: label, exact: true }).tap(), s => { this.waiting = this.waiting.filter(each => each.id !== id); return model.answer(s, id) })
   back = () => this.does('Back', () => this.on('column-list').locator('[data-testid="to-chat"]:visible, [aria-label$="back" i]:visible').last().tap(), s => model.back(s))
-  turn = to => this.does(`${this.name} to ${to}`, () => this.size(to), s => model.besides(model.turn(s, columnsAt(SIZES[to])), besideAt(SIZES[to])))
+  turn = (to, before) => this.does(`${this.name} to ${to}`, () => this.size(to, before), s => model.besides(model.turn(s, columnsAt(SIZES[to])), besideAt(SIZES[to])))
   /// A finger that goes `by` points from the middle of `id`, and is lifted there. `midway` is asked while it is down.
   async drag(id, by, midway, slowly = Math.ceil(Math.abs(by) / 10)) {
     const { x, y, width, height } = await this.on(id).boundingBox(), at = { x: x + width / 3, y: y + height / 2 }
@@ -435,11 +437,12 @@ const WALKS = {
     await app.button()
     await app.tab('board')
     await app.ticketRow('Pane: remember docked or folded', 't-1952')
-    for (const [part, id, to] of [[null, 'ticket-activity', 900], ['brief', 'ticket-brief', 700]]) {
+    // `moved`: the system scrolls it to its start as it resizes its views, and the app hears of the new shape only after that (ov-2341).
+    for (const [part, id, to, moved] of [[null, 'ticket-activity', 900], [null, 'ticket-activity', 900, true], ['brief', 'ticket-brief', 700]]) {
       if (part) await app.does(`its ${part}`, () => app.on(`ticket-tab-${part}`).tap(), s => model.showPart(s, part))
       await app.page.waitForTimeout(300)
       await app.scroll(id, to)
-      await app.page.waitForTimeout(700)
+      await app.page.waitForTimeout(1300) // until it is no scroll of the last moment (kept-list.tsx's STOOD_MS)
       const was = await app.reads(id)
       assert.ok(was, `${id} has a numbered line at its top`)
       if (app.two) {
@@ -459,10 +462,11 @@ const WALKS = {
           }
           requestAnimationFrame(frame)
         })
-        await app.turn(size)
+        await app.turn(size, moved && (() => app.scroll(id, 0)))
         await app.page.waitForTimeout(3200) // until the list is let go (kept-list.tsx)
         const starts = await app.page.evaluate(() => { window.starts.on = false; return window.starts.seen })
-        if (!part) assert.equal(starts, 0, `${size}: the Activity made again is drawn at its start, in ${starts} frames, before it is where it was`)
+        // Where the system scrolled it there, the frames before the new shape are at its start.
+        if (!part && !moved) assert.equal(starts, 0, `${size}: the Activity made again is drawn at its start, in ${starts} frames, before it is where it was`)
         const is = await app.reads(id)
         // Between two lines, either may be the first with its number on show.
         assert.ok(is !== null && Math.abs(is - was) <= 1, `${id}, ${size}: read from line ${is}, and it was ${was}`)

@@ -191,7 +191,7 @@ require('fs').rmSync(process.env.SHOWN + '.columns', { force: true })
 require('fs').rmSync(process.env.SHOWN + '.late', { force: true })
 writeFileSync(process.env.SHOWN, JSON.stringify({ screen, name: process.env.MISNAMED === screen ? 'Far Cooler Test' : names[screen] ?? 'Home', words: process.env.BARE === screen ? rows : [...rows, 'strip-ask'] }))
 note({ what: 'core: start', ok: true }).then(async () => {
-  if (process.env.RETAPPED && screen === 'board') await note({ what: 'place: the same tab', place: 'board' })
+  if (process.env.LISTED && screen === 'board') await note({ what: 'list: ticket', lines: [{ at: 12, what: 'scrolled', y: 0, by: 'the system or a wheel' }] })
   if (screen !== 'device') return
   const refusals = JSON.parse(process.env.REFUSALS)
   const say = part => note({ what: 'device: ' + part, ok: !refusals[part], text: part === 'window' ? process.env.IDIOM ?? 'the Mac’s idiom' : refusals[part] ?? 'a | b' })
@@ -360,15 +360,16 @@ test('the widths the run expects the column at are the app’s rule', () => {
 
 test('the columns are dragged, hidden and narrowed, and a person who would be stuck there fails the run', async () => {
   const taken = out => readdirSync(out).filter(file => /^columns-\d+-.*\.png$/.test(file)).length
-  const [good, stuck] = await Promise.all([open('columns'), open('stuck', { STUCK: '1', RETAPPED: '1', GITHUB_ACTIONS: 'true' })])
+  const [good, stuck] = await Promise.all([open('columns'), open('stuck', { STUCK: '1', LISTED: '1', GITHUB_ACTIONS: 'true' })])
   assert.equal(good.code, 0, good.said)
   assert.match(good.said, /the edge, held 3 points past the list's column, made it 60 points wider/)
   assert.match(good.said, /dragged shut, the list is hidden/)
   assert.equal(readFileSync(join(good.out, 'wrong.txt'), 'utf8'), '')
   assert.equal(taken(good.out), 24)
   for (const when of ['the sidebar hidden', 'the sidebar back', 'the list wider', 'the list narrower', '760 wide', '700 wide', '1280 wide', '600 wide']) assert.ok(good.said.includes(`columns: ${when}, the ticket is read from note 48, and was from 48`), when)
-  assert.doesNotMatch(good.said, /the system pressed the tab/)
-  assert.match(stuck.said, /columns: .*, the system pressed the tab on show again: 1/)
+  assert.doesNotMatch(good.said, /the ticket's list:/)
+  assert.match(stuck.said, /columns: .*, the ticket's list:\ncolumns: {3}12 ms, scrolled, y 0, by the system or a wheel\n/)
+  assert.equal(stuck.said.match(/12 ms, scrolled/g).length, 1, 'each line once, after the step it came in')
   assert.equal(stuck.code, 1)
   for (const what of [/FAILED: columns, the edge of the list dragged: held at each of 0, 1, .* it did not move/, /FAILED: columns, the sidebar again: the sidebar did not come back: the list ended at 540 beside it and at 320 without, and now at 320/, /FAILED: columns, the list hidden: the strip is not on show/, /FAILED: columns, the list hidden: 'Show the list' is not on show/, /FAILED: columns, Ask: .*nothing on show is strip-ask/, /FAILED: columns, 700 wide: Back is not on show/, /FAILED: columns, 700 wide: the ticket was read from note 48, and is now from 57/, /FAILED: columns, Back, at 600: there is no way back/]) assert.match(stuck.said, what)
   // GitHub shows them to anyone, ten at most.

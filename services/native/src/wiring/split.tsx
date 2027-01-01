@@ -11,6 +11,7 @@ import { StyleSheet, View } from 'react-native'
 import { Split, type SplitHostCommands } from 'react-native-screens/experimental'
 
 import { SplitColumn, SplitSeat } from '../../modules/fc-device/split-column'
+import { windowLog } from '../screens/list-log'
 
 /// The least and the most that a list is dragged to. What is opened keeps a phone's narrowest page.
 const LEAST = 260, MOST = 480, REST = 280
@@ -43,7 +44,8 @@ export function SplitColumns({ two, width, fold, foot, alone, list, open, onHidd
   const changed = useCallback(({ nativeEvent: { nextDisplayMode } }: { nativeEvent: { nextDisplayMode: string } }) => onHidden(nextDisplayMode === 'secondaryOnly'), [onHidden])
   return (
     <View style={styles.fill} collapsable={false}>
-      <Split.Host ref={host} columnMetrics={metrics} preferredDisplayMode="oneBesideSecondary" preferredSplitBehavior="tile" presentsWithGesture={two} topColumnForCollapsing="primary" onDisplayModeWillChange={changed}>
+      <Split.Host ref={host} columnMetrics={metrics} preferredDisplayMode="oneBesideSecondary" preferredSplitBehavior="tile" presentsWithGesture={two} topColumnForCollapsing="primary" onDisplayModeWillChange={changed}
+        {...windowLog && { onCollapse: () => windowLog?.('the system made its columns one'), onExpand: () => windowLog?.('the system made its column two') }}>
         <Split.Column><View style={styles.fill} collapsable={false}>{list}{SplitColumn && <SplitColumn two={two} foot={alone ? 0 : foot} fold={0} style={styles.none} />}</View></Split.Column>
         <Split.Column><View style={styles.fill} collapsable={false}>{two && open}{SplitColumn && <SplitColumn two={two} foot={alone ? foot : 0} fold={fold} style={styles.none} />}</View></Split.Column>
       </Split.Host>

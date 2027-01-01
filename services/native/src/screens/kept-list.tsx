@@ -33,6 +33,8 @@
 /// - Taken down and made again in one go, as what is opened is when a display folds, it is held at its place from the first
 ///   (left-at.ts, ov-2285). Its rows are made a few at a time, and it can go no further than those, so for about 100 ms it was
 ///   drawn at its start and then jumped. It is out of sight until it is where it was left, or for SETTLE_MS (ov-2335).
+/// - A scroll that no finger made, just before the list's width changes or it is taken down, is the system's: it has resized its views
+///   before the app hears of it, and nothing then told that scroll from a person's. So the place is the one from before it (ov-2341).
 /// - A list at rest has no row to be put back by, and was left alone in a turn. On a Mac, made wider or taller, the Board and
 ///   Landings stayed scrolled by what the system had moved them as their headers were laid out again, and at a hundred
 ///   milliseconds between scrolls not all of those are heard. So rest under a header is held as a row is (ov-2305).
@@ -47,6 +49,7 @@ import { PaneShows } from '../shared/shows'
 import { useCovered } from './header'
 import { drawnTo, edgeOf, placeAt, resized, revealAt, sameBefore, type Drawn, type Place, type Rows } from './kept-place'
 import { useLeft } from './left-at'
+import { listLog } from './list-log'
 import { Near, NearRow } from './near'
 import { useOnShow } from './on-show'
 import { SPLIT } from './split'
@@ -57,6 +60,9 @@ const SETTLE_MS = 600
 /// How long after that, in a turn, a scroll is still not the person's unless they drag. One made without a finger, as by
 /// VoiceOver, is undone too meanwhile, so it is short.
 const CHECK_MS = 2000
+/// How long a scroll that no finger made has to have stood, as the list's shape changes, to be the person's: a wheel's, or a key's.
+/// Between the system's and the page taken down for it the app draws the whole window anew: half a second was too short on a busy computer.
+const STOOD_MS = 1000
 /// How far from its start a list is still kept whole for a turn: every row before the one being read is made at once.
 const MOST_WHOLE = 300
 
@@ -106,12 +112,13 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
   const onPage = useOnShow(), inPane = useContext(PaneShows)
   const shown = onPage && inPane
   const covered = useCovered()
-  const now = useRef({ rows: null as unknown as Rows, covered, over, inverted: false, offset: null as number | null, total: 0, height: 0, width: 0, hidden: false, away: !shown, moving: false, was: { lines, steady }, stuck: [] as readonly number[], place: null as Place | null, past: 0, wrap: null as number | null, holding: null as ReturnType<typeof setTimeout> | null, resting: true, owed: false, turned: false, checking: null as ReturnType<typeof setTimeout> | null, frame: null as number | null, reading: null as ReturnType<typeof setTimeout> | null, onRow })
+  const now = useRef({ rows: null as unknown as Rows, covered, over, inverted: false, offset: null as number | null, total: 0, height: 0, width: 0, hidden: false, away: !shown, moving: false, was: { lines, steady }, stuck: [] as readonly number[], place: null as Place | null, lately: [] as { until: number; place: Place | null }[], past: 0, wrap: null as number | null, holding: null as ReturnType<typeof setTimeout> | null, resting: true, owed: false, turned: false, checking: null as ReturnType<typeof setTimeout> | null, frame: null as number | null, reading: null as ReturnType<typeof setTimeout> | null, onRow })
   /// Every row from the start to the ones in view stays made, from a turn until the person scrolls (ov-2176).
   const [whole, setWhole] = useState(false)
   /// Made again, and not yet at the place it was given.
   const [coming, setComing] = useState(false)
   const at = now.current
+  const log = useMemo(() => listLog(rest.testID), [rest.testID])
   at.inverted = !!rest.inverted
   at.over = over
   at.onRow = onRow
@@ -129,6 +136,14 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
     at.resting = at.inverted ? offset <= 2 : offset <= 2 - at.covered
     at.place = at.resting ? null : placeAt(at.rows, at.inverted ? offset + at.height - at.over : offset + at.covered)
   }, [at])
+  /// Back to the place that stood before the scrolls of the last moment, which no finger made. A list that was at rest stays where it is.
+  const stood = useCallback(() => {
+    const since = performance.now() - STOOD_MS, was = at.lately.find(({ until }) => until > since)
+    at.lately = []
+    if (!was?.place) return
+    log?.('undone', { from: at.place?.line ?? 'rest', to: was.place.line })
+    Object.assign(at, { place: was.place, resting: false })
+  }, [at, log])
   const settle = useCallback(() => {
     if (!at.holding && !at.checking) return
     if (!at.place) {
@@ -145,9 +160,10 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
     const last = at.total ? Math.max(first, at.total - at.height + at.past) : Infinity
     const offset = Math.min(last, Math.max(first, at.inverted ? edge + at.over - at.height : edge - at.covered))
     at.offset = offset
+    log?.('put', { y: Math.round(offset), line: at.place.line, into: Math.round(at.place.into), of: Math.round(at.rows.height(at.place.line) ?? 0), last: Math.round(last) })
     list.current?.scrollToOffset({ offset, animated: false })
     if (at.height && at.total - at.height >= offset - 1 && drawnTo(at.rows, at.place)) setComing(false)
-  }, [at])
+  }, [at, log])
   useEffect(() => {
     if (!coming) return
     const timer = setTimeout(() => setComing(false), SETTLE_MS)
@@ -190,6 +206,7 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
     release()
     at.resting = true
     at.place = null
+    at.lately = []
     // One hidden, as under the page that this press of its tab closed, has its scroll back only as it has a size again.
     at.owed = at.hidden
     if (at.hidden || at.moving) return
@@ -225,12 +242,18 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
     }
   }, [at, covered, toRest, settle, take, release])
   // First of all, as a turn: what is measured is this list's own, and the place is the one before it's.
-  useLeft<Place>(rest.testID, () => at.place, useCallback((place: Place) => {
+  useLeft<Place>(rest.testID, () => {
+    stood()
+    log?.('taken down', { line: at.place?.line ?? 'rest' })
+    return at.place
+  }, useCallback((place: Place) => {
+    log?.('given', { line: place.line })
     Object.assign(at, { place, resting: false, turned: true })
     setComing(true)
     keepWhole()
     if (!at.away) hold()
-  }, [at, keepWhole, hold]))
+  }, [at, keepWhole, hold, log]))
+  useLayoutEffect(() => { log?.('made') }, [log])
   // Before it is drawn. Where it scrolls as it goes, meanwhile and as it comes is the system's doing and not the person's.
   useLayoutEffect(() => {
     if (shown && at.away) {
@@ -258,6 +281,8 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
     const goTo = (offset: number): void => {
       release()
       at.turned = false
+      at.lately = []
+      log?.('sent', { y: Math.round(offset) })
       take(offset)
       list.current?.scrollToOffset({ offset, animated: false })
     }
@@ -266,9 +291,11 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
       if (to !== null) goTo(to)
     }
     return { goTo, reveal, show: line => goTo(at.rows.lines.slice(0, Math.max(0, at.rows.lines.indexOf(line))).reduce((sum, each) => sum + (at.rows.height(each) ?? 0), 0)) }
-  }, [at, release, take])
+  }, [at, release, take, log])
 
-  const scrolled = ({ nativeEvent: e }: Event): void => {
+  /// `finger` is whether one made it, or its momentum.
+  const scrolled = ({ nativeEvent: e }: Event, finger = at.moving): void => {
+    log?.('scrolled', { y: Math.round(e.contentOffset.y), wide: Math.round(e.layoutMeasurement.width), by: finger ? 'a finger' : at.offset !== null && Math.abs(e.contentOffset.y - at.offset) <= 1 ? 'the app' : 'the system or a wheel', held: at.holding ? 'held' : at.checking ? 'checked' : 'no' })
     // A size not heard of yet is a turn under way: this scroll is the list's own, not the person's.
     if (at.holding || at.hidden || at.away || !e.layoutMeasurement.width || Math.abs(e.layoutMeasurement.width - at.width) > 1) return
     // Where the list was put is no place that the person chose: turned, it may be short of the one it keeps.
@@ -277,10 +304,13 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
     // The system's own, as its header changes. Where that leaves the list is read with the header's height.
     if (at.reading && !at.moving) { at.offset = e.contentOffset.y; return }
     at.turned = false
+    const time = performance.now()
+    at.lately = finger ? [] : [...at.lately.filter(({ until }) => until > time - STOOD_MS), { until: time, place: at.place }]
     take(e.contentOffset.y)
   }
   const laidOut = (event: LayoutChangeEvent): void => {
     const { width, height } = event.nativeEvent.layout
+    log?.('laid out', { wide: Math.round(width), tall: Math.round(height) })
     // A browser's list with no size loses its scroll, so the place is put back when it has one again.
     if (!width || !height) at.hidden = true
     else {
@@ -288,6 +318,7 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
       const turned = at.hidden || (at.width !== 0 && width !== at.width) || (taller && !fromStart)
       if (width !== at.width) at.wrap = null
       if (at.width && width !== at.width) {
+        stood()
         at.turned = true
         keepWhole()
       }
@@ -317,6 +348,7 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
       if (width && (was?.height !== height || was.width !== width)) {
         const first = !was || Math.abs(was.width - width) > 1
         if (at.place?.line === item) at.place = resized(at.rows, at.place, was, { width, height }, at.inverted)
+        for (const was of at.lately) if (was.place?.line === item) was.place = resized(at.rows, was.place, drawn.get(item), { width, height }, at.inverted)
         drawn.set(item, { width, height })
         // Rows go on being made for a while after a return, a few at a time: the place is held until the last of them.
         // One that wraps anew after that is the same turn, on a slow phone.
@@ -342,13 +374,13 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
       scrollToOverflowEnabled={!rest.inverted}
       disableVirtualization={whole}
       onViewableItemsChanged={inView} viewabilityConfig={IN_VIEW}
-      onLayout={laidOut} onContentSizeChange={(wide, tall) => { at.total = tall; if (at.holding) hold(); else settle(); onContentSizeChange?.(wide, tall) }}
+      onLayout={laidOut} onContentSizeChange={(wide, tall) => { at.total = tall; log?.('its rows', { tall: Math.round(tall) }); if (at.holding) hold(); else settle(); onContentSizeChange?.(wide, tall) }}
       onScrollBeginDrag={event => { at.moving = true; at.turned = false; release(); setWhole(false); onScrollBeginDrag?.(event) }}
       onScroll={event => { scrolled(event); onScroll?.(event) }}
       // Where it stopped, which a list that asks for fewer scrolls isn't sure to hear.
-      onScrollEndDrag={event => { at.moving = false; scrolled(event); onScrollEndDrag?.(event) }}
+      onScrollEndDrag={event => { at.moving = false; scrolled(event, true); onScrollEndDrag?.(event) }}
       onMomentumScrollBegin={event => { at.moving = true; onMomentumScrollBegin?.(event) }}
-      onMomentumScrollEnd={event => { at.moving = false; scrolled(event); onMomentumScrollEnd?.(event) }} />
+      onMomentumScrollEnd={event => { const finger = at.moving; at.moving = false; scrolled(event, finger); onMomentumScrollEnd?.(event) }} />
   )
 }
 
