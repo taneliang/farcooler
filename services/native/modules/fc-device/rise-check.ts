@@ -4,9 +4,13 @@ import { requireNativeViewManager, requireOptionalNativeModule } from 'expo-modu
 import type { ComponentType } from 'react'
 import { Platform, type ViewProps } from 'react-native'
 
-/// ios/RiseLook.swift's `riseOf`, in points, and the animations the keyboard was in.
-export interface Rose { up: boolean; off: number; far: number; back: number; apart: number; rest: number; by: number; frames: number; keyboard: string }
+/// ios/RiseLook.swift's `riseOf`, in points, and the animations the keyboard was in. `parted` is a line for each frame that parts.
+export interface Rose { up: boolean; off: number; far: number; back: number; apart: number; rest: number; by: number; frames: number; keyboard: string; parted: string[] }
+
+/// Keys that came one after another: how many, in how many seconds, and how long after the last one the box was still drawn to
+/// another height; then how many characters are left, and how tall it is (ov-2333).
+export interface Typed { keys: number; typing: number; after: number; left: number; tall: number }
 
 /// `of` is the testID of the message box itself, such as `pane-field`. `pane-box` is the text in it, which ends higher.
-export const RiseMeter: ComponentType<ViewProps & { of: string; onRose(said: { nativeEvent: Rose }): void }> | null =
+export const RiseMeter: ComponentType<ViewProps & { of: string; onRose(said: { nativeEvent: Rose }): void; onTyped(said: { nativeEvent: Typed }): void }> | null =
   Platform.OS === 'ios' && requireOptionalNativeModule<{ measuresRise?: boolean }>('FcDevice')?.measuresRise ? requireNativeViewManager('FcDevice', 'RiseCheck') : null

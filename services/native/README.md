@@ -181,7 +181,8 @@ the thread can tell that it did. The web keeps its own box.
 On an iPhone UIKit keeps the box and the conversation on the keyboard, in the keyboard's own animation
 (`modules/fc-device/ios/KeyboardFollow.swift`, ov-2314), which needs a new build. Don't lay a page out for the keyboard
 there: `src/screens/follows.tsx` says what a page is told and when. `scripts/ios-shell-shots.sh parts` measures each
-frame of it on a Simulator. Android still makes room by React Native's `KeyboardAvoidingView`.
+frame of it on a Simulator. An animation added in the middle of a move has to say when it begins, or it is behind by as long as
+the main thread is busy (`test/keyboard-follow.test.mjs`, ov-2333). Android still makes room by React Native's `KeyboardAvoidingView`.
 `scripts/duo-shots.mjs` draws the box over a stand-in keyboard.
 
 ## Pictures in a conversation (ov-2205)

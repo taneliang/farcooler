@@ -57,7 +57,7 @@ public class FcDeviceModule: Module {
     Constant("reveals") { () -> Bool in true }
     /// Measures how a box goes with the keyboard, for a test build (RiseCheck.swift).
     View(RiseCheck.self) {
-      Events("onRose")
+      Events("onRose", "onTyped")
       Prop("of") { (view: RiseCheck, of: String) in view.of = of }
     }
     Constant("measuresRise") { () -> Bool in true }

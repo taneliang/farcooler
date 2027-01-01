@@ -13,7 +13,7 @@ import XCTest
     case "testTabsKeepWhatIsTyped": try tests.testTabsKeepWhatIsTyped()
     case "testRowsStayFew": try tests.testRowsStayFew()
     case "testTheChatSlides": try tests.testTheChatSlides()
-    case "testTheBoxGrows": tests.testTheBoxGrows()
+    case "testTheBoxGrows": try tests.testTheBoxGrows()
     case "testTheBoxRises": try tests.testTheBoxRises()
     case "testSplitView": try tests.testSplitView()
     default: fatalError("no test \(name)")

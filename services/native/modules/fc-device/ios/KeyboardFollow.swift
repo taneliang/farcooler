@@ -50,6 +50,10 @@ public class KeyboardFollow: ExpoView {
   /// Goes the keyboard's way from where that reaches this, and not a shorter one in as long (KeyboardCurve.swift, ov-2322).
   /// Asked again in the middle of a move, it goes on from there. False where the keyboard is in no animation, or in one that
   /// isn't known: then this is moved as UIKit does.
+  ///
+  /// The chat is asked again in every move, as its head is shorter with the keyboard up and the page under it is laid out for that
+  /// (wiring/chat.tsx's `compact`, ov-2333). An animation that doesn't say when it begins does so once this turn of the main
+  /// thread ends. The keyboard's had gone on for all that turn by then, and this was as far behind for the rest of the way.
   private func ride() -> Bool {
     layer.removeAnimation(forKey: Self.riding)
     guard let line, let moves = line.moves, let page = pageMoves(foot: Double(laidOutFoot + lifted), lifted: Double(lifted), top: Double(line.top), moves) else { return false }
@@ -58,6 +62,8 @@ public class KeyboardFollow: ExpoView {
     let ride = CAKeyframeAnimation(keyPath: "transform.translation.y")
     ride.values = page.by
     ride.duration = page.seconds
+    // The keyboard's own begins as this turn ends only if it was added in it, and then so does this.
+    if moves.allSatisfy({ $0.elapsed > 0 }) { ride.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil) }
     layer.add(ride, forKey: Self.riding)
     return true
   }
@@ -72,7 +78,8 @@ public class KeyboardFollow: ExpoView {
   }
 
   private func tell() {
-    let seconds = UIView.inheritedAnimationDuration
+    // Laid out in the middle of a move, this is in no animation of UIKit's, and the keyboard's still has some way to go.
+    let seconds = max(UIView.inheritedAnimationDuration, line?.moves?.map(\.left).max() ?? 0)
     // A finger's every step is not worth a word: where it ends is.
     if seconds > 0, abs(covers - told) > 0.5 { say(rests: false) }
     turn += 1

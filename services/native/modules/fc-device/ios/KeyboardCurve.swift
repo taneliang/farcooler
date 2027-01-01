@@ -58,7 +58,8 @@ func keyboardTop(_ top: Double, _ moves: [KeyboardMove], in seconds: Double) -> 
 func pageMoves(foot: Double, lifted: Double, top: Double, _ moves: [KeyboardMove]) -> (by: [Double], seconds: Double)? {
   let seconds = moves.map(\.left).max() ?? 0
   guard seconds > 0 else { return nil }
-  // Four for each frame of the fastest screen: between two it goes evenly, which cuts the corner where the keyboard reaches it.
-  let steps = max(1, Int((seconds * 480).rounded(.up)))
+  // Sixteen for each frame of the fastest screen: between two it goes evenly, which cuts the corner where the keyboard reaches
+  // it. That is at most 0.3 points, and with four it was up to 1.1 (ov-2333).
+  let steps = max(1, Int((seconds * 1920).rounded(.up)))
   return ((0...steps).map { lifted - max(0, foot - keyboardTop(top, moves, in: seconds * Double($0) / Double(steps))) }, seconds)
 }

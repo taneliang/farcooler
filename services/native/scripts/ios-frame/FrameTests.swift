@@ -227,12 +227,13 @@ final class FrameTests: XCTestCase {
 
   /// The message box grows with its words (ov-2313), in the chat and on a ticket, each way up, and folded and open on
   /// iPhone Duo: a line at a time as they are typed, at once as they are pasted, to a limit of two lines or more, and back
-  /// to one line as they are deleted and as they are sent, within half a second (ov-2322). A reply on Needs you is the same box, in test/message-field.test.mjs.
-  func testTheBoxGrows() {
+  /// to one line as they are deleted and as they are sent, within half a second (ov-2322). Deleting is timed by the app, from the
+  /// last key it is given (RiseCheck.swift, ov-2333): here the time would be of the keys still to come, and of looking, too. A reply on Needs you is the same box, in test/message-field.test.mjs.
+  func testTheBoxGrows() throws {
     UIPasteboard.general.string = "one\ntwo\nthree\nfour"
     for (screen, id) in [("orchestrator", "pane"), ("ticket/t-1951", "ticket")] {
       step("turn upright")
-      launch(screen, until: "\(id)-box")
+      launch(screen, more: ["-fcRise", "\(id)-field"], until: "\(id)-box")
       for pose in duo ? ["folded-upright", "folded-side", "open-side", "open-upright"] : ["upright", "side"] {
         let at = "\(id), \(pose)"
         XCTAssertTrue(poses(pose), "\(at): the app did not turn: \(app.frame)")
@@ -255,8 +256,10 @@ final class FrameTests: XCTestCase {
         print("the box grows, \(at): \(all)")
         XCTAssertTrue(all[8] == all[9], "\(at): the box has no limit: \(all)")
         step("type backwards")
-        box.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: typed.count))
-        XCTAssertEqual(tall(box, becomes: one, within: 0.5, "\(at), deleted"), one, accuracy: 1, "\(at): the box with its words deleted")
+        let (deleted, took) = try empties("\(at), deleted") { box.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: typed.count)) }
+        XCTAssertEqual(tall(box, becomes: one, "\(at), deleted"), one, accuracy: 1, "\(at): the box with its words deleted")
+        print("the box, \(at), deleted: \(deleted), and typeText was \(String(format: "%.1f", took)) s")
+        XCTAssertTrue(deleted.after <= 0.5, "\(at), deleted: the box wasn't one line yet half a second after the last key: \(deleted)")
         paste(in: box)
         XCTAssertEqual(box.value as? String, "one\ntwo\nthree\nfour", "\(at): what was pasted")
         XCTAssertEqual(tall(box, becomes: all[3], "\(at), pasted"), all[3], accuracy: 1, "\(at): the box with four lines pasted, and one line is \(one)")
@@ -292,6 +295,28 @@ final class FrameTests: XCTestCase {
     print("the box, \(what): \(now) tall after \(String(format: "%.1f", Date().timeIntervalSince(start))) s")
     if let late, abs(now - height) <= 1 { XCTFail("\(what): the box is \(now) tall, and wasn't yet after \(String(format: "%.1f", late)) s") }
     return now
+  }
+
+  /// Deletes all there is in the box, and waits until the app says how that went; and how long `type` was itself.
+  private func empties(_ what: String, _ type: () -> Void) throws -> (Typed, TimeInterval) {
+    let line = found("typed-said")
+    func said() -> Data { Data(line.label.utf8) }
+    let before = try JSONDecoder().decode(Count.self, from: said()).n, start = Date()
+    type()
+    let took = Date().timeIntervalSince(start), end = Date().addingTimeInterval(10)
+    while Date() < end {
+      // What was typed before can be told only now, and that left words.
+      if try JSONDecoder().decode(Count.self, from: said()).n > before, let typed = try? JSONDecoder().decode(Typed.self, from: said()), typed.left == 0 { return (typed, took) }
+      Thread.sleep(forTimeInterval: 0.1)
+    }
+    return (try XCTUnwrap(nil, "\(what): the app never said that the box was empty: \(line.label)"), took)
+  }
+
+  /// What the app says of keys that came one after another, of modules/fc-device/rise-check.ts's `Typed`.
+  private struct Typed: Decodable, CustomStringConvertible {
+    let keys, left: Int
+    let typing, after, tall: Double
+    var description: String { "\(keys) keys in \(String(format: "%.2f", typing)) s, and still \(String(format: "%.2f", after)) s after the last" }
   }
 
   /// By the system's own menu, which a long press brings.
@@ -388,6 +413,8 @@ final class FrameTests: XCTestCase {
           }
         }
         print("the box, \(name), \(move): \(rose)")
+        // One run is to settle why (ov-2333).
+        for frame in rose.parted ?? [] { print("the box, \(name), \(move), parted \(frame)") }
         XCTAssertEqual(rose.up, up, "\(name), \(move)")
         // A hardware keyboard would leave the box where it is, and there would be nothing to judge.
         if rose.by < 100 { wrong.append("\(name), \(move): it went \(Int(rose.by)) pt, so no keyboard came or went") }
@@ -635,6 +662,8 @@ final class FrameTests: XCTestCase {
     let frames: Int
     /// The animations the keyboard was in, which the box goes by (KeyboardLine.swift, ov-2322).
     let keyboard: String?
+    /// Each frame that parts: when, where the two were, and every animation on the box and on what it is in (RiseLook.swift, ov-2333).
+    let parted: [String]?
     var description: String {
       func said(_ points: Double) -> Double { (points * 10).rounded() / 10 }
       return "\(said(off)) pt off at most, \(said(far)) from the keyboard, \(said(back)) back, the conversation \(said(apart)) apart; \(said(by)) pt in \(frames) frames, \(said(rest)) over the keyboard\(keyboard.map { ", in \($0)" } ?? "")"

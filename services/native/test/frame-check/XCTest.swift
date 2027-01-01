@@ -102,7 +102,7 @@ struct Node: XCUIElementSnapshot {
   public var isHittable: Bool { split?.shows(id) ?? true }
   public func waitForExistence(timeout: TimeInterval) -> Bool { split != nil || ["pane-box", "column-list", "chat", "rows-said", "tabs-made", "slide-said", "ticket-box", "Paste"].contains(id) || id == "Nothing is waiting on you." && pane.nothing }
   public var exists: Bool { if split == nil, id == "keyboard" { return pane.risen }; return split.map { $0.shows(id) } ?? (id == "Nothing is waiting on you." ? pane.nothing : id == "pane-thread" ? pane.fault != .bare : id != "pane-box" || pane.tab == 0 || pane.fault == .over) }
-  public var label: String { id == "tabs-made" ? "made \(pane.made)" : id == "slide-said" ? pane.slideSays() : id == "rise-said" ? pane.riseSays() : pane.listSays() }
+  public var label: String { id == "tabs-made" ? "made \(pane.made)" : id == "slide-said" ? pane.slideSays() : id == "rise-said" ? pane.riseSays() : id == "typed-said" ? pane.typedSays() : pane.listSays() }
   public func tap() { if let split { split.tap(id) } else if id == "pane-box" || id == "ticket-box" { pane.keys(true) } else if id == "Paste" { pane.paste() } else if id.hasSuffix("-send") { pane.send() } else if id == "strip-chat" { pane.choose(0) } else if id == "to-work", pane.slides { pane.choose(1) } else if let tab = Int(id) { pane.choose(tab + 1) } }
   public func typeText(_ text: String) { pane.type(text) }
   public func press(forDuration: TimeInterval) {}

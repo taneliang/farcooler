@@ -40,6 +40,8 @@ public enum Fault: String {
   case short, unpasted, endless, left
   /// Its message box keeps its old height for a second after its words are deleted, which is too long (ov-2321, ov-2322).
   case tardy
+  /// The same, and the app had its last key only as it was one line: XCTest had typed faster than the app was told (ov-2333).
+  case trickles
   /// A list makes a row for every ticket.
   case many
   /// One ticket's change draws every row.
@@ -107,9 +109,13 @@ public enum Fault: String {
   func type(_ text: String) {
     sent = false
     pasted = pasted && !typed.isEmpty
-    if fault == .tardy, text.first == "\u{8}" { stale = (boxTall, Date().addingTimeInterval(1)) }
+    typings += 1
+    if fault == .tardy || fault == .trickles, text.first == "\u{8}" { stale = (boxTall, Date().addingTimeInterval(1)) }
     for letter in text { if letter == "\u{8}" { _ = typed.popLast() } else { typed.append(letter) } }
   }
+  var typings = 0
+  /// What the app says of the last keys.
+  func typedSays() -> String { #"{"n":\#(typings),"keys":49,"typing":0.8,"after":\#(fault == .tardy ? 1.0 : 0.2),"left":\#(typed.utf16.count),"tall":44}"# }
   func paste() { typed += UIPasteboard.general.string ?? ""; pasted = true; sent = false }
   func send() { typed = ""; pasted = false; sent = true }
   var turned = false
@@ -195,7 +201,7 @@ public enum Fault: String {
       if fault == .early { box = foot - (tall - 26) * far(step) }
       if fault == .wavers, step == 10 { box += risen ? 25 : -25 }
       if fault == .leaps, risen, step == 30 { box -= 40 }
-      return RiseLook(at: Double(step) / 60, top: top, foot: box, newest: box - 60 - (fault == .parts && step > 20 ? 12 : 0))
+      return RiseLook(at: Double(step) / 60, top: top, foot: box, newest: box - 60 - (fault == .parts && step > 20 ? 12 : 0), moving: "KeyboardFollow [CAKeyframeAnimation from \(step < 10 ? 0 : 1) s]")
     }
     var said = riseOf(looks)
     if fault == .hardware { said["up"] = risen }

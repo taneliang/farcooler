@@ -99,8 +99,10 @@ test('the native parts: a tab bar and lists that keep to it pass, and ones that 
       ['unpasted', all.slice(4, 5), /error: .*pane, upright: the box with four lines pasted, and one line is 20\.3/],
       ['endless', all.slice(4, 5), /error: .*pane, upright: the box has no limit/],
       ['left', all.slice(4, 5), /error: .*pane, upright: the box with its words sent/],
-      // A box slow to shrink is waited for, and how long it took is said (ov-2321). Half a second is the most (ov-2322).
-      ['tardy', all.slice(4, 5), /the box, pane, upright, deleted: 20\.3\d* tall after [1-4]\.\d s\n.*error: pane, upright, deleted: the box is 20\.3\d* tall, and wasn't yet after [01]\.\d s/],
+      // A box slow to shrink is waited for, and how long it took is said (ov-2321). Half a second is the most (ov-2322), by the
+      // app's own clock, from the last key it was given: XCTest can have typed them all long before that (ov-2333).
+      ['tardy', all.slice(4, 5), /the box, pane, upright, deleted: 20\.3\d* tall after [1-4]\.\d s\nthe box, pane, upright, deleted: 49 keys in 0\.80 s, and still 1\.00 s after the last, and typeText was \d+\.\d s\n.*error: .*pane, upright, deleted: the box wasn't one line yet half a second after the last key/],
+      ['trickles', [], /the box, pane, upright, deleted: 20\.3\d* tall after [1-4]\.\d s\nthe box, pane, upright, deleted: 49 keys in 0\.80 s, and still 0\.20 s after the last/],
       // The keyboard takes the conversation up, past the chat's head, and lets it down again (ov-2314).
       ['emptied', all.slice(1, 2), /error: .*with the keyboard up, the newest line is gone: .*shows 1 of the 2 texts/],
       ['stranded', all.slice(1, 2), /error: .*(with the keyboard gone, the thread isn't in its place|the thread is at .*, not in the chat)/],
@@ -139,6 +141,12 @@ test('the native parts: a tab bar and lists that keep to it pass, and ones that 
         }
         assert.doesNotMatch(stdout, /^main thread, slide, /m)
       }
+      // Of a move that parts, each frame that does is said: where the two were, and what moved them where that isn't as before (ov-2333).
+      if (fault === 'early') {
+        assert.match(stdout, /^the box, chat, up by a tap, parted at 0\.\d{3} s the keyboard's top is at \d+\.\d and the box's foot at \d+\.\d, -\d+\.\d off and 0\.0 back: KeyboardFollow \[CAKeyframeAnimation from 0 s\]\n.* back\n/m)
+        assert.match(stdout, /^the box, chat, up by a tap, parted .* back: KeyboardFollow \[CAKeyframeAnimation from 1 s\]$/m)
+      }
+      if (fault === 'none') assert.doesNotMatch(stdout, /parted/)
       assert.equal(status, failing.length ? 1 : 0, `${fault}: ${stdout}${stderr}${log}`)
       for (const name of all) assert.equal(log.includes(`${name}]' passed`), !failing.includes(name), `${fault}, ${name}: ${log}`)
       assert.match(log, words, fault)
