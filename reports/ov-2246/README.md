@@ -109,4 +109,7 @@ A row swiped:
   whole, the menu on the strip or under its button, and the workspace's name on the title's edge. The last two fail on the build before.
 - `duo-shots.mjs`'s chat, `every-screen.mjs`'s Home and Plan, `slide-walk.mjs`, `split-walk.mjs` and `failed-screen-shots.mjs` pass.
 - `shell-shots.mjs` fails in "a failed Stop", "the conversation" and one iPhone Duo case. It fails in the same three on main.
+- After the rebase onto 3162c7ab2, `npm test`, both `nav-walk.mjs` looks and `shell-shots.mjs` were run again, with the same results, and the
+  last one's three failing cases on that commit's own build too. "The conversation" fails at other sizes from run to run on both.
+  Ten switches took 9 to 87 ms. A list that ov-2335 hides until it is at its place after a fold isn't hidden after a switch: its first row shows at once.
 - `npm test`: the 19 tests of `sign.test.mjs` and `sign-proof.test.mjs` fail on this computer, whose kernel gives `bwrap` no namespace. They fail the same on main. The rest pass.
