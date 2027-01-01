@@ -343,24 +343,43 @@ class Size {
     this.public('notice', `after the boot: ${words}; busiest: ${busiest}`)
     const began = now(), log = join(this.set.out, `${this.size}-hush.log`)
     this.begins('hush')
-    const ask = async (command, args, name = log) => await run(command, args, { log: name, over: () => now() - began >= this.limit('hush') && 'no time left' }).catch(error => error.message)
+    const late = () => now() - began >= this.limit('hush'), CUT = 'no time left'
+    const ask = async (command, args, name = log) => await run(command, args, { log: name, over: () => late() && CUT }).catch(error => error.message)
     await ask('sudo', ['-n', 'mdutil', '-a', '-i', 'off'])
     const launchctl = ['simctl', 'spawn', this.udid, 'launchctl']
     const list = join(this.set.out, `${this.size}-services.log`)
     writeFileSync(list, '')
-    await ask('xcrun', [...launchctl, 'list'], list)
+    const listed = await ask('xcrun', [...launchctl, 'list'], list)
+    if (listed !== 0) {
+      say(`${this.size}: no service stopped: the Simulator's services weren't listed (${typeof listed === 'number' ? `exit ${listed}` : listed})`)
+      return this.took('hush', began)
+    }
+    // A Simulator kept from an earlier walk has them off already: they aren't loaded, and it says they are disabled.
+    const off = join(this.set.out, `${this.size}-disabled.log`)
+    writeFileSync(off, '')
+    await ask('xcrun', [...launchctl, 'print-disabled', 'system'], off)
+    const disabledBefore = new Set([...text(off).matchAll(/"([^"]+)" => (?:disabled|true)/g)].map(([, label]) => label))
     const loaded = new Set(text(list).split('\n').map(line => line.split(/\s+/).at(-1)))
-    const found = UNNEEDED.filter(label => loaded.has(label)), left = [...found], refused = []
+    const found = UNNEEDED.filter(label => loaded.has(label)), left = [...found], refused = [], unasked = []
     // Disabled first, so that nothing starts it again once it is stopped. A few at a time: each is a process of its own.
     await Promise.all(Array.from({ length: 6 }, async () => {
-      for (let label; (label = left.shift());) {
+      for (let label; !late() && (label = left.shift());) {
         const disabled = await ask('xcrun', [...launchctl, 'disable', `system/${label}`])
-        const stopped = await ask('xcrun', [...launchctl, 'bootout', `system/${label}`])
-        if (disabled !== 0 || stopped !== 0) refused.push(label)
+        const stopped = disabled === CUT ? CUT : await ask('xcrun', [...launchctl, 'bootout', `system/${label}`])
+        if (stopped === CUT) unasked.push(label)
+        else if (disabled !== 0 || stopped !== 0) refused.push(label)
       }
     }))
+    unasked.push(...left)
     const short = labels => labels.map(label => label.replace('com.apple.', '')).join(' ') || 'none'
-    say(`${this.size}: ${found.length - refused.length} services stopped; refused: ${short(refused)}; not there: ${short(UNNEEDED.filter(label => !loaded.has(label)))}`)
+    const absent = UNNEEDED.filter(label => !loaded.has(label))
+    const already = absent.filter(label => disabledBefore.has(label))
+    say([
+      `${this.size}: ${found.length - refused.length - unasked.length} services stopped; refused: ${short(refused)}`,
+      ...unasked.length ? [`not done in ${this.limit('hush')} s: ${short(unasked)}`] : [],
+      ...already.length ? [`off already: ${short(already)}`] : [],
+      `not there: ${short(absent.filter(label => !disabledBefore.has(label)))}`,
+    ].join('; '))
     this.took('hush', began)
   }
 

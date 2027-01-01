@@ -23,7 +23,8 @@ gh run download 53171735884 -n split-duo-app -D duo-app && cat duo-app/stuck-duo
   again, as a warning. So the next run names them where an agent can read them.
 - It turns off the Mac's own indexing (`mdutil -a -i off`), and disables and stops the Simulator's services in `UNNEEDED` (`scripts/ios-shoot.mjs`):
   Spotlight, widgets, wallpaper, Siri and on-device intelligence, photo analysis, health, news, weather, maps and tips. It says how many it stopped,
-  which the Simulator refused and which names it doesn't have. This has 60 s and fails nothing.
+  which the Simulator refused, which were disabled from an earlier walk on a kept Simulator ("off already"), which the 60 s didn't reach ("not done")
+  and which names it doesn't have. If the services can't be listed it says that, and stops none. This has 60 s and fails nothing.
 - A step of a walk that sticks while the Mac is over its load doesn't fail it. The walk waits for the Mac, then starts once more on the same
   Simulator. It needs 240 s left for that; with less it says STUCK, as before. A second stuck step says STUCK.
 
@@ -42,7 +43,9 @@ gh workflow run native.yml --ref main -f split_view=duo
 | "The split view's trial on one device" passes | Items 2 and 3 are met. Put its notice's names here, for item 1 |
 | `the Mac is busy: …; trying once more`, then passes | The same: the second try is what got it through |
 | STUCK | Its notice and warning name what was busy. Add that to `UNNEEDED` if the Simulator runs it |
-| `not there:` lists most of the names | The runtime calls them something else: `duo-services.log` in the artifact has its names |
+| `not there:` lists most of the names, on a first walk | The runtime calls them something else: `duo-services.log` in the artifact has its names |
+| The same, on a walk of a kept Simulator | `launchctl print-disabled` didn't say what the first walk turned off (its form is unproven): read the first walk's line |
+| `weren't listed`, or `not done in 60 s` | `launchctl` was slow or failed on that Mac. It says nothing about the names |
 
 ## Choices
 

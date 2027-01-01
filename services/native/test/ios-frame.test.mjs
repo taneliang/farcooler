@@ -23,6 +23,9 @@ const app = resolve(import.meta.dirname, '..')
 const swiftc = process.env.FC_SWIFTC
 // There the walk says each failure twice, the second time for the run's own page. What it says is counted here (ov-2285).
 delete process.env.GITHUB_ACTIONS
+// And with CI set, each walk looks at the Mac once more after the boot and stops services, which only ov-2349's test is
+// about: it sets CI itself.
+delete process.env.CI
 const SIZES = ['duo', 'phone', 'ipad-mini', 'ipad-13']
 
 /// Each row's pieces of text, as the pane draws them.
@@ -337,7 +340,8 @@ test('a CI Mac says what is busy and stops what no walk needs, and a walk stuck 
       const out = join(scratch, name), file = part => join(scratch, `${name}-${part}`)
       writeFileSync(file('mac'), `${load} 4000\n`)
       writeFileSync(file('hangs'), '')
-      writeFileSync(file('services'), 'com.apple.searchd\ncom.apple.chronod\ncom.apple.apsd\n')
+      writeFileSync(file('services'), env.FC_LOADED ?? 'com.apple.searchd\ncom.apple.chronod\ncom.apple.apsd\n')
+      if (env.FC_OFF) writeFileSync(file('services.off'), env.FC_OFF)
       const port = await freePort()
       return new Promise(done => {
         const child = spawn(join(app, 'scripts/ios-shell-shots.sh'), ['split', 'App.app', tests, out, 'duo'], {
@@ -349,11 +353,22 @@ test('a CI Mac says what is busy and stops what no walk needs, and a walk stuck 
         child.on('close', status => done({ status, said, out, asked: existsSync(file('services.asked')) ? readFileSync(file('services.asked'), 'utf8').trim().split('\n').sort() : [] }))
       })
     }
-    const [busy, idle, dev] = await Promise.all([
+    const [busy, idle, dev, kept, unlisted, slow] = await Promise.all([
       walk('busy', '600.00', { FC_REFUSES: 'com.apple.chronod' }),
       walk('idle', '2.00', {}),
       walk('dev', '2.00', { CI: '', GITHUB_ACTIONS: '', FC_WALK_HANGS: '' }),
+      walk('kept', '2.00', { FC_WALK_HANGS: '', FC_LOADED: 'com.apple.apsd\n', FC_OFF: 'com.apple.searchd\ncom.apple.chronod\n' }),
+      walk('unlisted', '2.00', { FC_WALK_HANGS: '', FC_UNLISTABLE: '1' }),
+      walk('slow', '2.00', { FC_WALK_HANGS: '', FC_SLOW: 'com.apple.chronod', FC_LIMITS: 'start=2,settle=2,hush=3' }),
     ])
+
+    // What is off from before, what couldn't be listed and what there was no time for are not taken for absent or refused.
+    assert.match(kept.said, /duo: 0 services stopped; refused: none; off already: searchd chronod; not there: searchtoold /)
+    assert.deepEqual([kept.status, kept.asked], [0, []], kept.said)
+    assert.match(unlisted.said, /duo: no service stopped: the Simulator's services weren't listed \(exit 1\)/)
+    assert.deepEqual([unlisted.status, unlisted.asked], [0, []], unlisted.said)
+    assert.match(slow.said, /duo: 1 services stopped; refused: none; not done in 3 s: chronod; not there: /)
+    assert.equal(slow.status, 0, slow.said)
 
     assert.deepEqual(busy.asked, ['bootout system/com.apple.chronod', 'bootout system/com.apple.searchd', 'disable system/com.apple.chronod', 'disable system/com.apple.searchd'])
     assert.match(busy.said, /duo: 1 services stopped; refused: chronod; not there: searchtoold spotlightknowledged /)

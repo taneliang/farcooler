@@ -41,11 +41,18 @@ if [ "$1 $2 ${FC_HANG-}" = "simctl install install:${3-}" ]; then sleep 600; fi
 if [ "$1 $2" = 'simctl install' ] && [ -e "${FC_INSTALL_FAILS-}" ]; then rm "$FC_INSTALL_FAILS"; echo 'Failed to install'; exit 1; fi
 if [ "$1 $2 ${4-}" = 'simctl io screenshot' ]; then echo '1 1' > "$5"; exit; fi
 # FC_SERVICES: a file of labels that are loaded too (ov-2349). What is disabled or stopped is kept beside it in .asked,
-# and FC_REFUSES is one that won't be.
+# FC_REFUSES is one that won't be, and FC_SLOW one whose stopping doesn't come back. Labels in .off are disabled from
+# before, and FC_UNLISTABLE has the list itself fail.
 if [ "$1 $2 ${4-} ${5-}" = 'simctl spawn launchctl disable' ] || [ "$1 $2 ${4-} ${5-}" = 'simctl spawn launchctl bootout' ]; then
-  echo "$5 $6" >> "$FC_SERVICES.asked"; [ "$6" != "system/${FC_REFUSES-}" ]; exit
+  echo "$5 $6" >> "$FC_SERVICES.asked"
+  if [ "$5 $6" = "bootout system/${FC_SLOW-}" ]; then exec sleep 600; fi
+  [ "$6" != "system/${FC_REFUSES-}" ]; exit
+fi
+if [ "$1 $2 ${4-} ${5-}" = 'simctl spawn launchctl print-disabled' ]; then
+  [ ! -e "${FC_SERVICES-}.off" ] || sed 's/.*/\t"&" => disabled/' "$FC_SERVICES.off"; exit
 fi
 if [ "$1 $2 ${4-}" = 'simctl spawn launchctl' ]; then
+  [ -z "${FC_UNLISTABLE-}" ] || exit 1
   echo '- 0 dev.farcooler.spike.test'; [ -z "${FC_SERVICES-}" ] || sed 's/^/- 0 /' "$FC_SERVICES"; exit
 fi
 # FC_UNLISTED=1: no iPhone Duo is listed until one is made, whose udid is then the same.

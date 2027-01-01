@@ -194,7 +194,7 @@ test('the iOS half is a build and then one device, each with 45 minutes that its
 test('the UI test goes back from a ticket with the chat closed, and a step that says nothing fails', { skip: !process.env.FC_SWIFTC && 'FC_SWIFTC names no Swift compiler' }, async () => {
   const script = join(app, 'scripts/ios-shell-shots.sh'), tests = join(scratch, 'tests')
   writeFileSync(join(scratch, 'said.json'), JSON.stringify({ thread: [], lines: [], answers: [], question: '' }))
-  const env = { ...process.env, PATH: `${join(app, 'test/frame-check/bin')}:${process.env.PATH}`, FC_SAID: join(scratch, 'said.json'), FC_TURN_SECONDS: '0.2' }
+  const env = { ...process.env, PATH: `${join(app, 'test/frame-check/bin')}:${process.env.PATH}`, FC_SAID: join(scratch, 'said.json'), FC_TURN_SECONDS: '0.2', CI: '' }
   execFileSync(script, ['build', tests], { env, stdio: ['ignore', 'ignore', 'inherit'] })
   const walk = async (name, size, more = {}) => {
     const out = join(scratch, `ios-${name}`), poses = join(scratch, `poses-${name}`)
