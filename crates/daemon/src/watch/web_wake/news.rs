@@ -8,7 +8,9 @@
 //!   as the count notice's; the wake names what landed inside it. The worker
 //!   adds them to a landing notification still showing.
 //! - **Main red is told once per red spell**, by push target: a landing that
-//!   inherits it is not news. One from before this daemon started is old. When
+//!   inherits it is not news. The store keeps whether each was told, so one
+//!   held for an orchestrator is still owed after a restart; one the store
+//!   knows nothing of, from before this daemon started, is old. When
 //!   it turns green the relay is told to drop the notice (`main_green`), so a
 //!   phone that was off doesn't hear of it afterwards.
 //!
@@ -17,13 +19,13 @@
 //! **Told means the relay took it.** One sender at a time carries the landings,
 //! and one main's state, so an older send never lands after a newer one. What
 //! it says is read again before each try. News given up on is kept, and
-//! `relay_is_back` sends it, as it does a needs-you item. Kept in memory only:
-//! a restart while the relay is away forgets it.
+//! `relay_is_back` sends it, as it does a needs-you item. Landings are kept in
+//! memory only: a restart while the relay is away forgets them.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
-use farcooler_store::BoardMove;
+use farcooler_store::{BoardMove, Store};
 use farcooler_store::models::{Actor, NoteKind};
 use farcooler_store::ticket_lines::Stage;
 use farcooler_store::workflow::RedMain;
@@ -72,6 +74,8 @@ struct Main {
     waiting: BTreeSet<String>,
     /// The red commits an orchestrator was told of.
     handed: BTreeSet<String>,
+    /// Each red target and whether it was told, as the store has it.
+    kept: BTreeMap<String, bool>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -85,11 +89,24 @@ impl Main {
     /// `due` is when each target would be the owner's to hear of.
     fn look(&mut self, reds: Vec<RedMain>, started: i64, due: &BTreeMap<String, i64>) {
         if self.red.is_none() {
-            self.told = reds.iter().filter(|r| due.get(&r.resource).copied().unwrap_or(r.since) < started).map(|r| r.resource.clone()).collect();
+            let old = |r: &&RedMain| due.get(&r.resource).copied().unwrap_or(r.since) < started;
+            self.told = reds.iter().filter(|r| self.kept.get(&r.resource).copied().unwrap_or_else(|| old(r))).map(|r| r.resource.clone()).collect();
             self.held = !self.told.is_empty();
         }
         self.told.retain(|t| reds.iter().any(|r| r.resource == *t));
         self.red = Some(reds);
+    }
+
+    /// Put in the store whether each red target was told, if that has changed.
+    fn keep(&mut self, store: &Store) {
+        let now: BTreeMap<String, bool> = self.red.iter().flatten().map(|r| (r.resource.clone(), self.told.contains(&r.resource))).collect();
+        if now == self.kept {
+            return;
+        }
+        match store.record_red_main_told(&now) {
+            Ok(()) => self.kept = now,
+            Err(error) => tracing::warn!(%error, "couldn't record what was told of a red main"),
+        }
     }
 
     /// What the relay is still to be told, if anything.
@@ -224,7 +241,11 @@ impl Watcher {
                     }
                 }
             }
+            if main.red.is_none() {
+                main.kept = self.service.store.red_main_told().unwrap_or_default();
+            }
             main.look(reds, self.web_wakes.started_ms.load(Ordering::SeqCst), &due);
+            main.keep(&self.service.store);
             if main.sending || main.news().is_none() {
                 return;
             }
@@ -259,6 +280,7 @@ impl Watcher {
                 let mut main = locked(untold);
                 if sent == Sent::Landed {
                     main.took(&news);
+                    main.keep(&watcher.service.store);
                 } else if main.news().as_ref() == Some(&news) {
                     main.sending = false;
                     break;

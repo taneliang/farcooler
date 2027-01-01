@@ -231,3 +231,29 @@ async fn with_no_orchestrator_a_stop_is_the_owners_at_once() {
     assert_eq!(items[0].task.as_ref().unwrap().key, task.key);
     assert_eq!(watcher.needs_you_count().await, Some(1));
 }
+
+/// Read the panes while this test's tmux server is stopped, as a stalled one reads.
+async fn stall_tmux(svc: &Service) {
+    let said = std::process::Command::new("tmux").args(["-L", svc.tmux.socket(), "display-message", "-p", "#{pid}"]).output().expect("tmux");
+    let server: i32 = String::from_utf8_lossy(&said.stdout).trim().parse().expect("the server's pid");
+    let signal = |sig| assert_eq!(unsafe { libc::kill(server, sig) }, 0);
+    signal(libc::SIGSTOP);
+    svc.backstop_reconcile().await;
+    signal(libc::SIGCONT);
+    assert!(!svc.inventory_snapshot().inventory_healthy);
+}
+
+/// A tmux that stops answering is no finding that the orchestrator ended: its stops stay its own.
+#[tokio::test]
+async fn a_tmux_that_cant_be_read_keeps_the_stop_with_the_orchestrator() {
+    let (_dir, svc, workspace) = runner().await;
+    orchestrator(&svc, workspace).await;
+    let watcher = Watcher::new(svc.clone());
+    stopped(&svc, workspace);
+    assert!(listed(&svc, &watcher, SystemTime::now()).await.is_empty());
+
+    stall_tmux(&svc).await;
+    assert!(listed(&svc, &watcher, SystemTime::now()).await.is_empty(), "not the owner's");
+    // The hour still hands it over.
+    assert_eq!(listed(&svc, &watcher, later(ACT_WITHIN_MS + 60_000)).await.len(), 1);
+}

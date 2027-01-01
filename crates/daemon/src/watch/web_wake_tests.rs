@@ -29,6 +29,11 @@ async fn a_runner() -> (crate::test_support::ScratchDir, Arc<Service>, Arc<Watch
     (dir, svc, watcher, main.id, pane)
 }
 
+/// The fixture's pane is no orchestrator: it was never confirmed, which reads as one starting, not one ended.
+fn unseat(svc: &Service, pane: Uuid) {
+    svc.store.set_terminal_role(pane, TerminalRole::Agent).unwrap();
+}
+
 fn finished() -> Quoted<'static> {
     Quoted { worktree: "main", question: None, said: Some("Both landed.") }
 }
@@ -209,7 +214,8 @@ async fn what_landed_wakes_browsers_once_and_by_name() {
 async fn main_turning_red_wakes_browsers_once_until_it_is_green() {
     use farcooler_store::testing::{seed_landing_groups, seed_landing_verdict};
     use farcooler_workflow::LandingCi;
-    let (_dir, svc, watcher, workspace, _) = a_runner().await;
+    let (_dir, svc, watcher, workspace, pane) = a_runner().await;
+    unseat(&svc, pane);
     let tasks = seed_landing_groups(&svc.store, workspace, 3);
     let mut taps = watcher.tap_notices();
     let red = |observed_ms| LandingCi::Red { observed_ms, origin: None, inherited: vec![] };
@@ -279,7 +285,8 @@ async fn settled(watcher: &Watcher) {
 
 /// A runner with a browser that can read it, quick to try and to give up.
 async fn an_outage() -> (crate::test_support::ScratchDir, Arc<Service>, Arc<Watcher>, Uuid) {
-    let (dir, svc, watcher, workspace, _) = a_runner().await;
+    let (dir, svc, watcher, workspace, pane) = a_runner().await;
+    unseat(&svc, pane);
     notice_seal::tests::a_browser_with_a_notice_key(&svc, 7);
     watcher.with_timing(|t| {
         t.push_retry = std::time::Duration::from_millis(1);
@@ -636,4 +643,49 @@ async fn main_red_is_the_orchestrators_for_an_hour() {
     let sent = next(&mut taps).await.expect("nobody acted");
     assert_eq!(sent.web, Some("main_red"));
     assert!(sent.subtitle.ends_with("No one has acted on it for an hour."), "{}", sent.subtitle);
+}
+
+/// A red held for the orchestrator was told to nobody, so a restart doesn't make it old: it reaches the owner once
+/// nobody has it, whether the orchestrator is gone or the hour ran out while the runner was down. One the owner was
+/// told of is not told again.
+#[tokio::test]
+async fn a_red_main_held_for_the_orchestrator_is_still_owed_after_a_restart() {
+    use farcooler_store::testing::{seed_landing_groups, seed_landing_verdict};
+    use farcooler_workflow::LandingCi;
+    let minutes = |m: i64| now_millis() - m * 60 * 1000;
+    for gone in [true, false] {
+        let (_dir, svc, workspace) = crate::needs_you::run_tests::runner().await;
+        let pane = svc.start_orchestrator(workspace, "claude", false, None).await.expect("an orchestrator").id;
+        seed_landing_groups(&svc.store, workspace, 1);
+        let red = |observed_ms| {
+            let red = LandingCi::Red { observed_ms, origin: None, inherited: vec![] };
+            seed_landing_verdict(&svc.store, workspace, "group-000", &"0".repeat(40), red);
+        };
+        let start = |started_ms| {
+            let watcher = Watcher::new(svc.clone());
+            watcher.web_wakes.started_at(started_ms);
+            watcher
+        };
+        let before = start(minutes(180));
+        let mut taps = before.tap_notices();
+        red(minutes(20));
+        before.web_main();
+        assert!(next(&mut taps).await.is_none(), "the orchestrator's first");
+
+        if gone {
+            svc.stop_terminal(pane).await.expect("stopped");
+        } else {
+            red(minutes(61));
+        }
+        let after = start(now_millis());
+        let mut taps = after.tap_notices();
+        after.web_main();
+        assert_eq!(next(&mut taps).await.expect("still owed").web, Some("main_red"), "gone: {gone}");
+        settled(&after).await;
+
+        let again = start(now_millis());
+        let mut taps = again.tap_notices();
+        again.web_main();
+        assert!(next(&mut taps).await.is_none(), "told once, gone: {gone}");
+    }
 }

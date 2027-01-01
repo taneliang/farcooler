@@ -4831,6 +4831,11 @@ impl Service {
         self.derive_one(term).state == TerminalState::Running
     }
 
+    /// Whether tmux was read and shows `term` over. Not so while it can't be read.
+    pub(crate) fn has_ended(&self, term: &models::Terminal) -> bool {
+        matches!(self.derive_one(term).state, TerminalState::Exited | TerminalState::Lost | TerminalState::Error)
+    }
+
     fn derive_one(&self, term: &models::Terminal) -> DerivedTerminal {
         let snapshot = self.inventory.snapshot();
         derive::derive_terminal(&to_record(term), &snapshot)

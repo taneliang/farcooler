@@ -56,9 +56,10 @@ pub(crate) fn hold(question: &TaskNote, acted_ms: i64, orchestrated: bool, now_m
     Some(if now_ms < since_ms { Hold::Held } else { Hold::Overdue { since_ms } })
 }
 
-/// Whether `workspace` has an orchestrator running to take its stops.
+/// Whether `workspace` has an orchestrator to take its stops: one running or starting, or one a tmux that isn't
+/// answering says nothing about. Only a finding that it ended hands the stops to the owner.
 pub(crate) fn orchestrated(svc: &Service, workspace: Uuid) -> bool {
-    svc.live_orchestrator(workspace).ok().flatten().is_some_and(|o| svc.is_running(&o))
+    svc.live_orchestrator(workspace).ok().flatten().is_some_and(|o| !svc.has_ended(&o))
 }
 
 /// `hold` for the card `task`, as the store has it now.

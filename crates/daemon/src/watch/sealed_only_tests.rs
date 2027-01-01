@@ -214,7 +214,8 @@ async fn a_tasks_notices_and_the_count_say_which_only_sealed() {
 async fn news_says_what_landed_broke_or_resumed_only_sealed() {
     use farcooler_store::testing::{seed_landing_groups, seed_landing_verdict};
     use farcooler_workflow::LandingCi;
-    let (_dir, svc, watcher, board, _, mut relay) = a_wordy_runner().await;
+    let (_dir, svc, watcher, board, panes, mut relay) = a_wordy_runner().await;
+    unseat(&svc, panes[0]);
     watcher.with_timing(|t| t.resumed_after = std::time::Duration::from_millis(1));
     let web = |web: &'static str| move |b: &Value| b["web"] == web;
 

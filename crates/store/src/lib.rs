@@ -66,6 +66,7 @@ pub mod people;
 mod device_enrollers;
 mod revoked_marks;
 pub mod device_added_by;
+mod red_main_told;
 pub mod access;
 pub mod access_ops;
 pub mod step_up;
