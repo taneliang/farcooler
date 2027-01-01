@@ -21,7 +21,8 @@
 # tar, since an artifact's own zip drops the bit that lets the app run: `App.app` and `tests`. scripts/ios-shoot.mjs is `shoot` and `turn`, and holds each
 # step's time limit (ov-2137).
 #
-# `parts` runs the native parts' checks (ov-2088), how the message box grows (ov-2313), and how the chat slides (ov-2271), on a Simulator that is up, with
+# `parts` runs the native parts' checks (ov-2088), how the message box grows (ov-2313), how the chat slides (ov-2271) and how
+# the message box goes with the keyboard (ov-2314), on a Simulator that is up, with
 # the test build installed: native.yml's Simulator job runs it on every build.
 #
 # A test that fails leaves failed-<test>.png and .txt in the output folder: the
@@ -67,6 +68,11 @@ run() {
 run -only-testing:Frame/FrameTests/testTabsKeepThePlace -only-testing:Frame/FrameTests/testTabsKeepWhatIsTyped \
   -only-testing:Frame/FrameTests/testRowsStayFew -only-testing:Frame/FrameTests/testTheBoxGrows || code=1
 run -only-testing:Frame/FrameTests/testTheChatSlides || code=1
-grep -E '^kept |^the box grows|^not kept|^turned to |^the tabs turned to |^back from |^rows-|^slides, |^main thread, |error: |Test Case .*(passed|failed)' "$log" || true
+# The keyboard on the screen, which a Simulator leaves out while it takes the Mac's own. That setting is the Mac's, so only a
+# CI Mac's is changed: elsewhere it is Simulator's I/O, Keyboard, Connect Hardware Keyboard, and the test says when none came.
+xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || true
+[ -z "${CI-}" ] || defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false || true
+run -only-testing:Frame/FrameTests/testTheBoxRises || code=1
+grep -E '^kept |^the box grows|^not kept|^turned to |^the tabs turned to |^back from |^rows-|^slides, |^the box, |^main thread, |error: |Test Case .*(passed|failed)' "$log" || true
 [ "$code" = 0 ] || tail -30 "$log"
 exit "$code"

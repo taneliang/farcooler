@@ -61,7 +61,7 @@ import { useTheme } from '../shared/theme'
 import { testSetup } from '../test-setup'
 import { Bar, Behind, CLEAR } from './behind'
 import { ConnectionLine, useSendHeld, useSpins } from './Connection'
-import { Follows } from './follows'
+import { Follows, RISES } from './follows'
 import { KeptList, type KeptListHandle } from './kept-list'
 import { useKeyboardClosed } from './keyboard-closed'
 import { KitButton } from './kit-button'
@@ -186,9 +186,11 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
   const behind = useContext(Behind)
   const [banners, setBanners] = useState(0)
   const [foot, setFoot] = useState(0)
+  // And past the window's top, by as much as the keyboard takes of it: the list goes up with the box, as tall as it was (follows.tsx).
+  const [covers, setCovers] = useState(0)
   const tall = (set: (height: number) => void) => ({ nativeEvent: { layout } }: LayoutChangeEvent): void => set(layout.height)
   const above = behind.over + banners, below = behind.under + foot
-  const [top, bottom] = [above ? above + CLEAR : 0, below]
+  const [top, bottom] = [(above ? above + CLEAR : 0) + covers, below]
   const listed = !says.firstRun && !(opening && !view.lines.length)
   const { shown } = behind
   useEffect(() => { if (listed) shown() }, [listed, shown])
@@ -196,13 +198,13 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
   const insets = useMemo(() => ({ contentContainerStyle: { paddingTop: bottom, paddingBottom: top }, scrollIndicatorInsets: { top: bottom, bottom: top }, before: bottom, over: top }), [top, bottom])
 
   return (
-    <FilesOver style={styles.pane}><KeyboardAvoidingView testID="above-keyboard" ref={keyboard.avoiding} style={styles.pane} behavior="padding" keyboardVerticalOffset={0}>
+    <FilesOver style={styles.pane}><KeyboardAvoidingView testID="above-keyboard" ref={keyboard.avoiding} style={styles.pane} behavior="padding" keyboardVerticalOffset={0} enabled={!RISES}>
       {/* Over the list, which reaches past them to the window's top. */}
       <View style={[over.banners, { backgroundColor: theme.bgPanel }]} onLayout={tall(setBanners)}>
         {props.local !== null && <Text testID="pane-local" style={styles.local}>{localLine(props.local)}</Text>}
         <ConnectionLine topic={reads} />
       </View>
-      <Follows>
+      <Follows onCovers={setCovers}>
       {says.firstRun ? (
         <View style={styles.first}>
           <Text style={styles.firstText}>{words.firstRun.intro}</Text>

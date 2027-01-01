@@ -14,6 +14,7 @@ import XCTest
     case "testRowsStayFew": try tests.testRowsStayFew()
     case "testTheChatSlides": try tests.testTheChatSlides()
     case "testTheBoxGrows": tests.testTheBoxGrows()
+    case "testTheBoxRises": try tests.testTheBoxRises()
     case "testSplitView": try tests.testSplitView()
     default: fatalError("no test \(name)")
     }

@@ -47,7 +47,7 @@ export interface TestSetup {
   TabsCheck: ComponentType<TabsCheckProps>
   /// Told of each move of the chat over the work, and of each row its conversation draws (slides.ts, ov-2271).
   slides: { drew(): void; began(by: 'tap' | 'drag'): void; ended(up: boolean, counted: Partial<FramesCounted>): void }
-  /// Says what each was like, once `<scheme>://slide` has asked.
+  /// Says what each was like, once `<scheme>://slide` has asked, and how a box goes with the keyboard, where the launch asks (RiseCheck.tsx).
   SlideCheck: ComponentType
   /// The app's window on the system's own split view, where the launch asks for it (Split.tsx, ov-2274). Null where it doesn't.
   Window: typeof Shell | null

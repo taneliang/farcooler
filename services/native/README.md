@@ -175,8 +175,10 @@ a bubble that says Sending, Delivered or Not Delivered
 arrived stays until the person sends it again, takes it back or removes it: no row of
 the thread can tell that it did. The web keeps its own box.
 
-On iOS the box goes down with a keyboard that is swiped away
-(`modules/fc-device/ios/KeyboardFollow.swift`), which needs a new build.
+On an iPhone UIKit keeps the box and the conversation on the keyboard, in the keyboard's own animation
+(`modules/fc-device/ios/KeyboardFollow.swift`, ov-2314), which needs a new build. Don't lay a page out for the keyboard
+there: `src/screens/follows.tsx` says what a page is told and when. `scripts/ios-shell-shots.sh parts` measures each
+frame of it on a Simulator. Android still makes room by React Native's `KeyboardAvoidingView`.
 `scripts/duo-shots.mjs` draws the box over a stand-in keyboard.
 
 ## Pictures in a conversation (ov-2205)

@@ -317,6 +317,39 @@ final class FrameTests: XCTestCase {
     XCTAssertTrue(wrong.isEmpty, "the chat draws rows as it slides: \(wrong.joined(separator: "; "))")
   }
 
+  /// The message box goes with the keyboard as one (ov-2314, src/test-setup/RiseCheck.tsx): up by a tap in it, down by a tap on
+  /// the thread, up again, and down under a finger. The chat's at rest and while the orchestrator writes, and a ticket's.
+  /// The app measures each frame as it is drawn, from before the move until all has been still for a while, so a box that is
+  /// late, or jumps once the keyboard is there, is seen. Judged: the box is never more than 8 pt from its place on the
+  /// keyboard, no frame goes back, and the conversation stays with it. Under a finger that one scrolls too, so there it isn't.
+  func testTheBoxRises() throws {
+    var wrong: [String] = []
+    for (name, screen, box, more) in [("chat", "orchestrator", "pane-box", []), ("chat, writing", "orchestrator", "pane-box", ["-fcWriting", "1"]), ("ticket", "ticket/t-1951", "ticket-box", [])] {
+      step("turn upright")
+      XCUIDevice.shared.orientation = .portrait
+      launch(screen, more: ["-fcRise", box] + more, until: box)
+      let list = found(box == "pane-box" ? "pane-thread" : "ticket-activity")
+      for (move, up) in [("up by a tap", true), ("down by a tap", false), ("up again", true), ("down by a drag", false)] {
+        let rose = try rise("\(name), \(move)") {
+          if up { return found(box).tap() }
+          // In the conversation that is in view over the box: the list itself goes on up, out of sight.
+          let top = app.coordinate(withNormalizedOffset: .zero), y = found(box).frame.minY - 60
+          if move == "down by a tap" { top.withOffset(CGVector(dx: list.frame.minX + 4, dy: y)).tap() }
+          else {
+            let from = top.withOffset(CGVector(dx: app.frame.midX, dy: y))
+            from.press(forDuration: 0.05, thenDragTo: top.withOffset(CGVector(dx: app.frame.midX, dy: app.frame.maxY - 4)), withVelocity: .default, thenHoldForDuration: 0)
+          }
+        }
+        print("the box, \(name), \(move): \(rose)")
+        XCTAssertEqual(rose.up, up, "\(name), \(move)")
+        // A hardware keyboard would leave the box where it is, and there would be nothing to judge.
+        if rose.by < 100 { wrong.append("\(name), \(move): it went \(Int(rose.by)) pt, so no keyboard came or went") }
+        if rose.off > 8 || rose.back > 1 || (rose.apart > 1 && move != "down by a drag") { wrong.append("\(name), \(move): \(rose)") }
+      }
+    }
+    XCTAssertTrue(wrong.isEmpty, "the box and the keyboard part: \(wrong.joined(separator: "; "))")
+  }
+
   /// The app on the system's own split view (ov-2274, src/test-setup/Split.tsx): what its columns do as the app is folded,
   /// turned, swiped and dragged, first with a ticket open and the chat closed, then with the chat over it. The script takes
   /// what the columns say at each step from the app's log (`ask("said …")`), since the chat is a modal that hides the rest
@@ -446,6 +479,30 @@ final class FrameTests: XCTestCase {
     var description: String { "\(Int(frames)) frames at \(Int(hz)), \(Int(missed)) missed (\(Int((share * 100).rounded()))%), longest \((longestMs * 10).rounded() / 10) ms, \(drawn) rows drawn" }
   }
   private struct Count: Decodable { let n: Int }
+
+  /// What the app says of a move with the keyboard, of modules/fc-device/rise-check.ts's `Rose`, in points.
+  private struct Rose: Decodable, CustomStringConvertible {
+    let up: Bool
+    let off, back, apart, rest, by: Double
+    let frames: Int
+    var description: String {
+      func said(_ points: Double) -> Double { (points * 10).rounded() / 10 }
+      return "\(said(off)) pt off at most, \(said(back)) back, the conversation \(said(apart)) apart; \(said(by)) pt in \(frames) frames, \(said(rest)) over the keyboard"
+    }
+  }
+
+  /// Does what moves the keyboard, and waits until the app says how the box went with it.
+  private func rise(_ what: String, _ move: () -> Void) throws -> Rose {
+    let line = found("rise-said")
+    func said() -> Data { Data(line.label.utf8) }
+    let before = try JSONDecoder().decode(Count.self, from: said()).n
+    step("type: \(what)")
+    move()
+    let end = Date().addingTimeInterval(10)
+    while try JSONDecoder().decode(Count.self, from: said()).n == before, Date() < end { Thread.sleep(forTimeInterval: 0.1) }
+    XCTAssertTrue(try JSONDecoder().decode(Count.self, from: said()).n > before, "\(what): neither the keyboard nor the box moved")
+    return try JSONDecoder().decode(Rose.self, from: said())
+  }
 
   /// Moves the chat and waits until the app says how that went.
   private func slide(_ by: String, up: Bool) throws -> Slid {

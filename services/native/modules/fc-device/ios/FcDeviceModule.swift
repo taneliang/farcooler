@@ -31,9 +31,25 @@ public class FcDeviceModule: Module {
       Prop("column") { (view: TitleEdge, column: Bool) in view.column = column }
     }
     Constant("edges") { () -> Bool in true }
-    /// Moves a conversation and its box with a keyboard that is dragged away (KeyboardFollow.swift, ov-2236).
-    View(KeyboardFollow.self) {}
-    Constant("follows") { () -> Bool in true }
+    /// Keeps a conversation and its box on the keyboard (KeyboardFollow.swift, ov-2314). A build from before then has one that
+    /// follows a finger alone, and says `follows`.
+    View(KeyboardFollow.self) {
+      Events("onCover")
+      Prop("lifted") { (view: KeyboardFollow, lifted: Double) in view.lifted = lifted }
+    }
+    Constant("rises") { () -> Bool in true }
+    /// Keeps a field over the keyboard in a page that scrolls.
+    View(KeyboardReveal.self) {
+      Prop("gap") { (view: KeyboardReveal, gap: Double) in view.gap = gap }
+      Prop("fade") { (view: KeyboardReveal, fade: Double) in view.fade = fade }
+    }
+    Constant("reveals") { () -> Bool in true }
+    /// Measures how a box goes with the keyboard, for a test build (RiseCheck.swift).
+    View(RiseCheck.self) {
+      Events("onRose")
+      Prop("of") { (view: RiseCheck, of: String) in view.of = of }
+    }
+    Constant("measuresRise") { () -> Bool in true }
     /// A bar over the conversation, for the system's scroll edge effect (ScrollEdge.swift, ov-2255).
     View(ScrollEdge.self) {
       Prop("end") { (view: ScrollEdge, end: String) in view.end = end }

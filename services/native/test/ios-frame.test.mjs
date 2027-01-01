@@ -75,7 +75,7 @@ test('the native parts: a tab bar and lists that keep to it pass, and ones that 
     writeFileSync(join(scratch, 'said.json'), JSON.stringify(said))
     const env = { ...process.env, PATH: `${join(app, 'test/frame-check/bin')}:${process.env.PATH}`, FC_SAID: join(scratch, 'said.json') }
     execFileSync(script, ['build', tests], { env, stdio: ['ignore', 'ignore', 'inherit'] })
-    const all = ['testTabsKeepThePlace', 'testTabsKeepWhatIsTyped', 'testRowsStayFew', 'testTheChatSlides', 'testTheBoxGrows']
+    const all = ['testTabsKeepThePlace', 'testTabsKeepWhatIsTyped', 'testRowsStayFew', 'testTheChatSlides', 'testTheBoxGrows', 'testTheBoxRises']
     for (const [fault, failing, words] of [
       ['none', [], /rows-native: \{/],
       ['switched', all.slice(0, 1), /error: back from tab 1: the conversation is gone, was row \d.*is at its newest line and shows [1-9]\d* of the \d+ texts in it.*: ".+" at \d+.*Two seconds later: still none.*The chat: made 1/],
@@ -93,10 +93,16 @@ test('the native parts: a tab bar and lists that keep to it pass, and ones that 
       ['drawn', all.slice(3, 4), /error: .*the chat draws rows as it slides: slide, close by drag: .*longest 16\.7 ms, 3 rows drawn; .*slide-writing, open by tap: /],
       ['busy', [], /slides, slide, close by tap: 30 frames at 60, 0 missed/],
       ['stiff', all.slice(3, 4), /error: .*the chat didn't go by a drag/],
-      ['short', all.slice(4), /error: XCTAssertTrue failed - pane, upright: line 2 made the box 20\.3\d* tall, from 20\.3\d*, and one line is 20\.3/],
-      ['unpasted', all.slice(4), /error: .*pane, upright: the box with four lines pasted, and one line is 20\.3/],
-      ['endless', all.slice(4), /error: .*pane, upright: the box has no limit/],
-      ['left', all.slice(4), /error: .*pane, upright: the box with its words sent/],
+      ['short', all.slice(4, 5), /error: XCTAssertTrue failed - pane, upright: line 2 made the box 20\.3\d* tall, from 20\.3\d*, and one line is 20\.3/],
+      ['unpasted', all.slice(4, 5), /error: .*pane, upright: the box with four lines pasted, and one line is 20\.3/],
+      ['endless', all.slice(4, 5), /error: .*pane, upright: the box has no limit/],
+      ['left', all.slice(4, 5), /error: .*pane, upright: the box with its words sent/],
+      // The message box goes with the keyboard (ov-2314): late, back, up once more at the end, or without the conversation.
+      ['lags', all.slice(5), /error: .*the box and the keyboard part: chat, up by a tap: 50\.\d pt off at most, 0\.0 back.*chat, writing, up by a tap: .*ticket, down by a drag: /],
+      ['wavers', all.slice(5), /part: chat, up by a tap: 25\.0 pt off at most, 8\.\d back/],
+      ['leaps', all.slice(5), /part: chat, up by a tap: 40\.0 pt off at most, 40\.0 back/],
+      ['parts', all.slice(5), /part: chat, up by a tap: 0\.0 pt off at most, 0\.0 back, the conversation 12\.0 apart/],
+      ['hardware', all.slice(5), /chat, up by a tap: it went 0 pt, so no keyboard came or went/],
       // Put back only a while after the turn, it is waited for. One that ends up elsewhere fails, by however much (ov-2300).
       ['settling', [], /turned to 3: row/],
       ['adrift', all.slice(0, 1), /error: XCTAssertEqual failed: .*turned to 3/],

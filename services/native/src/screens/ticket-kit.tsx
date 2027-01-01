@@ -18,7 +18,7 @@ import { Text } from '../shared/text'
 import { space, useTheme, type Theme } from '../shared/theme'
 import type { ActivityListProps, TicketDialogProps, TicketKit } from '../shared/Ticket'
 import { Ask } from './ask'
-import { Faded } from './faded'
+import { Edge, Faded, fadeOf } from './faded'
 import { Form } from './form'
 import { headerMenu, noHeaderButton, useHeader } from './header'
 import { Follows, Spare } from './follows'
@@ -33,6 +33,11 @@ import { MessageBox, Question, QuietLine, RowBody, Words, stylesFor as partsFor,
 import { ViewerHost } from './viewer'
 
 const none = (): void => {}
+/// Half of that, or more, is the conversation's.
+const fadeUnder = (room: number): ReactNode => <Edge at="top" tall={fadeOf(room / 2)} />
+/// The tabs and the question are over the conversation, which goes up under them with the keyboard.
+const Together = ({ children }: { children: ReactNode }): ReactNode => <Follows over={fadeUnder}>{children}</Follows>
+
 type Props<K extends keyof TicketKit> = ComponentProps<Required<TicketKit>[K]>
 
 /// How far the Activity or the Brief has been scrolled from where it rests, for the page's title (large-title.ts).
@@ -132,7 +137,7 @@ function Over({ children }: Props<'Over'>): ReactNode {
 }
 
 export const ticketKit: TicketKit = {
-  List, Body, Words, Quiet, Question: Asked, Composer, Outgoing, Delivered: () => <State said={DELIVERED} />, Follows, Spare, Tabs, Menu, Dialog, Picker, Button, Glyph: LineGlyph, Icon: Mark, Loading, EmptyMark, Over,
+  List, Body, Words, Quiet, Question: Asked, Composer, Outgoing, Delivered: () => <State said={DELIVERED} />, Follows: Together, Spare, Tabs, Menu, Dialog, Picker, Button, Glyph: LineGlyph, Icon: Mark, Loading, EmptyMark, Over,
   // The navigator draws Back.
   Back: () => null,
   Scroll: Brief,

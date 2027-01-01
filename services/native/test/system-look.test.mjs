@@ -170,6 +170,7 @@ test('a ticket\'s message box sits on the keyboard, with the page in its place u
   assert.match(read('node_modules/react-native-screens/common/cpp/react/renderer/components/rnscreens/RNSSafeAreaViewShadowNode.cpp'), /adjustedStyle\.setMargin\(Edge::Top, top\)/)
   for (const [OS, version] of [['ios', '18.7'], ['ios', '26.2'], ['android', 36]]) {
     const had = {
+      react: { createContext: () => ({ Provider: 'Provider' }), useState: first => [first, () => {}] }, './follows': { Covered: { Provider: 'Covered' }, Covers: { Provider: 'Covers' } },
       'react-native': native(OS, version), '@react-navigation/elements': { useHeaderHeight: () => header },
       'react-native-screens/experimental': { SafeAreaView: 'SafeAreaView' },
     }

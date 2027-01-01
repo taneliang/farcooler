@@ -2,82 +2,86 @@ import ExpoModulesCore
 #if os(iOS)
 import UIKit
 
-/// Moves its content down with the keyboard while a finger drags that away (ov-2236), as Messages' field goes with it.
+/// Keeps its foot on the keyboard (ov-2314): a conversation and its message box go up, down and after a finger with it, as
+/// Messages' do, in UIKit's own animation (KeyboardLine.swift). React Native lays out nothing for that, so nothing it is
+/// busy with can hold the move up.
 ///
-/// React Native lays the page out by the keyboard's notifications, and UIKit posts none during a drag: only the window's
-/// keyboard layout guide moves. So this has a view of no size on that guide, and as it goes down under a finger that is on
-/// the conversation, everything here is moved by as much. When the finger lets go UIKit posts where the keyboard ends up;
-/// this goes back to its place by that animation while the page is laid out by it, and the two add up to one move.
-///
-/// Nothing moves here without such a drag: not as the keyboard comes or goes by itself, nor for one that floats.
+/// It is moved and not made shorter. What the page can't know by itself it is told (src/screens/follows.tsx): `covers`, how
+/// much of this the keyboard takes, as a move begins; and once it `rests`, so that the page is laid out that much higher.
+/// React Native finds what a finger is on by its own layout, and a press on Send would be let go of without that. The page
+/// says how far it has done so in `lifted`, and this is then moved by that much less: what is on the screen stays.
 public class KeyboardFollow: ExpoView {
-  private let edge = KeyboardEdge()
-  /// Where the keyboard's top is at rest in the window; nil with none.
-  private var rest: CGFloat?
-  /// The guide has been at that place, as it never is for a keyboard that floats.
-  private var met = false
-  private weak var conversation: UIScrollView?
+  let onCover = EventDispatcher()
+  /// How much higher the page has laid this out.
+  var lifted: CGFloat = 0 { didSet { if lifted != oldValue { place() } } }
 
-  public required init(appContext: AppContext? = nil) {
-    super.init(appContext: appContext)
-    edge.isHidden = true
-    edge.isUserInteractionEnabled = false
-    edge.translatesAutoresizingMaskIntoConstraints = false
-    edge.moved = { [weak self] in self?.follow() }
-    let center = NotificationCenter.default
-    center.addObserver(self, selector: #selector(settle(_:)), name: UIResponder.keyboardWillShowNotification, object: nil)
-    center.addObserver(self, selector: #selector(settle(_:)), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
-    center.addObserver(self, selector: #selector(settle(_:)), name: UIResponder.keyboardWillHideNotification, object: nil)
-  }
+  private var line: KeyboardLine?
+  private var covers: CGFloat = 0
+  private var told: CGFloat = 0
+  /// Which move this is: only the last one says that it rests.
+  private var turn = 0
 
   public override func didMoveToWindow() {
     super.didMoveToWindow()
-    edge.removeFromSuperview()
-    transform = .identity
-    guard let window else { return }
-    window.addSubview(edge)
-    NSLayoutConstraint.activate([
-      edge.topAnchor.constraint(equalTo: window.keyboardLayoutGuide.topAnchor),
-      edge.leadingAnchor.constraint(equalTo: window.leadingAnchor),
-      edge.widthAnchor.constraint(equalToConstant: 0),
-      edge.heightAnchor.constraint(equalToConstant: 0),
-    ])
+    line?.removeFromSuperview()
+    line = nil
+    line = window.map { KeyboardLine(in: $0) { [weak self] in self?.follow() } }
+    place()
   }
 
+  public override var center: CGPoint { didSet { if center != oldValue { place() } } }
+  public override var bounds: CGRect { didSet { if bounds != oldValue { place() } } }
+
+  /// With the keyboard, in the animation it has, if any.
   private func follow() {
-    guard let rest, window != nil else { return }
-    let down = edge.center.y - rest
-    if abs(down) < 1 {
-      met = true
-      // Dragged back up to its place.
-      if transform != .identity { transform = .identity }
-      return
-    }
-    guard met, down > 0, dragged() else { return }
-    UIView.performWithoutAnimation { self.transform = CGAffineTransform(translationX: 0, y: min(down, below())) }
+    guard look() else { return }
+    transform = CGAffineTransform(translationX: 0, y: lifted - covers)
   }
 
-  @objc private func settle(_ note: Notification) {
-    guard let window, let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
-    let frame = window.convert(end, from: window.screen.coordinateSpace)
-    let up = note.name != UIResponder.keyboardWillHideNotification && frame.height > 0 && frame.minY < window.bounds.maxY - 1
-    let now = up ? frame.minY : nil
-    if now != rest {
-      rest = now
-      met = now.map { abs(edge.center.y - $0) < 1 } ?? false
-    }
-    guard transform != .identity else { return }
-    let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
-    let curve = note.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt ?? 0
-    UIView.animate(withDuration: duration, delay: 0, options: [UIView.AnimationOptions(rawValue: curve << 16), .beginFromCurrentState, .allowUserInteraction]) {
-      self.transform = .identity
+  /// After the page was laid out: at once, where it showed.
+  private func place() {
+    guard look() else { return }
+    let to = lifted - covers, by = to - transform.ty
+    guard by != 0 else { return }
+    UIView.performWithoutAnimation { transform = CGAffineTransform(translationX: 0, y: to) }
+    shift(by)
+  }
+
+  /// How much the keyboard takes of this, as it was laid out with none. False out of a window.
+  private func look() -> Bool {
+    guard let line else { return false }
+    covers = max(0, laidOutFoot + lifted - line.top)
+    tell()
+    return true
+  }
+
+  private func tell() {
+    let seconds = UIView.inheritedAnimationDuration
+    // A finger's every step is not worth a word: where it ends is.
+    if seconds > 0, abs(covers - told) > 0.5 { say(rests: false) }
+    turn += 1
+    let mine = turn
+    DispatchQueue.main.asyncAfter(deadline: .now() + seconds + 0.1) { [weak self] in
+      guard let self, self.turn == mine, self.window != nil else { return }
+      if abs(self.covers - self.told) > 0.5 || abs(self.covers - self.lifted) > 0.5 { self.say(rests: true) }
     }
   }
 
-  /// A finger is on the conversation in here, which lets a drag take the keyboard.
-  private func dragged() -> Bool {
-    if conversation?.isDescendant(of: self) != true { conversation = Self.conversation(in: self) }
-    return conversation?.isTracking == true
+  private func say(rests: Bool) {
+    told = covers
+    onCover(["covers": Double(covers), "rests": rests])
+  }
+
+  /// A move that is under way goes on from where it was, when the page is laid out in the middle of one: an animation that
+  /// says where it starts would otherwise start from `by` away.
+  private func shift(_ by: CGFloat) {
+    guard let move = layer.animation(forKey: "transform")?.copy() as? CABasicAnimation, !move.isAdditive else { return }
+    func moved(_ value: Any?) -> Any? {
+      (value as? NSValue).map { NSValue(caTransform3D: CATransform3DConcat($0.caTransform3DValue, CATransform3DMakeTranslation(0, by, 0))) }
+    }
+    move.fromValue = moved(move.fromValue)
+    move.toValue = moved(move.toValue)
+    layer.add(move, forKey: "transform")
   }
 
   static func conversation(in view: UIView) -> UIScrollView? {
@@ -88,26 +92,37 @@ public class KeyboardFollow: ExpoView {
     }
     return nil
   }
-
-  /// How far down the page goes without a keyboard: the room that was left under this for it. The first box round this that
-  /// reaches further has that room. Further down are a tab bar and the system's own edge.
-  private func below() -> CGFloat {
-    guard let superview else { return 0 }
-    let foot = superview.convert(CGPoint(x: 0, y: center.y + bounds.height / 2), to: nil).y
-    var box: UIView? = superview
-    while let at = box, !(at is UIWindow) {
-      let end = at.convert(CGPoint(x: 0, y: at.bounds.maxY), to: nil).y
-      if end > foot + 1 { return end - foot }
-      box = at.superview
-    }
-    return 0
-  }
 }
 
-/// Says each time Auto Layout moves it.
-private final class KeyboardEdge: UIView {
-  var moved: (() -> Void)?
-  override var center: CGPoint { didSet { if center != oldValue { moved?() } } }
-  override var frame: CGRect { didSet { if frame != oldValue { moved?() } } }
+/// Keeps a field that is in a page which scrolls over the keyboard (ov-2314, src/screens/reveal.tsx): a reply on Needs you.
+/// As the keyboard comes, the page is scrolled by all that would be behind it, in the keyboard's own animation. React
+/// Native's scroll view does the same for the text alone, which left the box's own edge for a second step at the end.
+public class KeyboardReveal: ExpoView {
+  /// What is kept clear under the field, and what of the page's own foot isn't seen through.
+  var gap: CGFloat = 0
+  var fade: CGFloat = 0
+  private var line: KeyboardLine?
+
+  public override func didMoveToWindow() {
+    super.didMoveToWindow()
+    line?.removeFromSuperview()
+    line = nil
+    line = window.map { KeyboardLine(in: $0) { [weak self] in self?.reveal() } }
+  }
+
+  private func reveal() {
+    guard let line, hasFirstResponder, let page = page() else { return }
+    let behind = (laidOutFoot + gap - min(line.top, page.laidOutFoot - fade + gap)).rounded(.up)
+    if behind > 0, line.top < line.bounds.maxY { page.contentOffset.y += behind }
+  }
+
+  private func page() -> UIScrollView? {
+    var box = superview
+    while let at = box {
+      if let found = at as? UIScrollView { return found }
+      box = at.superview
+    }
+    return nil
+  }
 }
 #endif

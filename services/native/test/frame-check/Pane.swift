@@ -45,6 +45,9 @@ public enum Fault: String {
   /// The chat misses frames as it opens or closes, or a row of its conversation is drawn then (ov-2271); or that is so of one
   /// of its moves alone, as on a busy Mac; or it takes no finger.
   case slow, drawn, busy, stiff
+  /// The message box starts after the keyboard, goes back on its way, jumps once it is there, or leaves the conversation; or no
+  /// keyboard comes (ov-2314).
+  case lags, wavers, leaps, parts, hardware
   /// The rows take no swipe.
   case still
   /// It turns on its side as its first upright picture is taken, as a turn the Simulator takes late does (ov-2234).
@@ -125,7 +128,7 @@ public enum Fault: String {
     ProcessInfo.processInfo.environment["FC_POSES"].flatMap { try? String(contentsOfFile: "\($0)/\(name)", encoding: .utf8) }?.trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
-  func launch(_ screen: String, quiet: Bool) { answered = quiet ? said.answers.count : 0; sync(); opened = screen; typed = ""; offset = 0; turned = false; made = 1; tab = 0; back = false; swipes = 0; asked = 0; moves = 0 }
+  func launch(_ screen: String, quiet: Bool) { answered = quiet ? said.answers.count : 0; sync(); opened = screen; typed = ""; offset = 0; turned = false; made = 1; tab = 0; back = false; swipes = 0; asked = 0; moves = 0; rises = 0; risen = false }
 
   /// The app says what each move of the chat was like, and how many there were.
   var slides: Bool { opened.hasPrefix("slide") }
@@ -134,6 +137,34 @@ public enum Fault: String {
     guard moves > 0 else { return #"{"n":0}"# }
     let late = fault == .slow || (fault == .busy && moves == 5)
     return #"{"n":\#(moves),"by":"tap","up":\#(tab == 0),"drawn":\#(fault == .drawn ? 3 : 0),"frames":30,"missed":\#(late ? 2 : 0),"longestMs":\#(late ? 50.1 : 16.7),"hz":60,"busy":["50.1 ms: 25 samples; 20 of CTLineDraw (CoreText) in -[RCTParagraphTextView drawRect:] (FarCoolerTest)"]}"#
+  }
+
+  /// The message box and the keyboard (ov-2314): how often they moved, and whether they are up. What is said of a move is made by
+  /// the app's own sums (modules/fc-device/ios/RiseLook.swift) of frames made up here.
+  var rises = 0
+  var risen = false
+  func keys(_ up: Bool) {
+    guard up != risen, opened == "orchestrator" || opened.hasPrefix("ticket") else { return }
+    risen = up
+    rises += 1
+  }
+  func riseSays() -> String {
+    guard rises > 0 else { return #"{"n":0}"# }
+    let tall: CGFloat = fault == .hardware ? 0 : 335, foot: CGFloat = 818, keyboard: CGFloat = 852
+    // From the screen's foot, up and then down.
+    let risen = risen, fault = fault
+    let looks = (0...40).map { step -> RiseLook in
+      func far(_ at: Int) -> CGFloat { let part = min(1, max(0, CGFloat(at) / 20)); return risen ? part : 1 - part }
+      let top = keyboard - tall * far(step)
+      var box = min(foot, keyboard - tall * far(fault == .lags ? step - 3 : step) - 8)
+      if fault == .wavers, step == 10 { box += risen ? 25 : -25 }
+      if fault == .leaps, risen, step == 30 { box -= 40 }
+      return RiseLook(at: Double(step) / 60, top: top, foot: box, newest: box - 60 - (fault == .parts && step > 20 ? 12 : 0))
+    }
+    var said = riseOf(looks)
+    if fault == .hardware { said["up"] = risen }
+    said["n"] = rises
+    return String(decoding: try! JSONSerialization.data(withJSONObject: said), as: UTF8.self)
   }
 
   func choose(_ next: Int) {
@@ -219,6 +250,7 @@ public enum Fault: String {
   func scroll(to wanted: CGFloat) { offset = min(max(0, wanted), max(0, laidOut().height - box.height)) }
 
   func drag(from: CGPoint, to: CGPoint) {
+    if risen { return keys(false) }
     if opened.hasPrefix("rows-") {
       if fault != .still, rowsColumn.contains(from), to.y < from.y { swipes += 1 }
       return

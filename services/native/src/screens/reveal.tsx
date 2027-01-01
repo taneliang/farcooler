@@ -1,9 +1,13 @@
 /// Keeps a field that is in a page which scrolls over the keyboard (ov-2236): a reply on Needs you, in its list or on a page
 /// of its own. As the keyboard comes, and as the field grows a line at its foot, the page is scrolled by what is behind it.
+///
+/// On an iPhone UIKit does the first, in the keyboard's own move (KeyboardReveal, ov-2314). What is left here then finds
+/// nothing behind, but where the page was made shorter for the keyboard after that.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, type ComponentRef, type ReactNode, type RefObject } from 'react'
 import { useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
 
+import { KeyboardReveal } from '../../modules/fc-device/keyboard-reveal'
 import { space } from '../shared/theme'
 import { FADE } from './faded'
 import { PageRoom } from './follows'
@@ -46,5 +50,6 @@ export function Revealed({ children }: { children: ReactNode }): ReactNode {
     const later = setTimeout(look, MOVED_MS)
     return () => clearTimeout(later)
   }, [look, room])
-  return <View ref={field} onLayout={look}>{children}</View>
+  const box = <View ref={field} onLayout={look}>{children}</View>
+  return KeyboardReveal ? <KeyboardReveal gap={space['2']} fade={page ? FADE : 0}>{box}</KeyboardReveal> : box
 }

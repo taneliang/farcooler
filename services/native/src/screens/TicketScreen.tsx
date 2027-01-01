@@ -26,7 +26,7 @@ import { shrinks, titled } from './large-title'
 import { useOnShow } from './on-show'
 import { useReveals } from './reveal'
 import { Edge, FADE } from './faded'
-import { PageRoom } from './follows'
+import { Covers, PageRoom } from './follows'
 import { Scrolled, ticketKit } from './ticket-kit'
 
 export interface TicketScreenProps {
@@ -88,8 +88,10 @@ export function TicketScreen(props: TicketScreenProps): ReactNode {
     <Changes key={`${page.worktree}:${files}`} workspace={page.workspace} ticket={ticket} files={files} links={page.review} narrow={narrow} closed={rules.said.closed!} runner={runner} onTab={onTab} />
   ) : null, [ticket, narrow, rules, runner, onTab])
   const [tall, setTall] = useState(Infinity)
+  // The page is as tall as with no keyboard where UIKit moves the conversation in it, so what is over that gives up the height.
+  const covers = useContext(Covers), most = tall - covers - REST
   const over = (props.tab === null || props.tab === 'activity') && props.over ? (
-    <Top room={tall - REST}>{props.over}</Top>
+    <Top room={most} most={covers ? most : undefined}>{props.over}</Top>
   ) : null
   return (
     <Scrolled.Provider value={scrolled}><FilesOver style={styles.page}><View style={styles.page} onLayout={({ nativeEvent: { layout } }) => setTall(layout.height)}>{over}<View style={styles.rest}><Ticket kit={ticketKit} ticket={ticket} hidden={hidden} tab={props.tab} onTab={onTab} agent={props.agent} onTerminal={agent => onTab('terminal', agent)} words={words} thread={props.thread}
@@ -99,11 +101,11 @@ export function TicketScreen(props: TicketScreenProps): ReactNode {
 }
 
 /// What is over the tabs. A reply written there grows to half of `room`, the most this has, and is scrolled to as it does.
-function Top({ room, children }: { room: number; children: ReactNode }): ReactNode {
+function Top({ room, most, children }: { room: number; most?: number; children: ReactNode }): ReactNode {
   const box = useRef<ComponentRef<typeof View>>(null), list = useRef<ComponentRef<typeof ScrollView>>(null)
   const { onScroll, reveals } = useReveals(y => list.current?.scrollTo({ y, animated: false }), box)
   return (
-    <View ref={box} style={styles.over}>
+    <View ref={box} style={[styles.over, { maxHeight: most }]}>
       <ScrollView ref={list} testID="ticket-top" onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={styles.words} keyboardShouldPersistTaps="handled">
         <PageRoom.Provider value={room}>{reveals(children)}</PageRoom.Provider>
       </ScrollView>

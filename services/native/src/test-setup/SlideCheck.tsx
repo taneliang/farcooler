@@ -17,7 +17,6 @@ const WORDS = 'The landing check is green and the next ticket has started, with 
 
 export function SlideCheck({ opened }: { opened: string | null }): ReactNode {
   const t = useTheme()
-  const { store } = useGlacier()
   const [asked, setAsked] = useState<'rest' | 'writing' | null>(null)
   const [said, setSaid] = useState<Slid | null>(null)
   useEffect(() => {
@@ -26,8 +25,15 @@ export function SlideCheck({ opened }: { opened: string | null }): ReactNode {
     }, () => {})
   }, [opened])
   useEffect(() => !asked ? undefined : onSlid(slid => { setSaid(slid); void note('parts: slide', { ...slid, writing: asked === 'writing' }) }), [asked])
+  useWriting(asked === 'writing')
+  return asked ? <Text testID="slide-said" pointerEvents="none" numberOfLines={1} maxFontSizeMultiplier={1} style={[styles.said, { color: t.textFaint }]}>{JSON.stringify(said ?? { n: 0 })}</Text> : null
+}
+
+/// The orchestrator writes, while `on`.
+export function useWriting(on: boolean): void {
+  const { store } = useGlacier()
   useEffect(() => {
-    if (asked !== 'writing') return
+    if (!on) return
     void note('parts: writing', {})
     const last = orchestratorThread().at(-1) as { id: string; v: number; text: string }
     let { v, text } = last, i = 0
@@ -36,8 +42,7 @@ export function SlideCheck({ opened }: { opened: string | null }): ReactNode {
       store.apply({ row: { put: [{ ...last, v: ++v, text }] } } as unknown as Parameters<typeof store.apply>[0], `thread:${ORCHESTRATOR}`)
     }, EVERY)
     return () => clearInterval(timer)
-  }, [asked, store])
-  return asked ? <Text testID="slide-said" pointerEvents="none" numberOfLines={1} maxFontSizeMultiplier={1} style={[styles.said, { color: t.textFaint }]}>{JSON.stringify(said ?? { n: 0 })}</Text> : null
+  }, [on, store])
 }
 
 const styles = StyleSheet.create({ said: { position: 'absolute', top: 0, left: 0, fontSize: 6 } })
