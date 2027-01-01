@@ -20,6 +20,8 @@ import { blocks } from '../src/prose.ts'
 
 const app = resolve(import.meta.dirname, '..')
 const swiftc = process.env.FC_SWIFTC
+// There the walk says each failure twice, the second time for the run's own page. What it says is counted here (ov-2285).
+delete process.env.GITHUB_ACTIONS
 const SIZES = ['duo', 'phone', 'ipad-mini', 'ipad-13']
 
 /// Each row's pieces of text, as the pane draws them.
@@ -243,10 +245,11 @@ test('an app that takes the Mac\'s memory is ended and named, and the run goes o
     mkdirSync(bin)
     writeFileSync(join(bin, 'ps'), `#!/bin/sh\nkill -0 ${big.pid} 2>/dev/null && echo ' ${big.pid} 3072000 /x/App.app/App'\necho ' 1 100 /sbin/launchd'\n`, { mode: 0o755 })
     const ended = new Promise(done => big.on('exit', (_, signal) => done(signal)))
-    const ran = await shoot(tests, scratch, 'picture:phone:5', ['phone'], { PATH: `${bin}:${join(app, 'test/frame-check/bin')}:${process.env.PATH}`, FC_LIMITS: 'picture=8' })
+    const ran = await shoot(tests, scratch, 'picture:phone:5', ['phone'], { PATH: `${bin}:${join(app, 'test/frame-check/bin')}:${process.env.PATH}`, FC_LIMITS: 'picture=8', GITHUB_ACTIONS: 'true' })
     assert.equal(await ended, 'SIGKILL')
     assert.equal(ran.status, 1)
     assert.match(ran.said, /phone: TOO BIG: in '.*' the app had 3000 MB of memory, and was ended/)
+    assert.equal(ran.said.match(/^::error::phone: TOO BIG: /gm)?.length, 1, ran.said)
     assert.match(ran.said, /phone: pictures-1: the app had 3000 MB of memory at most/)
     assert.ok(ran.taken('phone') > 0, ran.said)
   } finally {

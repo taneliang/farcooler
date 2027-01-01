@@ -1,18 +1,32 @@
 # ov-2285: the columns are the system's own
 
-**Not finished. The Mac's columns are shown to work, and a place is kept at every width. iPhone Duo and the iPad have still not been
-seen with the fix: that takes a run on each, which agents can't start.**
+**The code is done, and two things in it have not been seen on an Apple system: the iPhone Duo with any of this, and the Mac's sidebar key. Those
+runs are the manager's to bring.**
 
-| Asked | Mac | iPhone Duo | iPad |
-|---|---|---|---|
-| The system's columns, with something in them | **Yes**, run 53054066605 | Fixed in the code. Its run is waiting | Off |
-| Picture before | [Yes](shots/mac-before.png) | [Yes](shots/duo-before.png) | None |
-| Picture after | [Yes](#the-mac-with-the-fix) | **None** | **None. The run hung** |
-| Place kept on folding, turning and resizing | **Yes**, 1280, 760, 700 and 600 wide | Not known. Holds in Chrome | Not known. Holds in Chrome |
+| Asked | Now |
+|---|---|
+| 1. The Mac: columns that fill, an edge that drags, one title bar each | **Seen**, run 53054066605 |
+| 1. The Mac: Control-Command-S hides the sidebar and brings it back | Hiding is seen. **Bringing it back is [changed here](#the-sidebar-never-came-back), and no Mac has built or run that** |
+| 2. The open Duo | In the code. **Never seen with columns that fill:** [its run gets no Mac](#the-runs) |
+| 3. Folding, turning and resizing keep the ticket, what is typed and the scroll position | Resizing on the Mac: the ticket and its scroll position are **seen** at 1280, 760, 700 and 600 wide. Folding, turning and the typed words: in Chrome only |
+| 4. The strip belongs to one column | **Seen** on the Mac |
+| 4. No row shows through it | **[Fixed in this round](#no-row-shows-through-the-strip).** Measured in Chrome, not yet on an Apple system |
+| The iPad | Out of this ticket (ov-2310). It keeps our columns |
 
-**The Mac's run also found a fault: Control-Command-S hid the sidebar for good.** [It is changed here](#the-sidebar-never-came-back), and no Mac has built or run that yet. The pictures below are of d2efe9e27, before it.
+**Next:** the manager runs the Mac again and swaps the Duo's run, both from this commit. See [The runs](#the-runs).
 
-**Next:** someone with a GitHub login starts the Mac's and the iPad's runs, and brings their artifacts and those of the Duo's run 53053690202 here. See [The runs](#the-runs).
+## No row shows through the strip
+
+Rows came out round the strip's ends and under it, on the Mac too. Behind it there is now the page's own color, from its top to the
+column's foot, and the rows fade out in the 8 points over it. It is the same while the strip is under a ticket, with the list hidden.
+A list at its end is as it was: its last row stops above the fade.
+
+![Before, on the Mac, run 53054066605: a heading is cut by the strip, and a row comes out under it](shots/mac-strip-rows.png)
+
+![In Chrome, before and after, with the list read half-way: rows run under the strip, and then end above it](shots/strip-ground-chrome.png)
+
+`nav-walk.mjs` now looks at points from the strip's top to the column's foot for a row that nothing solid covers. It finds none at the six sizes with
+two columns, and fails at all six on the strip as it was. A touch beside the strip no longer opens a row that is out of sight.
 
 ## What the first run of this code showed
 
@@ -80,20 +94,14 @@ main's own run 53039056040 too, and the eighth ran out of time. ov-2311, merged 
 
 ![Before the key, and after it was pressed twice](shots/mac-sidebar.png)
 
-**One more thing to look at.** In the run's last picture, 1280 wide after a ticket was opened at 600, the ticket's page is still faint over the list. The
+**One more thing to look at.** In that run's last picture, 1280 wide after a ticket was opened at 600, the ticket's page is still faint over the list. The
 search field is half drawn there too, so it looks like the system's fade caught under way. The walk now takes one more picture after a wait.
 
 ## The iPad stays off, and has no picture
 
-Its run 53034682917, of the same commit, built the app and then hung GitHub's Mac in the first walk. The job was cut off at 45 minutes and kept nothing.
-ov-2274's iPad run went the same way, and in both the first walk was on the system's columns. That fits two causes, and nothing here
-tells them apart: the split view takes all the memory on an iPad, or that Mac can't hold an iPad's Simulator.
-
-The next run will tell. It walks the iPad on our own columns first and keeps those pictures, which are also the "before". Then it asks for the
-system's. The app and its test are held to 2500 MB: past that the run ends them and says which it was, and at which step.
-
-If the `system` walk passes and its pictures look right, turn it on by changing `isPad ? systemColumns` to `isPad` in `src/screens/split.ts`,
-with the test that keeps every iPad off. If not, its picture is the reason to give here.
+It is ov-2310's now. Its run 53034682917 hung GitHub's Mac in the first walk and kept nothing, as ov-2274's did, so nothing shows whether the split view works
+there. What is here for that ticket: a run with `split_view=ipad-13` walks it on our columns first and then on the system's, and ends an app that takes over 2500 MB
+of memory, by name. To turn it on, change `isPad ? systemColumns` to `isPad` in `src/screens/split.ts`, with the test that keeps every iPad off.
 
 ## The Duo's picture before
 
@@ -120,7 +128,7 @@ there. It also holds where the page isn't made again: an iPad turned, or a Mac's
 |---|---|---|
 | iPhone Duo | The system's | Run 52968823091 showed it: one title bar per column with the search in the list's, one divider, and folding and opening kept the ticket |
 | Mac | The system's | Run 53054066605, [above](#the-mac-with-the-fix) |
-| iPad | Ours | Never seen to work. **There is no picture to give as the reason:** [both runs hung](#the-ipad-stays-off-and-has-no-picture) |
+| iPad | Ours | Never seen to work: [both runs hung](#the-ipad-stays-off-and-has-no-picture). ov-2310 has it |
 | Duo half folded like a laptop | Ours | One page is over the other there, and a split view only has columns side by side. The strip is over the list's foot, [as measured in Chrome](#half-folded-like-a-laptop). Not tried on a Duo |
 | Other iPhones | One column | They never have room for two. Not tried |
 | iOS before 26, Android, the web | Ours | Not tried on the first. The others have no such part |
@@ -140,9 +148,8 @@ Mac's are in [ov-2274's report](../ov-2274/README.md).
 | Hiding | UIKit's. The strip moves to the ticket, with a button that brings the list back | On the Mac the system never hides the list. On the Duo, no |
 | Selection | The app's row | On the Mac, yes |
 | One title bar per column, search in the list's | The bar Split.Host adds is hidden, as in the trial | On the Mac, yes. On the Duo in the trial |
-| The strip belongs to one column | A glass capsule over the list's foot, or the ticket's while the list is hidden. With one column it is the tab bar's accessory | On the Mac, yes, with the list on show |
+| The strip belongs to one column, and no row shows through it | A glass capsule on the page's color, over the list's foot, or the ticket's while the list is hidden. With one column it is the tab bar's accessory | On the Mac, its column, yes. The color behind it, no |
 | Folding, turning and resizing keep everything | With one column all pages are in the list's own stack. A ticket is made again, with its typed words and its place kept | On the Mac, yes, as its window is resized. On the Duo, no |
-| Pictures before and after | Above | The Mac's are done |
 
 ## Half folded like a laptop
 
@@ -158,7 +165,7 @@ The layout stays as it was. Measured in Chrome at 669 × 951, with the fold from
 
 ![Half folded in Chrome: the ticket over the fold, and the list with its strip under it](shots/half-folded-chrome.png)
 
-`nav-walk.mjs` now measures this, and fails with the two boxes swapped. Chrome has no glass, so the rows show through the strip here. The stand-in for UIKit
+`nav-walk.mjs` now measures this, and fails with the two boxes swapped. The picture is from before the color behind the strip. The stand-in for UIKit
 had also kept the strip's room free in the ticket. UIKit's safe area reaches only what is at the column's foot, so the stand-in no longer does.
 
 ## The runs
@@ -167,28 +174,30 @@ had also kept the strip's room free in the ticket. UIKit's safe area reaches onl
 |---|---|---|
 | 53034492277, Mac | 9b0987652 | Failed, on the walk's mistakes |
 | 53054066605, Mac | d2efe9e27 | Failed, on the sidebar, and on eight that main has. Its pictures are above |
-| 53034682917, iPad | 9b0987652 | Hung |
 | 53023001355, Duo | b4cc90583 | Failed to build: a scan of the packages had five seconds. Main fixed it (ov-2307), and that is merged in |
-| **53053690202, Duo** | efb9bee0e | **Waiting** behind main's for a Mac, still at 01:46 UTC on Jan 1. The Duo's columns have not changed since that commit |
+| **53053690202, Duo** | efb9bee0e | **The app builds. Its walk has asked for a Mac three times and got none.** GitHub says "The job was not acquired by Runner of type hosted even after multiple attempts". The fourth was queued at 02:47 UTC on Jan 1 |
 
-Agents have no GitHub login, so someone has to start the other two:
+That Duo run is of a commit from before the strip's change, so it can't show item 4. Both are best started from this commit:
 
 ```
 gh workflow run native.yml --ref ov-2285-system-split -f mac=true
-gh workflow run native.yml --ref ov-2285-system-split -f split_view=ipad-13
+gh workflow run native.yml --ref ov-2285-system-split -f split_view=duo
 ```
 
-Then the next round needs their artifacts on this machine: `mac`, `split-duo-app`, `split-ipad-13-app` and `split-ipad-13-system`. They are kept when a run
-fails too, and a run's failures now show on its public page.
+A walk that gets no Mac is asked for again with `gh run rerun RUN --failed`, and the app isn't built again. `ci-runner-retry.yml` does that by itself only for main and landings.
 
 | To check | Where it is |
 |---|---|
 | The Duo's columns have something in them, the list 320 wide or less beside the ticket, one title bar each | `split-duo-app`, by eye. The run fails if they are empty |
 | The Duo folded, opened, swiped and dragged, and a ticket's place kept | The same. It fails if the place is lost |
 | The Duo's strip with the list hidden | The same. It says "not taken" if no swipe hid the list |
+| No row round the strip or under it | `mac`, `columns-1-1280-wide.png`, and any open picture of the Duo's, by eye |
 | The Mac's sidebar hidden, and back again | `mac`, `columns-*-the-sidebar-*.png` and `wrong.txt`. The run fails if it doesn't come back |
 | The ticket's page gone from the list at the end | `mac`, `columns-*-1280-wide-and-left-alone.png`, by eye |
-| The iPad, on ours and on the system's | `split-ipad-13-app` and `split-ipad-13-system` |
+
+**This branch's runs were also red for a fault of its own, fixed here.** `npm test` failed in both of the latest, 53053690202 and 53054066605, and passes on main. The
+walk prints each failure twice on GitHub, the second time for the run's public page, and three tests in `ios-frame.test.mjs` count what it prints. So they
+failed there and passed on this machine. Done here as GitHub does it, they failed the same way, and now pass.
 
 ## Choices I made
 
@@ -222,14 +231,14 @@ fails on Linux when either app's lock is of another Podfile, and does with the o
 
 ## Checks here
 
-- The native tests on this commit, with a Swift compiler: 864 pass, 4 are skipped and 19 fail, in `sign.test.mjs` and `sign-proof.test.mjs`, where this machine refuses `bwrap`.
-- The tests that need a Swift compiler were run, with Swift 6.1 on Linux. They pass, and try the iPhone's and Duo's walk on a stand-in.
+- The native tests on this commit, as GitHub runs them (`CI` and `GITHUB_ACTIONS` set) and with its Swift, 6.4.3: 865 pass, 4 are skipped and 19 fail, in `sign.test.mjs` and
+  `sign-proof.test.mjs`, where this machine refuses `bwrap`. They need `npm ci` in `services/native`, and the Swift ones `FC_SWIFTC`.
 - The Mac run's walk is tried on a stand-in for the app. On a good one every step passes. One where a person would be stuck fails by name for each, and a sidebar that stays hidden is one of them.
 - **No Apple compiler has built `MacSidebar.swift` or the change to `Keys.swift`.** As first committed (95f0026a0) they could not have been built: the tab bar's
   `sidebar` came with Mac Catalyst 18, the app is built for 16.4, and nothing asked which it was on. The check here compiled as Linux, where Swift doesn't look at that.
 - `mac-swift.test.mjs` now compiles both as far as their types for Mac Catalyst 16.4, on Linux, against stand-ins that say which version each name came with.
   It refuses 95f0026a0's, by both names, and passes these. The stand-ins are ours, so only the Mac's run shows that Apple's names and types are the same.
-- `nav-walk.mjs` on the merged tree, all 11 sizes: all 1173 actions on our columns, and all 1216 on the stand-in for the system's, are where the model says.
+- `nav-walk.mjs` on this commit, all 11 sizes: all 1173 actions on our columns, and all 1216 on the stand-in for the system's, are where the model says.
   With five of these walks at once, taps timed out on this machine. The numbers are of two at a time.
 - The guard on memory is tried on a stand-in: a process that says it has 3000 MB is ended and named, and the pictures before it are kept.
-- The types check passes, and so does `duo-shots.mjs`. `slide-walk.mjs` and `split-walk.mjs` were not run again.
+- The types check passes. `duo-shots.mjs` passed before the color behind the strip, and was not run again. Nor were `slide-walk.mjs` and `split-walk.mjs`.

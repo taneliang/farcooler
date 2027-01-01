@@ -463,6 +463,25 @@ const WALKS = {
     await app.rest()
     const last = Math.max(...await app.on('board-list').locator('[data-testid^="ticket:"]:visible').evaluateAll(all => all.map(node => node.getBoundingClientRect().bottom)))
     assert.ok(last <= (await within('column-list')).y, `the last row ends at ${last}, under the strip`)
+    // Read half-way, no row is on show from the strip's top to the column's foot: round its ends, under it or through it.
+    await app.scroll('board-list', 200)
+    await app.rest()
+    const { y } = await within('column-list'), column = await at('column-list')
+    const rows = await app.page.evaluate(({ x, width, top, end }) => {
+      const list = document.querySelector('[data-testid="board-list"]'), found = []
+      let under = 0
+      for (let down = top + 2; down < end; down += 5) for (let along = x + 3; along < x + width; along += 9) {
+        const all = document.elementsFromPoint(along, down), row = all.findIndex(node => list.contains(node) && node !== list)
+        if (row < 0) continue
+        under++
+        // Something over the row has to be solid.
+        if (!all.slice(0, row).some(node => /^rgb\(/.test(getComputedStyle(node).backgroundColor))) found.push([along, down])
+      }
+      return { under, found }
+    }, { x: column.x, width: column.width, top: y, end: foot(column) })
+    assert.ok(rows.under > 0, 'rows are behind the strip, or this shows nothing')
+    assert.deepEqual(rows.found, [], 'a row shows round the strip')
+    if (shots) await app.page.screenshot({ path: join(shots, `strip-${app.name}.png`) })
     await app.scroll('board-list', 0)
     await app.ticketRow('Pane: remember docked or folded', 't-1952')
     await app.on('ticket-box').fill('Keep these words')

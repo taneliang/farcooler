@@ -11,7 +11,7 @@ const layout = yogaLayout()
 
 /// The app's strip, as on `os`, with the system's parts and ours that it draws with as names.
 function strips(os) {
-  const t = { touch: os === 'android' ? 48 : 44, edge: 16, type: { detail: {} } }
+  const t = { touch: os === 'android' ? 48 : 44, edge: 16, type: { detail: {} }, bgPanel: 'the page' }
   return { t, ...load('src/wiring/strip.tsx', {
     react: { useContext: () => null, useMemo: make => make() },
     'react-native': { Platform: { OS: os, Version: os === 'ios' ? '18.5' : 36 }, Pressable: 'Pressable', View: 'View', StyleSheet: { create: styles => styles, hairlineWidth: 0.5 } },
@@ -21,13 +21,14 @@ function strips(os) {
     '../icons/Icon': { Icon: 'Icon' },
     '../pane': { stripLine: () => () => null },
     '../screens/column': { ColumnSides: {} },
+    '../screens/faded': { Edge: 'Edge' },
     '../screens/glass': { Glass: 'View' },
     '../screens/kit-button': { KitButton: 'KitButton' },
     '../shared/hand': { Hand: 'Hand' },
     '../shared/text': { Text: 'Text' },
     '../shared/theme': { space: { 2: 8, 3: 12, 4: 16 }, useTheme: () => t },
     './slide': { Gripped: 'View', Lift: {} },
-    './strip-room': { STRIP: { height: 48, gap: 8 } },
+    './strip-room': { STRIP: { height: 48, gap: 8 }, STRIP_ROOM: 64 },
   }) }
 }
 
@@ -43,7 +44,7 @@ function boxes(element, t, depth = 0, lines = [], ids = []) {
   if (typeof element.type === 'function') return boxes(element.type(element.props), t, depth, lines, ids)
   const { type, props: { style, children, testID, id, edges } } = element
   // What has no style of the strip's: a line of words, and a button the height of a touch.
-  const own = { Text: { height: 18 }, Icon: { height: 18 }, KitButton: { height: t.touch }, Hand: null }[type]
+  const own = { Text: { height: 18 }, Icon: { height: 18 }, KitButton: { height: t.touch }, Hand: null, Edge: null }[type]
   if (own === null) return { lines, ids }
   const said = Object.assign({}, ...[own ?? (typeof style === 'function' ? style({ pressed: false }) : style)].flat(9).filter(Boolean))
   // The system's own part leaves the bar its room as a margin (RNSSafeAreaViewShadowNode.cpp).
@@ -96,4 +97,18 @@ test('iOS from 26: over the list\'s foot in the system\'s split view it is as ta
   const tall = heights(boxes(column, t))
   assert.equal(tall['list-strip'], 48)
   for (const part of ['strip', 'strip-chat', 'strip-ask']) assert.ok(tall[part] >= t.touch, `${part} is ${tall[part]} tall`)
+})
+
+test('no row shows round the strip or under it: the page\'s color is behind it, to the column\'s foot', () => {
+  const { ListStrip } = strips('ios')
+  const foot = ListStrip({ ...props, bottom: 20 }), [fade, ground, seat] = foot.props.children
+  const said = style => Object.assign({}, ...[style].flat(9))
+  const [all, behind, over] = [foot, ground, seat].map(({ props: { style } }) => said(style))
+  // What columns.tsx keeps clear for it, and the system's own edge.
+  assert.deepEqual([all.bottom, all.height], [0, 84])
+  assert.deepEqual([behind.left, behind.right, behind.bottom, behind.backgroundColor], [0, 0, 0, 'the page'])
+  assert.equal(all.height - behind.top, over.bottom + over.height, 'it starts where the strip does')
+  assert.equal(said(fade.props.style).height, behind.top, 'the rows fade out over it')
+  // A row that is out of sight isn't opened by a touch there.
+  assert.equal(ground.props.pointerEvents, undefined)
 })

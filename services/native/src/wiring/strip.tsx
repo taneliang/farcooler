@@ -19,6 +19,7 @@ import { orchestratorTerminal } from '@farcooler/glacier-core/select/thread'
 import { Icon } from '../icons/Icon'
 import { stripLine } from '../pane'
 import { ColumnSides } from '../screens/column'
+import { Edge } from '../screens/faded'
 import { Glass } from '../screens/glass'
 import { KitButton } from '../screens/kit-button'
 import { Hand } from '../shared/hand'
@@ -26,7 +27,7 @@ import { Text } from '../shared/text'
 import { space, useTheme } from '../shared/theme'
 import { Gripped, Lift } from './slide'
 import type { Wired } from './stack'
-import { STRIP } from './strip-room'
+import { STRIP, STRIP_ROOM } from './strip-room'
 
 /// The system draws it.
 export const ACCESSORY = Platform.OS === 'ios' && parseInt(String(Platform.Version), 10) >= 26
@@ -72,17 +73,27 @@ const FOOT = { bottom: true }
 
 /// Over the foot of a column of the system's split view, whose rows end clear of it (columns.tsx, STRIP_ROOM). `bottom` is
 /// what the system's bars and edge take under it, from the tab: what is under the list says its own room by now.
+///
+/// No row shows through it, round its ends or under it: behind it is the page's own color, to the column's foot, and the rows fade out over that.
 export function ListStrip({ bottom, ...props }: StripProps & { bottom: number }): ReactNode {
-  const { edge } = useTheme()
+  const { edge, bgPanel } = useTheme()
   return (
-    <SafeAreaView edges={SIDES} style={[styles.over, { bottom: bottom + STRIP.gap }]} pointerEvents="box-none">
-      <Glass testID="list-strip" style={[styles.glass, { marginHorizontal: edge }]}><Strip {...props} /></Glass>
-    </SafeAreaView>
+    <View style={[styles.foot, { height: bottom + STRIP_ROOM }]} pointerEvents="box-none">
+      <View style={styles.fade} pointerEvents="none"><Edge at="bottom" tall={STRIP.gap} /></View>
+      {/* It takes the touches too: a row that is out of sight isn't opened by one. */}
+      <View testID="strip-ground" style={[styles.ground, { backgroundColor: bgPanel }]} collapsable={false} />
+      <SafeAreaView edges={SIDES} style={[styles.over, { bottom: bottom + STRIP.gap }]} pointerEvents="box-none">
+        <Glass testID="list-strip" style={[styles.glass, { marginHorizontal: edge }]}><Strip {...props} /></Glass>
+      </SafeAreaView>
+    </View>
   )
 }
 const SIDES = { left: true, right: true }
 
 const styles = StyleSheet.create({
+  foot: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+  fade: { position: 'absolute', left: 0, right: 0, top: 0, height: STRIP.gap },
+  ground: { position: 'absolute', left: 0, right: 0, top: STRIP.gap, bottom: 0 },
   over: { position: 'absolute', left: 0, right: 0, height: STRIP.height },
   // Its height is said: as tall as what is in it, it came to 3 points in the split view's column (ov-2274).
   glass: { height: STRIP.height, borderRadius: STRIP.height / 2 },
