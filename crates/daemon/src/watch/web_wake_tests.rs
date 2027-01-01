@@ -621,9 +621,7 @@ mod sealed_only;
 async fn main_red_is_the_orchestrators_for_an_hour() {
     use farcooler_store::testing::{seed_landing_groups, seed_landing_verdict};
     use farcooler_workflow::LandingCi;
-    let (_dir, svc, workspace) = crate::needs_you::run_tests::runner().await;
-    svc.start_orchestrator(workspace, "claude", false, None).await.expect("an orchestrator");
-    let watcher = Watcher::new(svc.clone());
+    let (_dir, svc, watcher, workspace, _) = a_runner().await;
     watcher.web_wakes.started_at(now_millis() - 3 * 60 * 60 * 1000);
     watcher.with_timing(|t| t.count_notice_every = std::time::Duration::from_millis(1));
     let tasks = seed_landing_groups(&svc.store, workspace, 2);
@@ -634,7 +632,8 @@ async fn main_red_is_the_orchestrators_for_an_hour() {
         watcher.tell_landings_changed(workspace);
     };
     verdict(0, now_millis());
-    assert!(next(&mut taps).await.is_none(), "the orchestrator's first");
+    settled(&watcher).await;
+    assert!(taps.try_recv().is_err(), "the orchestrator's first");
     let told = svc.store.notes_for(tasks[0].id, None).unwrap().into_iter()
         .filter(|n| n.extra["message"]["to"] == "the orchestrator").count();
     assert_eq!(told, 1);
@@ -654,8 +653,7 @@ async fn a_red_main_held_for_the_orchestrator_is_still_owed_after_a_restart() {
     use farcooler_workflow::LandingCi;
     let minutes = |m: i64| now_millis() - m * 60 * 1000;
     for gone in [true, false] {
-        let (_dir, svc, workspace) = crate::needs_you::run_tests::runner().await;
-        let pane = svc.start_orchestrator(workspace, "claude", false, None).await.expect("an orchestrator").id;
+        let (_dir, svc, _, workspace, pane) = a_runner().await;
         seed_landing_groups(&svc.store, workspace, 1);
         let red = |observed_ms| {
             let red = LandingCi::Red { observed_ms, origin: None, inherited: vec![] };
@@ -670,10 +668,11 @@ async fn a_red_main_held_for_the_orchestrator_is_still_owed_after_a_restart() {
         let mut taps = before.tap_notices();
         red(minutes(20));
         before.web_main();
-        assert!(next(&mut taps).await.is_none(), "the orchestrator's first");
+        settled(&before).await;
+        assert!(taps.try_recv().is_err(), "the orchestrator's first");
 
         if gone {
-            svc.stop_terminal(pane).await.expect("stopped");
+            unseat(&svc, pane);
         } else {
             red(minutes(61));
         }
@@ -686,7 +685,8 @@ async fn a_red_main_held_for_the_orchestrator_is_still_owed_after_a_restart() {
         let again = start(now_millis());
         let mut taps = again.tap_notices();
         again.web_main();
-        assert!(next(&mut taps).await.is_none(), "told once, gone: {gone}");
+        settled(&again).await;
+        assert!(taps.try_recv().is_err(), "told once, gone: {gone}");
     }
 }
 
@@ -698,8 +698,7 @@ async fn a_stop_held_for_the_orchestrator_is_still_owed_after_a_restart() {
     use farcooler_store::testing::{age_card_for_tests, seed_landing_groups, seed_landing_uncertain};
     for (gone, landing) in [(true, false), (false, false), (true, true), (false, true)] {
         let case = format!("gone: {gone}, landing: {landing}");
-        let (_dir, svc, workspace) = crate::needs_you::run_tests::runner().await;
-        let pane = svc.start_orchestrator(workspace, "claude", false, None).await.expect("an orchestrator").id;
+        let (_dir, svc, _, workspace, pane) = a_runner().await;
         let before = Watcher::new(svc.clone());
         before.web_wakes.started_at(now_millis() - 3 * 60 * 60 * 1000);
         if landing {
@@ -730,7 +729,7 @@ async fn a_stop_held_for_the_orchestrator_is_still_owed_after_a_restart() {
         after.release_held_stops(now_millis());
         if gone {
             assert_eq!(news(&after).await, NONE, "still the orchestrator's, {case}");
-            svc.stop_terminal(pane).await.expect("stopped");
+            unseat(&svc, pane);
             after.release_held_stops(now_millis());
         }
         assert_eq!(news(&after).await, WAKE, "still owed, {case}");
@@ -749,9 +748,7 @@ async fn a_stop_held_for_the_orchestrator_is_still_owed_after_a_restart() {
 async fn a_red_main_passed_on_is_not_told_as_unacted() {
     use farcooler_store::testing::{seed_landing_groups, seed_landing_verdict};
     use farcooler_workflow::LandingCi;
-    let (_dir, svc, workspace) = crate::needs_you::run_tests::runner().await;
-    svc.start_orchestrator(workspace, "claude", false, None).await.expect("an orchestrator");
-    let watcher = Watcher::new(svc.clone());
+    let (_dir, svc, watcher, workspace, _) = a_runner().await;
     watcher.web_wakes.started_at(now_millis() - 3 * 60 * 60 * 1000);
     watcher.with_timing(|t| t.count_notice_every = std::time::Duration::from_millis(1));
     let tasks = seed_landing_groups(&svc.store, workspace, 1);
