@@ -26,14 +26,21 @@ function toStart(target: Element, over: HTMLElement[]): void {
 }
 /// A browser holds what is in view as what is over it grows (scroll anchoring). Neither system is counted on to (ov-2170).
 document.head.appendChild(document.createElement('style')).textContent = '* { overflow-anchor: none !important }'
+/// Until when no size is heard, as on a machine so busy that it lays a page out long after making it (ov-2348).
+export const layout = { lateUntil: 0 }
 const Observer = window.ResizeObserver
 window.ResizeObserver = class extends Observer {
   constructor(heard: ResizeObserverCallback) {
-    super((entries, self) => heard(entries.filter(({ target }) => {
-      const over = hiddenAbove(target)
-      if (os === 'ios' && over.length && /auto|scroll/.test(getComputedStyle(target).overflowY)) toStart(target, over)
-      return !over.length
-    }), self))
+    const hear = (entries: ResizeObserverEntry[], self: ResizeObserver): void => {
+      const wait = layout.lateUntil - performance.now()
+      if (wait > 0) return void setTimeout(() => hear(entries.filter(({ target }) => target.isConnected), self), wait)
+      heard(entries.filter(({ target }) => {
+        const over = hiddenAbove(target)
+        if (os === 'ios' && over.length && /auto|scroll/.test(getComputedStyle(target).overflowY)) toStart(target, over)
+        return !over.length
+      }), self)
+    }
+    super(hear)
   }
 }
 

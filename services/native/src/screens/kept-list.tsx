@@ -48,7 +48,7 @@ import { FlatList, Platform, View, type FlatListProps, type LayoutChangeEvent, t
 import { PaneShows } from '../shared/shows'
 import { useCovered } from './header'
 import { drawnTo, edgeOf, placeAt, resized, revealAt, sameBefore, type Drawn, type Place, type Rows } from './kept-place'
-import { useLeft } from './left-at'
+import { STOOD_MS, useLeft } from './left-at'
 import { listLog } from './list-log'
 import { Near, NearRow } from './near'
 import { useOnShow } from './on-show'
@@ -60,9 +60,6 @@ const SETTLE_MS = 600
 /// How long after that, in a turn, a scroll is still not the person's unless they drag. One made without a finger, as by
 /// VoiceOver, is undone too meanwhile, so it is short.
 const CHECK_MS = 2000
-/// How long a scroll that no finger made has to have stood, as the list's shape changes, to be the person's: a wheel's, or a key's.
-/// Between the system's and the page taken down for it the app draws the whole window anew: half a second was too short on a busy computer.
-const STOOD_MS = 1000
 /// How far from its start a list is still kept whole for a turn: every row before the one being read is made at once.
 const MOST_WHOLE = 300
 

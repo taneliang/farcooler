@@ -438,11 +438,11 @@ const WALKS = {
     await app.tab('board')
     await app.ticketRow('Pane: remember docked or folded', 't-1952')
     // `moved`: the system scrolls it to its start as it resizes its views, and the app hears of the new shape only after that (ov-2341).
-    for (const [part, id, to, moved] of [[null, 'ticket-activity', 900], [null, 'ticket-activity', 900, true], ['brief', 'ticket-brief', 700]]) {
+    for (const [part, id, to, moved] of [[null, 'ticket-activity', 900], [null, 'ticket-activity', 900, true], ['brief', 'ticket-brief', 700], ['brief', 'ticket-brief', 700, true]]) {
       if (part) await app.does(`its ${part}`, () => app.on(`ticket-tab-${part}`).tap(), s => model.showPart(s, part))
       await app.page.waitForTimeout(300)
       await app.scroll(id, to)
-      await app.page.waitForTimeout(1300) // until it is no scroll of the last moment (kept-list.tsx's STOOD_MS)
+      await app.page.waitForTimeout(1300) // until it is no scroll of the last moment (left-at.ts's STOOD_MS)
       const was = await app.reads(id)
       assert.ok(was, `${id} has a numbered line at its top`)
       if (app.two) {

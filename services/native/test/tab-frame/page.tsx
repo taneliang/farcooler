@@ -7,7 +7,7 @@
 /// app's own too, over a stand-in runner (embedded.tsx). A run of `places` has the app's own Home, Needs you, Board and
 /// Landings, with rows enough to scroll, and one of `questions` has 28 questions there and in the thread. The rest is the app's.
 
-import { back, os, runs } from './platform'
+import { back, layout as sizes, os, runs } from './platform'
 
 import { HeaderHeightContext } from '@react-navigation/elements'
 import { DefaultTheme } from '@react-navigation/native'
@@ -49,8 +49,9 @@ interface Size { width: number; height: number; insets: Insets }
 /// `stray`: what React Native does by itself in a turn, at a moment of its choosing (ov-2180, `strays`). `then`: turned on to another
 /// size `apart` ms later, before the list is still.
 /// `row`: the row with that title is chosen, in Needs you or Landings. `read`: what is open is scrolled there.
+/// `late`: no size is heard for so many ms from the turn. `jumps`: the system scrolls what is open to its start so many ms before the turn.
 /// `asks`: a question comes from a workspace made since the runner was dialed. `follows`: a notification of one there is tapped.
-type Step = { asks: string } | { follows: string } | { turn: Size; link?: string; stray?: Stray; then?: Size; apart?: number } | { pop: true } | { tap: string } | { type: string; into?: string } | { scroll: string; to: number } | { ticket: string; on?: 'terminal' } | { need: string } | { chat: true } | { work: true } | { pick: string } | { go: 'chat' | 'needs' } | { back: true } | { news: string } | { list: ListName; to: number; cutAt?: number } | { arrives: true | ListName[] } | { asked: number } | { moves: 'rank' | 'group'; under: number } | { press: 'needs' | 'landings'; under: number } | { grows: true } | { row: string; in: 'needs' | 'landings' } | { read: number }
+type Step = { asks: string } | { follows: string } | { turn: Size; link?: string; stray?: Stray; then?: Size; apart?: number; late?: number; jumps?: number } | { pop: true } | { tap: string } | { type: string; into?: string } | { scroll: string; to: number } | { ticket: string; on?: 'terminal' } | { need: string } | { chat: true } | { work: true } | { pick: string } | { go: 'chat' | 'needs' } | { back: true } | { news: string } | { list: ListName; to: number; cutAt?: number } | { arrives: true | ListName[] } | { asked: number } | { moves: 'rank' | 'group'; under: number } | { press: 'needs' | 'landings'; under: number } | { grows: true } | { row: string; in: 'needs' | 'landings' } | { read: number }
 
 /// A scroll that nobody made, to the list's start. `early`: with the size the list had, once its rows have the new one. `held`: while the
 /// list is held. `late`: once it has been let go, which is what an iPhone's list was lost by. `twice`: that, and again a moment later.
@@ -434,7 +435,15 @@ async function run({ first, steps, asks = false, places = false, questions = fal
     drew = 0
     if ('turn' in step) {
       const width = (listOf('thread') as HTMLElement | undefined)?.offsetWidth ?? 0
+      if (step.jumps !== undefined) {
+        const page = opened()!
+        page.scrollTop = 0
+        page.dispatchEvent(new Event('scroll'))
+        if (step.jumps) await new Promise(done => setTimeout(done, step.jumps))
+      }
+      if (step.late) sizes.lateUntil = performance.now() + step.late
       flushSync(() => turn(step.turn))
+      if (step.late) await new Promise(done => setTimeout(done, step.late))
       if (step.then) {
         await new Promise(done => setTimeout(done, step.apart))
         flushSync(() => turn(step.then!))

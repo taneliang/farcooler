@@ -44,22 +44,31 @@ export function useLeft<T extends object>(name: string | undefined, now: () => T
   }, [id, item])
 }
 
+/// How long a scroll that no finger made has to have stood, as the page or list changes shape, to be the person's: a wheel's, or a key's.
+/// Between the system's and the page taken down for it the app draws the whole window anew: half a second was too short on a busy computer.
+export const STOOD_MS = 1000
 /// How long after its words were last laid out a page is still put at its place.
 const SETTLE_MS = 600
 /// Where it is read from is looked up once it has come to rest, and not at each step of a scroll.
 const REST_MS = 100
 
 interface Page { getInnerViewRef(): unknown; scrollTo(to: { y: number; animated: boolean }): void }
-interface Scrolls { onScroll(event: NativeSyntheticEvent<NativeScrollEvent>): void; onScrollBeginDrag(): void; onContentSizeChange(width: number, height: number): void }
+type Event = NativeSyntheticEvent<NativeScrollEvent>
+interface Scrolls { onScroll(event: Event): void; onScrollBeginDrag(): void; onScrollEndDrag(event: Event): void; onMomentumScrollBegin(): void; onMomentumScrollEnd(event: Event): void; onContentSizeChange(width: number, height: number): void }
 
 /// The same for a page of words in a plain ScrollView: it is read on from the same paragraph (page-place.ts), as it is made
 /// again and as a window turned or resized wraps its words anew. Spread on the ScrollView whose ref is `page`. A list has
 /// its rows to go by (kept-list.tsx).
+///
+/// - A place that was given waits for the page's first size, however late that is: a busy computer laid the page out more than a
+///   second after making it, and it was at its start (ov-2348).
+/// - The system may scroll a page as it resizes its views, before the app hears of the new size. So a scroll that no finger
+///   made doesn't move the place in the last second before the page changes width or is taken down, as in a list (ov-2341).
 export function useLeftScroll(name: string, page: RefObject<Page | null>, part?: string): Scrolls {
   const covered = useCovered()
-  const at = useRef({ covered, y: 0, width: 0, place: null as PagePlace | null, content: null as Seen | null, resting: null as Timer | null, holding: null as Timer | null }).current
+  const at = useRef({ covered, y: 0, width: 0, place: null as PagePlace | null, content: null as Seen | null, finger: false, lately: [] as { until: number; place: PagePlace | null }[], resting: null as Timer | null, holding: null as Timer | null }).current
   at.covered = covered
-  const { look, hold, ...scrolls } = useMemo(() => {
+  const { stood, hold, ...scrolls } = useMemo(() => {
     const stop = (which: 'resting' | 'holding'): void => { if (at[which]) clearTimeout(at[which]); at[which] = null }
     const look = (): void => {
       if (!at.resting) return
@@ -67,32 +76,52 @@ export function useLeftScroll(name: string, page: RefObject<Page | null>, part?:
       // At rest it has no place, and stays at its start.
       at.place = at.content && at.y + at.covered > 2 ? pagePlaceAt(at.content, at.y + at.covered) : null
     }
+    /// Back to the place that stood before the scrolls of the last moment. The start is none: a page that was there stays where it is.
+    const stood = (): void => {
+      look()
+      const since = performance.now() - STOOD_MS, was = at.lately.find(({ until, place }) => place && until > since)
+      at.lately = []
+      if (was) at.place = was.place
+    }
     const hold = (ms: number): void => { stop('resting'); stop('holding'); at.holding = setTimeout(() => { at.holding = null }, ms) }
+    const scrolled = ({ nativeEvent: { contentOffset: { y }, layoutMeasurement: view } }: Event): void => {
+      // While it is put back, where it is meanwhile is the system's doing. The same goes for a width whose words aren't laid
+      // out yet: a page about to be taken down is squeezed first, and a browser scrolls it to follow its words.
+      if (at.holding || Math.abs(view.width - at.width) > 2) return
+      const time = performance.now()
+      if (at.finger) at.lately = []
+      else if (y !== at.y) at.lately = [...at.lately.filter(({ until }) => until > time - STOOD_MS), { until: time, place: at.place }]
+      at.y = y
+      at.content = (page.current?.getInnerViewRef() ?? null) as Seen | null
+      stop('resting')
+      at.resting = setTimeout(look, REST_MS)
+    }
+    /// Where a finger, or its momentum, left it is the person's place at once: the system may scroll it right after.
+    const ended = (event: Event): void => { scrolled(event); look(); at.finger = false }
     return {
-      look, hold,
-      onScroll: ({ nativeEvent: { contentOffset: { y }, layoutMeasurement: view } }: NativeSyntheticEvent<NativeScrollEvent>) => {
-        // While it is put back, where it is meanwhile is the system's doing. The same goes for a width whose words aren't laid
-        // out yet: a page about to be taken down is squeezed first, and a browser scrolls it to follow its words.
-        if (at.holding || Math.abs(view.width - at.width) > 2) return
-        at.y = y
-        at.content = (page.current?.getInnerViewRef() ?? null) as Seen | null
-        stop('resting')
-        at.resting = setTimeout(look, REST_MS)
-      },
-      onScrollBeginDrag: () => stop('holding'),
+      stood, hold,
+      onScroll: scrolled,
+      onScrollBeginDrag: () => { at.finger = true; stop('holding') },
+      onScrollEndDrag: ended,
+      onMomentumScrollBegin: () => { at.finger = true },
+      onMomentumScrollEnd: ended,
       onContentSizeChange: (width: number, height: number) => {
         // Out of sight it may have no size, and is as wide as it was once it is back.
         if (!width || !height) return
-        const other = at.width > 0 && Math.abs(width - at.width) > 1
+        // The first size is another too: a page that has a place by then was given it.
+        const other = Math.abs(width - at.width) > 1
+        if (other && at.width) stood()
         at.width = width
         if (!at.place || !(other || at.holding)) return
         hold(SETTLE_MS)
         const content = page.current?.getInnerViewRef() as Seen | null | undefined
-        if (content) page.current?.scrollTo({ y: offsetOf(content, at.place) - at.covered, animated: false })
+        if (!content) return
+        at.y = offsetOf(content, at.place) - at.covered
+        page.current?.scrollTo({ y: at.y, animated: false })
       },
     }
   }, [at, page])
-  useLeft<PagePlace>(name, () => { look(); return at.place }, place => { at.place = place; hold(WAITS_MS) }, part)
+  useLeft<PagePlace>(name, () => { stood(); return at.place }, place => { at.place = place }, part)
   useEffect(() => () => { for (const timer of [at.resting, at.holding]) if (timer) clearTimeout(timer) }, [at])
   return scrolls
 }
