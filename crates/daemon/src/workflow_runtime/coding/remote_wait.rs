@@ -2,9 +2,9 @@
 //! seconds apart, in an outage that was over a minute later, and then waited for a person who had nothing to fix.
 use std::time::Duration;
 use farcooler_core::local_time::moment;
-use farcooler_workflow::{Outcome, REMOTE_AWAY, REMOTE_REFUSED};
+use farcooler_workflow::{EffectKind, Outcome, StageKind, REMOTE_AWAY, REMOTE_REFUSED};
 use tokio::time::Instant;
-use super::{coding_landing::Unread, coding_verbs::pause, execution, Binding, Error, Exec};
+use super::{coding_landing::Unread, coding_verbs::pause, digest, durable, execution, Binding, Error, Exec, Result};
 
 /// How long a step keeps trying to read the remote before it stops.
 pub(in crate::workflow_runtime) const PATIENCE: Duration = Duration::from_secs(15 * 60);
@@ -61,6 +61,47 @@ impl Exec {
     pub(in crate::workflow_runtime) fn remote_wait<'a>(&'a self, binding: &'a Binding) -> RemoteWait<'a> {
         RemoteWait { exec: self, effect: &binding.effect.id, board: binding.workspace.parse().ok(), started: self.clock.now(),
             since_ms: self.clock_ms(), tries: 0, wait: FIRST_WAIT, line: None }
+    }
+
+    fn begun_path(&self, binding: &Binding, phase: &str) -> std::path::PathBuf {
+        self.root.join("receipts").join(format!("{}.begun-{phase}.json", digest(&binding.effect)))
+    }
+    fn record_begun(&self, binding: &Binding, phase: &str) -> Result<()> {
+        durable(&self.begun_path(binding, phase), &serde_json::to_vec(binding)?)
+    }
+    /// A Land starts, and has sent nothing. One started before this record existed never counts as unsent.
+    pub(in crate::workflow_runtime) fn record_land_unsent(&self, binding: &Binding) -> Result<()> { self.record_begun(binding, "unsent") }
+    /// Synced to disk before a Land moves any target, on a remote or here: from then on it may have landed.
+    pub(in crate::workflow_runtime) fn record_land_send(&self, binding: &Binding) -> Result<()> { self.record_begun(binding, "send") }
+    /// Whether a Land or CI step is proved to have sent and launched nothing, whatever stopped it: the runner, a cancel
+    /// during the wait for the remote, or a refusal. So it can be called stopped without an answer from the remote.
+    pub(in crate::workflow_runtime) fn never_began(&self, binding: &Binding) -> Result<bool> {
+        match binding.effect.kind {
+            // Its log is made before its process starts.
+            EffectKind::Execute(StageKind::Ci) => Ok(!self.process_log(binding).try_exists()? && !self.process_fact_recorded(binding)?
+                && !self.owner_path(binding).try_exists()?),
+            EffectKind::Execute(StageKind::Land) => {
+                if self.begun_path(binding, "send").try_exists()? { return Ok(false); }
+                let raw = match self.bytes(&self.begun_path(binding, "unsent")) {
+                    Ok(raw) => raw,
+                    Err(Error::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+                    Err(error) => return Err(error),
+                };
+                if serde_json::from_slice::<Binding>(&raw)? != *binding { return Err(Error::Refused("foreign landing pre-send record")); }
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
+    /// Note that a step which never began was refused, not cut short. The same refusal would meet it again, so it stays
+    /// where a person sees it instead of starting anew at every sweep.
+    pub(in crate::workflow_runtime) fn note_refused_unbegun(&self, binding: &Binding) {
+        let noted = self.never_began(binding).and_then(|unbegun| if unbegun { self.record_begun(binding, "refused") } else { Ok(()) });
+        if let Err(error) = noted { tracing::warn!(effect = %binding.effect.id, %error, "a refusal before the step began could not be noted"); }
+    }
+    /// Whether a step was cut short before it began, so it can start anew.
+    pub(in crate::workflow_runtime) fn cut_short_unbegun(&self, binding: &Binding) -> Result<bool> {
+        Ok(self.never_began(binding)? && !self.begun_path(binding, "refused").try_exists()?)
     }
 }
 

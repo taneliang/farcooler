@@ -715,6 +715,10 @@ impl Exec {
             && !self.unstarted_path(&original_binding).try_exists()? {
             self.settle_interrupted_native(&original_binding, None, false).await?;
         }
+        // A Land or CI step that ended while it waited for the remote left nothing to settle (ov-2329).
+        if self.never_began(&original_binding)? {
+            return Ok(Outcome::Stopped { operation: operation.into(), receipt: digest(&("never-began/v1", binding, &original_binding)) });
+        }
         // Reconcile the original facts even if Cancel fenced its Observe or a
         // crash lost its journal. Never execute it, and never infer that external
         // acceptance was undone. Box breaks the Stop -> original reconciliation
@@ -788,6 +792,11 @@ impl Exec {
         cancel: tokio::sync::watch::Receiver<bool>) -> Result<Outcome> {
         self.check_binding(workspace, binding)?;
         if let EffectKind::Stop { operation } = &binding.effect.kind { return self.stop_coding(binding, operation).await; }
+        let done = self.execute_stage(workspace, binding, cancel).await;
+        if done.is_err() { self.note_refused_unbegun(binding); }
+        done
+    }
+    async fn execute_stage(&self, workspace: &str, binding: &Binding, cancel: tokio::sync::watch::Receiver<bool>) -> Result<Outcome> {
         self.coding.as_ref().ok_or(Error::Refused("missing coding config"))?.validate()?;
         self.validate_item_definition(&self.state(workspace)?.ok_or(Error::Refused("missing workspace"))?.items[&binding.effect.item])?;
         let tree = self.tree(binding);
@@ -922,6 +931,7 @@ impl Exec {
                 }
             }
             StageKind::Land => {
+                self.record_land_unsent(binding)?;
                 self.verify_candidate(binding, &tree).await?;
                 let candidate = binding.effect.candidate.as_deref().ok_or(Error::Refused("missing landing candidate"))?;
                 // A direct land on this machine records itself by moving the local landing ref on from the base. A network
@@ -1143,7 +1153,8 @@ impl Exec {
         if matches!(kind, StageKind::Provision | StageKind::Build | StageKind::Check | StageKind::Review(_))
             && let Some(why) = self.why_unstarted(binding)? { return Ok(Outcome::SafeFailureBecause(why)); }
         // The runner stopped, or the step was cancelled, while the review's base was being read (ov-1787).
-        if self.review_never_launched(binding)? { return Ok(Outcome::Interrupted); }
+        // So for a Land or CI step during its wait for the remote (ov-2329).
+        if self.review_never_launched(binding)? || self.cut_short_unbegun(binding)? { return Ok(Outcome::Interrupted); }
         if matches!(kind, StageKind::Provision) && !self.git_settlement(binding).try_exists()? {
             if let Some(tree) = &binding.effect.tree {
                 // Older daemons refused this before touching the tree, but left no Unstarted receipt (ov-1122).

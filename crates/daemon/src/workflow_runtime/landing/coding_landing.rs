@@ -819,7 +819,10 @@ impl Exec {
     /// Push the candidate to the landing target, once, and keep what settles it. What the step comes to when the
     /// remote's silence, or a stop, ended it before anything was sent; `None` once it landed.
     pub(in crate::workflow_runtime) async fn land_remote(&self, binding: &Binding, cancelled: tokio::sync::watch::Receiver<bool>) -> Result<Option<Outcome>> {
-        let Some(identity) = self.coding.as_ref().and_then(|c| c.landing.as_ref()) else { return Ok(None) };
+        let Some(identity) = self.coding.as_ref().and_then(|c| c.landing.as_ref()) else {
+            self.record_land_send(binding)?;
+            return Ok(None);
+        };
         self.coding.as_ref().unwrap().validate()?;
         let candidate = binding.effect.candidate.as_deref().ok_or(Error::Refused("missing landing candidate"))?;
         let url = super::coding::landing_url(identity);
@@ -845,6 +848,8 @@ impl Exec {
         let log = self.remote_log(binding);
         let (argv, environment, exit) = if let Some(url) = url {
             self.stage_candidate(binding, candidate).await?;
+            if *cancelled.borrow() { return Ok(Some(Outcome::Interrupted)); }
+            self.record_land_send(binding)?;
             self.push_remote(url, identity, candidate, &log, cancelled.clone()).await?
         } else {
             let (program, environment) = self.git_environment().await?;
@@ -855,6 +860,7 @@ impl Exec {
                 "--no-follow-tags".into(), "--recurse-submodules=no".into(), "--signed=false".into(),
                 identity.repository.to_string_lossy().into_owned(), target];
             durable(&log, b"")?;
+            self.record_land_send(binding)?;
             let exit = self.local_push(&identity.repository, &argv, &environment, &log, cancelled.clone()).await?;
             (argv, environment, exit)
         };

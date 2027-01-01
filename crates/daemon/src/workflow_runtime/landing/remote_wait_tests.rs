@@ -444,6 +444,101 @@ async fn a_land_stopped_between_reads_after_its_push_is_settled_by_a_later_look(
     assert_eq!(sends(&r), 1);
 }
 
+/// Cancel `item` as its person does, then sweep until the stop has had time to settle.
+async fn cancelled(r: &mut Remote, item: &str) -> Phase {
+    command(&r.runtime, Command::Cancel { item: item.into(), reason: None });
+    sweep(r, 1..30).await;
+    phase_of(&r.runtime.state("w").unwrap().unwrap(), item).unwrap()
+}
+/// A Land or CI step begun by hand, and dropped or stopped once it waits for a remote that doesn't answer.
+async fn waiting_step(kind: &StageKind, killed: bool) -> (Remote, Binding) {
+    let (mut r, clock) = on_clock().await;
+    dropping(&r, ANY);
+    until_direct(&mut r, kind.clone()).await;
+    let binding = admitted(&r.runtime).await;
+    drop_calls(&r, AWAY);
+    let (stop, cancel) = tokio::sync::watch::channel(false);
+    let run = super::super::execution::WAIT_CLOCK.scope(std::sync::Arc::new(clock.clone()), r.runtime.execute_coding("w", &binding, cancel));
+    if killed {
+        tokio::select! {
+            outcome = run => panic!("{kind:?} didn't wait: {outcome:?}"),
+            () = clock.asleep(Duration::from_secs(2)) => {}
+        }
+    } else {
+        let (outcome, ()) = tokio::join!(run, async { clock.asleep(Duration::from_secs(2)).await; stop.send_replace(true); });
+        assert_eq!(outcome.unwrap(), Outcome::Interrupted, "{kind:?}");
+    }
+    (r, binding)
+}
+
+/// Nothing had begun, so the stop needs no answer from the remote, nor the remote itself (ov-2329 review).
+#[tokio::test]
+async fn a_land_or_ci_step_cancelled_while_it_waits_for_the_remote_ends_cancelled() {
+    for kind in [StageKind::Land, StageKind::Ci] {
+        for killed in [false, true] {
+            let (mut r, _) = waiting_step(&kind, killed).await;
+            let pushed = sends(&r);
+            assert_eq!(cancelled(&mut r, "one").await, Phase::Cancelled, "{kind:?}, killed: {killed}");
+            assert_eq!(sends(&r), pushed);
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_land_or_ci_step_whose_runner_was_killed_while_it_waited_for_the_remote_starts_again() {
+    for kind in [StageKind::Land, StageKind::Ci] {
+        let (mut r, _) = waiting_step(&kind, true).await;
+        drop_calls(&r, 0);
+        let state = until(&mut r.runtime, |s| matches!(s.items["one"].phase, Phase::Done | Phase::Failed | Phase::Uncertain)).await;
+        assert_eq!(state.items["one"].phase, Phase::Done, "{kind:?}: {:?}", state.items["one"].failure);
+        assert_eq!((outbox(&r.runtime, kind.clone()), sends(&r)), (2, 1), "{kind:?}: one push");
+    }
+}
+
+/// Killed as its push arrived, a Land may have landed: it is neither sent again nor called stopped.
+#[tokio::test]
+async fn a_land_killed_after_its_push_was_sent_is_never_started_again_or_called_stopped() {
+    let (mut r, clock) = on_clock().await;
+    dropping(&r, ANY);
+    until_direct(&mut r, StageKind::Land).await;
+    let binding = admitted(&r.runtime).await;
+    drop_on_arrival(&r, 0, AWAY);
+    {
+        let (_stop, cancel) = tokio::sync::watch::channel(false);
+        let run = super::super::execution::WAIT_CLOCK.scope(std::sync::Arc::new(clock.clone()), r.runtime.execute_coding("w", &binding, cancel));
+        tokio::select! {
+            outcome = run => panic!("the read after the push didn't wait: {outcome:?}"),
+            () = clock.asleep(Duration::from_secs(2)) => {}
+        }
+    }
+    // As if it was killed before the push's own receipt was written.
+    std::fs::remove_file(r.runtime.root.join("receipts").join(format!("{}.push-process.json", digest(&binding.effect)))).unwrap();
+    assert_eq!(sends(&r), 1);
+    sweep(&mut r, 1..30).await;
+    assert_eq!(r.runtime.state("w").unwrap().unwrap().items["one"].phase, Phase::Uncertain);
+    assert_ne!(cancelled(&mut r, "one").await, Phase::Cancelled);
+    assert_eq!((outbox(&r.runtime, StageKind::Land), sends(&r)), (1, 1));
+}
+
+/// A refusal met once the remote had answered isn't met again and again by starting the step anew, and can be cancelled.
+#[tokio::test]
+async fn a_land_or_ci_step_refused_before_it_began_is_not_started_again_and_can_be_cancelled() {
+    for kind in [StageKind::Land, StageKind::Ci] {
+        let (mut r, _clock) = on_clock().await;
+        until_direct(&mut r, kind.clone()).await;
+        // The target moves to a commit that doesn't hold the candidate.
+        let tree = adapters::git(&r.bare, &["rev-parse", "main^{tree}"]).await.unwrap();
+        let other = adapters::git(&r.bare, &["-c", "user.name=t", "-c", "user.email=t@t", "commit-tree", "-m", "other", &tree]).await.unwrap();
+        adapters::git(&r.bare, &["update-ref", "refs/heads/main", &other]).await.unwrap();
+        let pushed = sends(&r);
+        until(&mut r.runtime, |s| matches!(s.items["one"].phase, Phase::Done | Phase::Failed | Phase::Uncertain)).await;
+        sweep(&mut r, 1..30).await;
+        assert_eq!(r.runtime.state("w").unwrap().unwrap().items["one"].phase, Phase::Uncertain, "{kind:?}");
+        assert_eq!((outbox(&r.runtime, kind.clone()), sends(&r)), (1, pushed), "{kind:?}");
+        assert_eq!(cancelled(&mut r, "one").await, Phase::Cancelled, "{kind:?}");
+    }
+}
+
 #[tokio::test]
 async fn a_local_git_that_refuses_is_asked_again() {
     let r = remote("pass").await;
