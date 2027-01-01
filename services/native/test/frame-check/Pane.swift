@@ -69,6 +69,10 @@ public enum Fault: String {
   case stripless
   /// The same: a ticket read half-way is at its newest note once it is folded.
   case rewound
+  /// The same: folded, a swipe from the edge leaves the ticket open; or the page takes none at all (run 53053690202).
+  case unedged, unswiped
+  /// The same: a ticket that is scrolled says its old place for two reads more, and then one on the way.
+  case trailing
   /// The same: its split view has no columns, as in run 53007262125.
   case empty
   /// To XCTest the app is upright, whichever way its window is.

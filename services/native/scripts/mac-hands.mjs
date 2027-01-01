@@ -218,18 +218,28 @@ export async function hands({ launch, ask, call, until, sleep, fail, out, second
     for (const title of ['Copy Key', 'Copy Title']) if (!items.some(item => item.title === title)) throw new Error(`the menu has no ${title}: ${items.map(item => item.title).join(', ')}`)
     return { row, items }
   }
+  /// A click for a menu is no press of its row. In two columns what it opens is beside the list, which looks the same but for that.
+  const notOpened = async (was, two) => {
+    await sleep(seconds.settle)
+    if (two ? beside() !== was : pageUp()) throw new Error('the row opened too, as the menu closed')
+  }
   /// A row's menu, by each of the two clicks, and what it copies.
   const rowMenus = async (step, where) => {
+    const two = !where
     await step(`a right-click opens a row’s menu${where}`, async () => {
+      const was = two && beside()
       const { row, items } = await openMenu('right', `right-click-menu${where && '-narrow'}`)
       ask('pasteboard', 'text', 'nothing copied')
       press('left', items.find(item => item.title === 'Copy Key'))
       await expect(() => `Copy Key copied “${clipboard()}”, not ${keyOf(row)}`, () => clipboard() === keyOf(row))
+      await notOpened(was, two)
     })
     await step(`a control-click opens a row’s menu${where}`, async () => {
+      const was = two && beside()
       await openMenu('control', `control-click-menu${where && '-narrow'}`)
       await key('escape')
       await expect('Escape did not close the menu', () => !menuItems().length)
+      await notOpened(was, two)
     })
   }
   /// An arrow, and what is beside the list once it has come.

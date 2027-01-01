@@ -139,6 +139,9 @@ public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteract
 
   public func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
     let entries = self.entries
+    // Now, and once the click under way has reached everyone: which of them hears of it first isn't said.
+    takeBackPress(from: self)
+    DispatchQueue.main.async { [weak self] in if let self { takeBackPress(from: self) } }
     return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
       UIMenu(children: entries.map { entry in
         UIAction(title: entry["label"] ?? "") { _ in

@@ -23,11 +23,12 @@ const WORKSPACES = { '⌘1': 'w2', '⌘3': 'w3', '⌃⌘]': 'w3', '⌃⌘[': 'w2
 
 /// `dead`: what does nothing, by a chord, or `right`, `control`, `drop`, `drop-on-chat` or `double`; `rows`: a Board with none;
 /// `too-far`: ⌘[ goes to the chat; `too-far-beside`: from two columns alone, where Escape is no command, as in run 53101244585;
-/// `eaten`: read-only words keep Escape; `tabs`: ⌃⌘] is the tab bar's.
+/// `eaten`: read-only words keep Escape; `tabs`: ⌃⌘] is the tab bar's;
+/// `held`: a control-click presses the row too, which opens as the menu closes (run 53076514347).
 function mac(dead = []) {
   let s
   const notes = [], taken = []
-  const fresh = screen => ({ chat: screen === 'orchestrator', list: 'Board', width: 1280, opened: null, cursor: null, seen: null, page: null, palette: null, menu: null, focus: null, text: '', search: '', files: [], undo: [], clipboard: '', open: true })
+  const fresh = screen => ({ chat: screen === 'orchestrator', list: 'Board', width: 1280, opened: null, cursor: null, seen: null, page: null, palette: null, menu: null, held: null, focus: null, text: '', search: '', files: [], undo: [], clipboard: '', open: true })
   const line = (role, frame, ...words) => ({ role, frame, words })
   const entries = () => s.palette.spaces ? ['Second', 'Third'] : ['Chat', 'Needs you', 'Board', 'Landings', 'Home, ⌃⌘4', 'Settings…', 'Second']
   const covered = () => s.width < 760 && (s.opened !== null || s.page !== null)
@@ -65,7 +66,11 @@ function mac(dead = []) {
     const at = hit(x, y)
     if (!at) return
     const row = KEYS.findIndex(key => at.words[0] === idOf(key))
-    if (kind === 'right' || kind === 'control') { if (row >= 0 && !dead.includes(kind)) s.menu = row; return }
+    if (kind === 'right' || kind === 'control') {
+      if (row >= 0 && !dead.includes(kind)) s.menu = row
+      if (row >= 0 && kind === 'control' && dead.includes('held')) s.held = row
+      return
+    }
     if (row >= 0) s.opened = row
     else if (at.words.includes('pane-box')) s.focus = 'box'
     else if (at.role === 'AXTextArea') { s.focus = 'text'; s.selected = kind === 'double' && !dead.includes('double') ? 'paragraph' : null }
@@ -95,7 +100,10 @@ function mac(dead = []) {
     if (chord === '⌃⌘]' && dead.includes('tabs')) { s.list = LISTS[LISTS.indexOf(s.list) + 1]; return }
     if (chord === 'escape' && s.focus === 'text' && !s.palette && s.menu === null && dead.includes('eaten')) { s.focus = null; return }
     if (WORKSPACES[chord]) notes.push({ what: 'key: pressed', id: `key ${chord}` })
-    if (s.menu !== null) { if (chord === 'escape') s.menu = null; return }
+    if (s.menu !== null) {
+      if (chord === 'escape') { s.menu = null; s.opened = s.held ?? s.opened; s.held = null }
+      return
+    }
     if (s.palette) {
       if (chord === 'escape') s.palette = null
       else if (chord === 'down') s.palette.chosen = Math.min(entries().length - 1, s.palette.chosen + 1)
@@ -181,6 +189,11 @@ test('an app that does each thing passes, with a picture of each', async () => {
 test('each thing that does not work fails by its name, and the rest are still tried', async () => {
   const failed = await tried(mac(['right', 'drop', 'double', '⌃⌘3', '⌘,']))
   assert.deepEqual(failed.map(text => text.split(': ')[1]), ['a dropped file is attached to a message', 'a selected word is copied', 'a right-click opens a row’s menu, in one column', 'a right-click opens a row’s menu', '⌃⌘1 to ⌃⌘4 go to the lists', '⌘, opens Settings and ⌘[ goes back'])
+})
+
+test('a control-click that opens the row as well fails by name, and not as Return', async () => {
+  const failed = await tried(mac(['held']))
+  assert.deepEqual(failed.map(text => text.split(' [')[0]), ['', ', in one column'].reverse().map(where => `hands: a control-click opens a row’s menu${where}: the row opened too, as the menu closed`))
 })
 
 test('a new-line key that does nothing fails, though the box has a label', async () => {

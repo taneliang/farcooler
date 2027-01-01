@@ -463,6 +463,7 @@ final class FrameTests: XCTestCase {
       at?.tap()
       return at != nil
     }
+    func onShow(_ id: String) -> Bool { app.descendants(matching: .any).matching(identifier: id).allElementsBoundByIndex.contains { $0.isHittable } }
     func typed(_ what: String) {
       step("read what is typed")
       let box = found("pane-box")
@@ -478,6 +479,18 @@ final class FrameTests: XCTestCase {
       return all(tree).filter { $0.label.hasPrefix("Note ") && $0.frame.maxY > tree.frame.minY + 20 && $0.frame.minY < tree.frame.maxY }
         .min { $0.frame.minY < $1.frame.minY }.flatMap { Int($0.label.dropFirst(5).prefix { $0.isNumber }) }
     }
+    /// The same once it has been the same twice, a second apart: a scroll goes on by itself, and run 53053690202 read the place
+    /// before it had moved. `from` is what a scroll that has begun no longer says.
+    func rested(from old: Int? = nil) -> Int? {
+      var was = note()
+      for _ in 0..<8 {
+        Thread.sleep(forTimeInterval: 1)
+        let now = note()
+        if now == was, now == nil || now != old { return now }
+        was = now
+      }
+      return was
+    }
     /// Pulls the ticket down to older notes, and says which is then at its top.
     func half() -> Int? {
       let newest = note()
@@ -486,9 +499,8 @@ final class FrameTests: XCTestCase {
         let box = found("ticket-activity").frame
         let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: box.midX - app.frame.minX, dy: box.minY + box.height * 0.2 - app.frame.minY))
         for _ in 0..<2 { from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: box.height * 0.6)), withVelocity: .default, thenHoldForDuration: 0.3) }
-        Thread.sleep(forTimeInterval: 1)
       }
-      let was = note()
+      let was = rested(from: newest)
       if was == nil || was == newest { miss("the ticket read half-way, its notes did not move from \(newest.map(String.init) ?? "none")") }
       return was == newest ? nil : was
     }
@@ -496,7 +508,7 @@ final class FrameTests: XCTestCase {
     var lost: [String] = []
     func reads(_ was: Int?, _ when: String) {
       guard let was else { return }
-      let now = note()
+      let now = rested()
       print("typed: the ticket, \(when), is read from note \(now.map(String.init) ?? "none"), and was from \(was)")
       if !(now.map { abs($0 - was) <= 1 } ?? false) { lost.append("\(when), from note \(was) to \(now.map(String.init) ?? "none")") }
     }
@@ -518,6 +530,16 @@ final class FrameTests: XCTestCase {
     reads(place, "folded or turned")
     swipeBack()
     try see("a swipe back")
+    // The app's own has the system's swipe. The same one went back in ov-2274's trial, folded, with the system's bar
+    // (run 52968823091): one that does nothing is the app's fault. Which swipes it takes is said, and the system's Back goes on.
+    if shipped, !onShow(row), onShow("ticket-activity") {
+      miss("a swipe from the left edge, \(duo ? "folded" : second), which left the ticket open")
+      across(0.3, 0.9)
+      try see("a swipe back from the middle")
+      let back = onShow(row)
+      print("typed: \(duo ? "folded" : second), a swipe from the page's middle \(back ? "goes back" : "does nothing either")")
+      if !back, tap("BackButton") { try see("the system's Back") }
+    }
     // Where the swipe did nothing, our own Back, which only the walk with one bar has.
     if tap("split-back") { try see("our own Back") }
     if !tap(row), shipped { miss("a tap on \(row) after the way back, which is not on show") }

@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { execFile, execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after, test } from 'node:test'
@@ -18,6 +19,8 @@ import { boardRead } from '../src/fixture.ts'
 const app = resolve(import.meta.dirname, '..')
 const require = createRequire(import.meta.url)
 const exec = promisify(execFile)
+/// Each walk's log has its own: two runs of this on one machine heard each other's.
+const freePort = () => new Promise(done => { const s = createServer().listen(0, () => { const { port } = s.address(); s.close(() => done(port)) }) })
 const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-split-'))
 after(() => rmSync(scratch, { recursive: true, force: true }))
 
@@ -189,24 +192,27 @@ test('the UI test goes back from a ticket with the chat closed, and a step that 
   writeFileSync(join(scratch, 'said.json'), JSON.stringify({ thread: [], lines: [], answers: [], question: '' }))
   const env = { ...process.env, PATH: `${join(app, 'test/frame-check/bin')}:${process.env.PATH}`, FC_SAID: join(scratch, 'said.json'), FC_TURN_SECONDS: '0.2' }
   execFileSync(script, ['build', tests], { env, stdio: ['ignore', 'ignore', 'inherit'] })
-  const walk = async (name, size, port, more = {}) => {
+  const walk = async (name, size, more = {}) => {
     const out = join(scratch, `ios-${name}`), poses = join(scratch, `poses-${name}`)
     mkdirSync(poses)
-    const { code = 0, stdout } = await exec(script, ['split', 'App.app', tests, out, size], { env: { ...env, FC_POSES: poses, FC_LOCAL_PORT: String(port), ...more }, maxBuffer: 1 << 26 }).catch(error => error)
+    const { code = 0, stdout } = await exec(script, ['split', 'App.app', tests, out, size], { env: { ...env, FC_POSES: poses, FC_LOCAL_PORT: String(await freePort()), ...more }, maxBuffer: 1 << 26 }).catch(error => error)
     const steps = bars => JSON.parse(readFileSync(join(out, `${size}-split-${bars}.json`), 'utf8'))
     return { code, stdout, steps, table: readFileSync(join(out, 'split.md'), 'utf8'), out }
   }
-  const [duo, phone, ipad, shut, mute, hung, own, stripless, rewound, asked, empty, stale] = await Promise.all([
-    walk('duo', 'duo', 18921), walk('phone', 'phone', 18922), walk('ipad', 'ipad-13', 18923),
-    walk('shut', 'phone', 18924, { FC_PANE: 'unopened' }), walk('mute', 'phone', 18925, { FC_PANE: 'mute', FC_LIMITS: 'said=1' }),
+  const [duo, phone, ipad, shut, mute, hung, own, stripless, rewound, asked, empty, stale, unedged, unswiped, trailing] = await Promise.all([
+    walk('duo', 'duo'), walk('phone', 'phone'), walk('ipad', 'ipad-13'),
+    walk('shut', 'phone', { FC_PANE: 'unopened' }), walk('mute', 'phone', { FC_PANE: 'mute', FC_LIMITS: 'said=1' }),
     // As native.yml walks a device, and its fourth picture never comes.
-    walk('hung', 'duo', 18926, { FC_BARS: 'one', FC_KEEP: '1', FC_SECONDS: '600', FC_HANG: 'picture:duo:4', FC_LIMITS: 'picture=2' }),
+    walk('hung', 'duo', { FC_BARS: 'one', FC_KEEP: '1', FC_SECONDS: '600', FC_HANG: 'picture:duo:4', FC_LIMITS: 'picture=2' }),
     // The app as it ships (ov-2285), and with a strip that goes with the hidden list.
-    walk('own', 'duo', 18927, { FC_BARS: 'app' }), walk('stripless', 'duo', 18928, { FC_BARS: 'app', FC_PANE: 'stripless' }),
+    walk('own', 'duo', { FC_BARS: 'app' }), walk('stripless', 'duo', { FC_BARS: 'app', FC_PANE: 'stripless' }),
     // A ticket that is at its newest note once folded; and an iPad asked for the system's columns.
-    walk('rewound', 'duo', 18929, { FC_BARS: 'app', FC_PANE: 'rewound' }), walk('asked', 'ipad-13', 18930, { FC_BARS: 'system' }),
+    walk('rewound', 'duo', { FC_BARS: 'app', FC_PANE: 'rewound' }), walk('asked', 'ipad-13', { FC_BARS: 'system' }),
     // Columns with nothing in them; and XCTest's own box for the app, which doesn't turn with it.
-    walk('empty', 'duo', 18931, { FC_BARS: 'app', FC_PANE: 'empty' }), walk('stale', 'duo', 18932, { FC_BARS: 'app', FC_PANE: 'stale' }),
+    walk('empty', 'duo', { FC_BARS: 'app', FC_PANE: 'empty' }), walk('stale', 'duo', { FC_BARS: 'app', FC_PANE: 'stale' }),
+    // A swipe back that does nothing from the edge, or anywhere; and a scroll that is read before it rests.
+    walk('unedged', 'duo', { FC_BARS: 'app', FC_PANE: 'unedged' }), walk('unswiped', 'duo', { FC_BARS: 'app', FC_PANE: 'unswiped' }),
+    walk('trailing', 'duo', { FC_BARS: 'app', FC_PANE: 'trailing' }),
   ])
   for (const { code, stdout } of [duo, phone, ipad]) assert.equal(code, 0, stdout)
   const at = (walked, bars, step) => { const { said } = walked.steps(bars).find(found => found.step === step); return [said.folded, said.open, said.chat] }
@@ -250,6 +256,15 @@ test('the UI test goes back from a ticket with the chat closed, and a step that 
   assert.match(stale.table, /the window is 951 by 669, and to XCTest the app is 669 by 951/)
   assert.match(stale.table, /the list's edge, held 6 points past it, went from 320 to 415/)
   assert.doesNotMatch(stale.table, /not taken/)
+
+  // Folded, a swipe that leaves the ticket open fails by that alone: the system's Back goes on from there, and the run says which swipes work.
+  for (const [walked, middle] of [[unedged, 'goes back'], [unswiped, 'does nothing either']]) {
+    assert.equal(walked.code, 1, walked.stdout)
+    assert.match(readFileSync(join(walked.out, 'duo-split-app.log'), 'utf8'), /error: XCTAssertTrue failed - not taken: a swipe from the left edge, folded, which left the ticket open\n/)
+    assert.match(walked.table, new RegExp(`typed: folded, a swipe from the page's middle ${middle}\\n`))
+  }
+  assert.equal(trailing.code, 0, trailing.stdout)
+  assert.match(trailing.table, /the ticket, folded or turned, is read from note 49, and was from 49\n/)
 
   assert.equal(shut.code, 1)
   assert.match(shut.stdout, /split both: at 'a ticket opened', no ticket is open/)

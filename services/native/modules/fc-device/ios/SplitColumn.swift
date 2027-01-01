@@ -9,6 +9,8 @@ import UIKit
 ///   at any width: narrow, it hid the list and left no way back to it (ov-2274). So the split view is told that it is
 ///   compact exactly when the app has one column, and then it is one.
 /// - The bar that Split.Host puts over the column is hidden: the pages have the system's own, with the search in it.
+/// - The column's own stack has one page and nothing to go back to, so it takes no swipe back: the stack of the pages is
+///   inside it, and has its own. Folded, a swipe from the edge did nothing (run 53053690202).
 /// - `foot` is what the strip takes at the column's foot, so that its list ends clear of it.
 /// - `fold` is what a display that is partly folded asks for between the columns.
 public class SplitColumn: ExpoView {
@@ -33,6 +35,8 @@ public class SplitColumn: ExpoView {
     if window != nil { find() }
     if let column = column {
       if !column.isNavigationBarHidden { column.setNavigationBarHidden(true, animated: false) }
+      column.interactivePopGestureRecognizer?.isEnabled = false
+      if #available(iOS 26.0, *) { column.interactiveContentPopGestureRecognizer?.isEnabled = false }
       let now = column.additionalSafeAreaInsets
       if abs(now.bottom - CGFloat(foot)) > 0.5 || abs(now.left - CGFloat(fold)) > 0.5 {
         column.additionalSafeAreaInsets = UIEdgeInsets(top: now.top, left: CGFloat(fold), bottom: CGFloat(foot), right: now.right)

@@ -2,7 +2,8 @@
 /// The edges, the divider, dragging and hiding are the system's, and which page is there is the model's (place.ts).
 ///
 /// With one column everything is in the list's, as on a phone: the system's Back and its swipe are that stack's own, and
-/// the other column is empty and out of sight. So folding makes nothing of the list again. How many columns there are is
+/// the other column is empty and out of sight. The split view's own swipe, which brings a hidden list, is off then, so that a swipe
+/// from the edge is Back's alone. So folding makes nothing of the list again. How many columns there are is
 /// `appLayoutOf`'s to say, and SplitColumn.swift has UIKit follow it.
 
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
@@ -42,7 +43,7 @@ export function SplitColumns({ two, width, fold, foot, alone, list, open, onHidd
   const changed = useCallback(({ nativeEvent: { nextDisplayMode } }: { nativeEvent: { nextDisplayMode: string } }) => onHidden(nextDisplayMode === 'secondaryOnly'), [onHidden])
   return (
     <View style={styles.fill} collapsable={false}>
-      <Split.Host ref={host} columnMetrics={metrics} preferredDisplayMode="oneBesideSecondary" preferredSplitBehavior="tile" topColumnForCollapsing="primary" onDisplayModeWillChange={changed}>
+      <Split.Host ref={host} columnMetrics={metrics} preferredDisplayMode="oneBesideSecondary" preferredSplitBehavior="tile" presentsWithGesture={two} topColumnForCollapsing="primary" onDisplayModeWillChange={changed}>
         <Split.Column><View style={styles.fill} collapsable={false}>{list}{SplitColumn && <SplitColumn two={two} foot={alone ? 0 : foot} fold={0} style={styles.none} />}</View></Split.Column>
         <Split.Column><View style={styles.fill} collapsable={false}>{two && open}{SplitColumn && <SplitColumn two={two} foot={alone ? foot : 0} fold={fold} style={styles.none} />}</View></Split.Column>
       </Split.Host>
