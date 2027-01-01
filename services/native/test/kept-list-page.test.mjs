@@ -1,6 +1,7 @@
 // The app's one list in Chrome (ov-2224; test/keptlist/page.tsx): read while its box gets taller, as a ticket's Activity
 // is while iOS's large title shrinks, a list `fromStart` isn't moved. At rest under a header while its window is made
 // wider and taller, as a Mac's is (ov-2305; test/keptlist/rest.tsx), it is at rest still.
+// In two workspaces' places (ov-2246; test/keptlist/spaces.tsx), each has its own.
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -39,4 +40,20 @@ test('a list at rest under a header while its window grows, in Chrome', { skip: 
   assert.equal(why, undefined)
   // Wider, then taller: back at its start both times. What the person scrolls after that stays.
   assert.deepEqual(said.read, [0, 0, 300])
+})
+
+test('a list in two workspaces\' places, in Chrome', { skip: !chrome && !process.env.CI && `no ${CHROME}` }, async t => {
+  const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-keptspaces-'))
+  after(() => rmSync(scratch, { recursive: true, force: true }))
+  const built = join(scratch, 'export')
+  await expoExport(['export:embed', '--platform', 'web', '--entry-file', 'test/keptlist/spaces.tsx', '--dev', 'false'], built, { share: true })
+  const page = join(built, 'page.html')
+  writeFileSync(page, '<!doctype html><style>body { margin: 0 }</style><body><script src="page.js"></script>')
+  const { said, why } = await openPage(page, { until: heard => heard.find(({ type }) => type === 'walked' || type === 'failed'), seconds: 60 })
+  assert.equal(why, undefined)
+
+  await t.test('each is where it was left, and none where another was', () => assert.deepEqual(said.switched, [820, 0, 300]))
+  await t.test('what the system scrolled as it turned isn\'t kept as its place', () => assert.deepEqual(said.turned, [300, { line: 'a 7', into: 0.5 }]))
+  // The quarter of row 10 that is under the top of the view: 410 of the content, less the view's 400.
+  await t.test('an inverted one is as far into its row as it was', () => assert.equal(said.inverted, 10))
 })

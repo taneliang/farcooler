@@ -160,6 +160,8 @@ test('a row in a conversation with little on show shows no more of itself at a n
   // With more of it on show, its share, and so in any other list.
   assert.equal(edgeOf(grown, resized(all, placeAt(all, 160), wide, narrow, true)), 220)
   assert.equal(edgeOf(grown, resized(all, place, wide, narrow, false)), 160)
+  // Kept from before as a share alone, which says nothing of how little that was.
+  assert.equal(resized(all, { line: 'note', through: 0.25, into: 0, past: 0, lines }, undefined, narrow, true).into, 55)
 })
 
 test('a row being read that opens, closes or grows stays under its title, and one that wraps to a new width stays at its line', () => {

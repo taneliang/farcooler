@@ -15,7 +15,7 @@ export function SpotAt({ app: { place: { spot, read }, workspace }, list, ticket
       const open = Object.values(read().spaces[workspace]?.lists ?? {}).map(({ open }) => open).find(open => { const page = open && pageOf(open); return page?.kind === 'ticket' && page.id === ticket })
       return open ? spot(workspace, open.item) : null
     }
-    return { had: () => of()?.had() ?? null, keep: where => of()?.keep(where) }
+    return { of: workspace, had: () => of()?.had() ?? null, keep: where => of()?.keep(where) }
   }, [spot, read, workspace, list, ticket])
   return <SpotHere.Provider key={`${workspace} ${list ?? ticket}`} value={kept}>{children}</SpotHere.Provider>
 }

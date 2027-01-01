@@ -5,5 +5,6 @@ import { createContext } from 'react'
 
 import type { Spot } from '@farcooler/glacier-core/select/navigation'
 
-export interface SpotKept { had(): Spot | null; keep(spot: Spot | null): void }
+/// `of` is the workspace: a list's page is the same in each, and what one leaves there isn't for another's to take (left-at.ts).
+export interface SpotKept { of: string; had(): Spot | null; keep(spot: Spot | null): void }
 export const SpotHere = createContext<SpotKept | null>(null)

@@ -131,3 +131,21 @@ The folded, iPhone, Android and open pictures further up are from before this, a
   chat's name is whole. Those checks fail on the build before. `shell-shots.mjs` fails in the same three cases, and in Android's look
   in "turning the window" too, all of them on the build before as well.
 - `npm test`: the 19 tests of `sign.test.mjs` and `sign-proof.test.mjs` fail on this computer, whose kernel gives `bwrap` no namespace. They fail the same on main. The rest pass.
+
+## After the rebase onto ov-2341 and ov-2348
+
+Main's lists now undo a scroll that the system made before a turn. Joined with this ticket's places, three things were wrong. Each failed in the new test first
+(`test/keptlist/spaces.tsx`, in Chrome) and passes now:
+
+- A list took the place that the other workspace's list had just left on the same page, and lost its own. A place left is now its workspace's.
+- A scroll of the system's that a turn undid was still kept as the workspace's place.
+- The chat or an Activity left part-way through a row came back at that row's edge.
+
+Run again on this base: the types, `npm test` and `nav-walk.mjs` in both looks.
+
+- `npm test`: only the same 19 of `sign.test.mjs` and `sign-proof.test.mjs` fail, as above.
+- `nav-walk.mjs`: 355 of 356 walks but the timed ones pass. The one that fails, in Android's look, is "A ticket read half-way" on an iPhone on its side. It fails the same
+  on main without this ticket: the Activity is 62 points high there, and the walk scrolls it to where no numbered line shows. The walk is left as it is.
+- "Ten switches" passes at every size in both looks, mostly 11 to 40 ms. With a load of 20 on 12 cores some took up to 377 ms. The foldable in Android's look failed
+  all three tries twice, and passed when run again, at 18 to 39 ms.
+- `duo-shots.mjs` and the other picture scripts were not run again, and the pictures are from before this rebase.

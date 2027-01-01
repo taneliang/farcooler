@@ -108,6 +108,7 @@ export interface Drawn { width: number; height: number }
 /// the place is as far through them. In an `inverted` list a place counts from the row's foot, and its top is the far edge.
 /// Of a row in an inverted list that has little on show, those points stay and not the share: wrapped to more lines, more of it would
 /// show, and it would be the first that is read where the next one was (ov-2341).
+/// A place kept from before (spots.ts) is a share alone, with no points to go by: `tall` is 0, and it is as far through its row.
 /// Not for a row that is stood for by another: its height says nothing of where the place is.
 export function resized(rows: Rows, place: Place, was: Drawn | undefined, is: Drawn, inverted: boolean): Place {
   if (!is.height || !markOf(rows, place)?.own) return place
@@ -116,8 +117,8 @@ export function resized(rows: Rows, place: Place, was: Drawn | undefined, is: Dr
     return { ...place, into, through: into / is.height, read: undefined }
   }
   const read = place.read ?? { tall: place.through ? place.into / place.through : was?.height ?? 0, into: place.into }
-  const into = inverted && read.into < LITTLE && read.into <= read.tall / 2 ? Math.min(is.height, read.into) : place.through * is.height
-  return { ...place, into, through: into / is.height, read }
+  const into = inverted && read.tall && read.into < LITTLE && read.into <= read.tall / 2 ? Math.min(is.height, read.into) : place.through * is.height
+  return { ...place, into, through: into / is.height, read: read.tall ? read : undefined }
 }
 
 /// Whether every row before `place` has been drawn, so where it is now is known and no guess.

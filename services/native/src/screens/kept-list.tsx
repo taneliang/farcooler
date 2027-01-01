@@ -131,6 +131,8 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
     // As it is laid out this moment, which `onLayout` doesn't say in a browser. 0 is one that isn't shown, or the first, whose place is known.
     top: line => cells.get(line)?.offsetTop || undefined }
 
+  /// Its place, for the next time its workspace comes on show.
+  const keep = useCallback(() => kept.current?.keep(at.place && { line: at.place.line, into: at.place.through }), [at])
   /// The place at an offset: the row at the top of the view, below what covers it. An inverted list's top is its far edge.
   const take = useCallback((offset: number) => {
     at.offset = offset
@@ -138,8 +140,8 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
     at.past = Math.max(0, offset - (at.total - at.height))
     at.resting = at.inverted ? offset <= 2 : offset <= 2 - at.covered
     at.place = at.resting ? null : placeAt(at.rows, at.inverted ? offset + at.height - at.over : offset + at.covered)
-    kept.current?.keep(at.place && { line: at.place.line, into: at.place.through })
-  }, [at])
+    keep()
+  }, [at, keep])
   /// Back to the place that stood before the scrolls of the last moment, which no finger made. A list that was at rest stays where it is.
   const stood = useCallback(() => {
     const since = performance.now() - STOOD_MS, was = at.lately.find(({ until }) => until > since)
@@ -220,13 +222,13 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
     at.resting = true
     at.place = null
     at.lately = []
-    kept.current?.keep(null)
+    keep()
     // One hidden, as under the page that this press of its tab closed, has its scroll back only as it has a size again.
     at.owed = at.hidden
     if (at.hidden || at.moving) return
     at.offset = -at.covered
     list.current?.scrollToOffset({ offset: -at.covered, animated: false })
-  }, [at, release])
+  }, [at, release, keep])
   const top = useContext(ListTop), topped = useRef(top)
   useEffect(() => {
     if (topped.current === top) return
@@ -263,10 +265,11 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
   }, useCallback((place: Place) => {
     log?.('given', { line: place.line })
     Object.assign(at, { place, resting: false, turned: true })
+    keep()
     setComing(true)
     keepWhole()
     if (!at.away) hold()
-  }, [at, keepWhole, hold, log]))
+  }, [at, keep, keepWhole, hold, log]), spot?.of)
   useLayoutEffect(() => { log?.('made') }, [log])
   // Before it is drawn. Where it scrolls as it goes, meanwhile and as it comes is the system's doing and not the person's.
   useLayoutEffect(() => {
@@ -334,6 +337,8 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
       if (width !== at.width) at.wrap = null
       if (at.width && width !== at.width) {
         stood()
+        // What the system scrolled was kept as its place meanwhile.
+        keep()
         at.turned = true
         keepWhole()
       }

@@ -246,6 +246,7 @@ export function usePlace({ source, glacier, workspace, listed, columns, beside =
   }), [act, go, move, askOf])
   /// Where a list, a page or the chat is scrolled to, kept for the next time it is made.
   const spot = useCallback((workspace: string, what: 'chat' | Place | Item): SpotKept => ({
+    of: workspace,
     had: () => {
       const space = held.read().spaces[workspace]
       if (!space) return null
