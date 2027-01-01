@@ -251,8 +251,9 @@ public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteract
 /// whatever the row is made of. A drop interaction is any view's to have, a window's too ("Any instance or subclass of
 /// UIView can act as a drop destination":
 /// https://developer.apple.com/documentation/uikit/making-a-view-into-a-drop-destination), and on Mac Catalyst a window's
-/// is how Shiny's controls take files (https://shinylib.net/controls/file-drop/). The same page says a deeper view that
-/// is willing has the drop first, as the message box's text view does here.
+/// is how Shiny's controls take files (https://shinylib.net/controls/file-drop/). Shiny, a third party, also says UIKit
+/// gives a drop to the deepest view willing to take it, which would be why the message box's text view still has its own.
+/// Apple doesn't confirm that (it says nothing on nested views), so don't rely on it as documented behaviour.
 private final class WindowDrop: NSObject, UIDropInteractionDelegate {
   static let shared = WindowDrop()
   /// The chat the file is over now.
