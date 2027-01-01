@@ -267,7 +267,14 @@ class App {
   space = id => this.does(`the workspace ${NAMES[id]}`, () => this.on(`workspace-${id}`).tap(), s => model.tapWorkspace(s, id))
   full = () => this.does('full screen', () => this.on('chat-full').tap(), model.fullScreen)
   sideways = step => this.does(`the strip swiped ${step > 0 ? 'left' : 'right'}`, () => this.drag('strip-chat', -step * 110, null, 8, 'x'), s => model.swipeStrip(s, step))
-  hold = () => this.does('the strip held', () => this.press('strip-chat', 700), model.holdStrip)
+  hold = async () => {
+    await this.does('the strip held', () => this.press('strip-chat', 700), model.holdStrip)
+    const at = await this.page.evaluate(() => {
+      const strip = [...document.querySelectorAll('[data-testid="strip-card"]')].find(n => n.getClientRects().length && n.checkVisibility({ visibilityProperty: true })).getBoundingClientRect(), menu = document.querySelector('[data-testid="strip-menu-card"]').firstElementChild.getBoundingClientRect()
+      return { left: menu.left - strip.left, gap: strip.top - menu.bottom }
+    })
+    assert.ok(Math.abs(at.left) <= 1 && at.gap >= 4 && at.gap <= 12, `the menu is over the strip, from its start: ${JSON.stringify(at)}`)
+  }
   pick = id => this.does(`${NAMES[id]} in the strip's menu`, () => this.on(`pick-${id}`).tap(), s => model.pickWorkspace(s, id))
   async press(id, ms) {
     const { x, y, height } = await this.on(id).boundingBox()

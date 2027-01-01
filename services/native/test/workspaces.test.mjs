@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { MemoryRunner } from '../../glacier-core/src/protocol/memory.ts'
-import { agentIds } from '../../glacier-core/src/select/agents.ts'
+import { agentIds, agentOfTicket } from '../../glacier-core/src/select/agents.ts'
 import { boardView } from '../../glacier-core/src/select/board.ts'
 import { avatarOf, chatRows, elsewhere, sameRows, timeOf, unreadAt } from '../../glacier-core/src/select/chats.ts'
 import { writesHeld } from '../../glacier-core/src/select/kept.ts'
@@ -137,12 +137,15 @@ test('a workspace left stays as a copy: its words are there the moment it is ope
   t.mock.timers.tick(60_000)
   const lines = () => threadView('o-a', 'a')(store.read()).lines.filter(line => line.startsWith('a-r'))
   assert.equal(store.read().topics['thread:o-a'].status, 'aside')
-  assert.equal(lines().length, NEWEST, 'the newest of it')
-  assert.equal(lines().at(-1), `a-r${NEWEST + 49}`)
+  assert.equal(lines().length, 0, 'and is nowhere meanwhile')
   assert.equal(writesHeld(store.read()), false, 'and it holds no answer up')
   // Said meanwhile, and not heard.
   runner.push({ kind: 'thread', terminal: 'o-a' }, { row: { put: [row('a', 999, 'while away')] } })
-  // Opened again: the words are there before the runner has said anything.
+  // Opened again: the words are there before the runner has said anything, or any screen has asked.
+  glacier.comesBack('a')
+  assert.equal(lines().length, NEWEST, 'the newest of it')
+  assert.equal(lines().at(-1), `a-r${NEWEST + 49}`)
+  assert.equal(orchestratorTerminal(store.read(), 'a'), 'o-a')
   topicsOf('a').forEach(topic => sync.want(topic))
   assert.equal(lines().length, NEWEST)
   await settle()
@@ -155,6 +158,85 @@ test('a workspace left stays as a copy: its words are there the moment it is ope
   stop()
   t.mock.timers.tick(60_000)
   assert.equal(store.read().topics['thread:t-a'], undefined)
+  glacier.dispose()
+})
+
+const agent = (id, more = {}) => ({ id, v: 1, terminal: `t-${id}`, label: 'Claude', glyph: 'run', rank: 1, ...more })
+/// The store after `b` has shown for so long that `a` is put aside.
+async function awayFromA(t, agents) {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const runner = busy(), glacier = nativeGlacier(runner), { store, sync } = glacier
+  for (const [workspace, put] of Object.entries(agents)) runner.push({ kind: 'agents', workspace }, { agent: { put } })
+  const leave = topicsOf('a').map(topic => sync.want(topic))
+  await settle()
+  leave.forEach(stop => stop())
+  for (const topic of topicsOf('b')) sync.want(topic)
+  await settle()
+  t.mock.timers.tick(60_000)
+  assert.equal(store.read().topics['agents:a'].status, 'aside')
+  return { runner, glacier, store, sync }
+}
+
+test('an agent that closes is gone at once, whatever a workspace put aside has of it', async t => {
+  // A ticket moved to b, whose agent's terminal stays in a (ov-2114).
+  const x = agent('x', { workspace: 'a', ticket: 'T' }), topic = { kind: 'ticketAgents', ticket: 'T' }
+  const { runner, glacier, store, sync } = await awayFromA(t, { a: [x] })
+  runner.push(topic, { agent: { put: [x] } })
+  const stop = sync.want(topic)
+  await settle()
+  assert.equal(agentOfTicket('T')(store.read()), 'x')
+  runner.push(topic, { agent: { drop: ['x'] } })
+  await settle()
+  assert.equal(agentOfTicket('T')(store.read()), null)
+  glacier.comesBack('a')
+  assert.equal(agentOfTicket('T')(store.read()), null, 'nor is it back with a')
+  assert.ok(agentIds(store.read(), 'a').includes('agent-a'))
+  stop()
+  glacier.dispose()
+})
+
+test('a ticket opened after its agent closed unheard shows none, though a copy has it', async t => {
+  const { runner, glacier, store, sync } = await awayFromA(t, { a: [agent('x', { workspace: 'a', ticket: 'T' })] })
+  runner.push({ kind: 'agents', workspace: 'a' }, { agent: { drop: ['x'] } })
+  sync.want({ kind: 'ticketAgents', ticket: 'T' })
+  await settle()
+  assert.equal(agentOfTicket('T')(store.read()), null)
+  glacier.dispose()
+})
+
+test('an agent of no workspace that closes leaves every list, and the lists as they are written down', async t => {
+  const z = agent('z'), both = { a: [z], b: [z] }
+  const { runner, glacier, store, sync } = await awayFromA(t, both)
+  let text = null
+  const source = { status: { state: 'live' }, workspace: 'b', workspaces: [{ id: 'a' }, { id: 'b' }], onStatus: () => () => {} }
+  const had = { v: 1, workspace: 'b', workspaces: source.workspaces, topics: { 'agents:a': { at: 3, changes: store.held('agents:a') } } }
+  const kept = keeper({ store, source, had, write: now => { text = now }, forget() {}, now: () => 5, after: () => () => {} })
+  kept.flush()
+  assert.ok(agentIds(store.read(), 'b').includes('z'))
+  assert.match(text, /"t-z"/)
+  runner.push({ kind: 'agents', workspace: 'b' }, { agent: { drop: ['z'] } })
+  await settle()
+  assert.ok(!agentIds(store.read(), 'b').includes('z'))
+  kept.flush()
+  assert.doesNotMatch(text, /"t-z"/)
+  assert.equal(readKept(text).topics['agents:a'].at, 3, 'and its copy is no newer for it')
+  kept.stop()
+  // Read again from its copy, a is told too, though the runner hasn't answered for it yet.
+  sync.want({ kind: 'agents', workspace: 'a' })
+  assert.ok(!agentIds(store.read(), 'a').includes('z'))
+  glacier.dispose()
+})
+
+test('a relaunch drops from every copy what the runner no longer has', async () => {
+  const runner = busy(), glacier = nativeGlacier(runner), { store, sync } = glacier
+  const put = [agent('z')], topics = Object.fromEntries(['a', 'b'].map(id => [`agents:${id}`, { at: 1, changes: { agent: { put } } }]))
+  restore(store, { v: 1, workspace: 'a', workspaces: [], topics })
+  assert.deepEqual(agentIds(store.read(), 'a'), ['z'])
+  sync.want({ kind: 'agents', workspace: 'a' })
+  await settle()
+  assert.ok(!agentIds(store.read(), 'a').includes('z'))
+  glacier.comesBack('b')
+  assert.ok(!agentIds(store.read(), 'b').includes('z'))
   glacier.dispose()
 })
 
@@ -174,12 +256,15 @@ test('the next launch has every workspace\'s chat at once, and only the one on s
   const next = nativeGlacier(new MemoryRunner())
   restore(next.store, lists)
   const state = next.store.read()
-  for (const id of ['a', 'b']) assert.ok(threadView(orchestratorTerminal(state, id), id)(state).lines.includes(`${id}-r1`), id)
+  const words = (state, id) => threadView(orchestratorTerminal(state, id), id)(state).lines.includes(`${id}-r1`)
+  assert.deepEqual([words(state, 'a'), words(state, 'b')], [true, false])
   assert.deepEqual(['agents:a', 'agents:b', 'thread:o-b'].map(key => state.topics[key].status), ['resyncing', 'aside', 'aside'])
   assert.equal(writesHeld(state), true)
   next.store.topic('agents:a', { status: 'live', cursor: 'c' })
   next.store.topic('needs', { status: 'live', cursor: 'c' })
   assert.equal(writesHeld(next.store.read()), false)
+  next.comesBack('b')
+  assert.ok(words(next.store.read(), 'b'), 'a switch to the other shows its words at once')
   // One that the runner no longer names leaves nothing.
   source.workspaces = [{ id: 'a' }]
   kept.flush()
@@ -198,8 +283,8 @@ test('each workspace opens as it was left, after the app was closed', () => {
   s = scrolledIn(tapRow(tapTab(toWork(s), 'board'), { kind: 'ticket', id: 'a-1' }), 'a', 'board', { line: 'a-7', into: 0.25 })
   s = searches(type(s, 'chat', 'secret words'), 'a', 'relay')
   s = scrolledIn(tapWorkspace(s, 'b'), 'b', 'chat', { line: 'b-r3', into: 0.5 })
-  const write = new PlacesKeeper(kept).keeps('r1')
-  write({ full: true, spaces: s.spaces, pins: ['b'], tabs: { a: 'done' } })
+  const write = new PlacesKeeper(kept).keeps('r1', 'w')
+  write({ full: true, spaces: s.spaces, pins: ['b'], tabs: { a: 'done' } }, true)
   assert.doesNotMatch(kept.said(), /secret/, 'the words are the drafts\' to keep')
 
   const had = new PlacesKeeper(kept).of('r1')
@@ -212,23 +297,51 @@ test('each workspace opens as it was left, after the app was closed', () => {
   assert.deepEqual(new PlacesKeeper(kept).of('r2'), NO_PLACES, 'another runner\'s are its own')
 })
 
+test('an app opened and closed before the runner has named its workspaces loses none of their places', () => {
+  const kept = shelf(), tabs = {}, pins = []
+  let s = launch({ workspaces: ['a', 'b'], last: 'a', columns: 1 })
+  s = scrolledIn(tapWorkspace(tapRow(tapTab(toWork(s), 'board'), { kind: 'ticket', id: 'a-1' }), 'b'), 'b', 'chat', { line: 'b-r3', into: 0.5 })
+  new PlacesKeeper(kept).keeps('r1', 'w')({ full: false, spaces: s.spaces, pins, tabs }, true)
+  const was = JSON.stringify(new PlacesKeeper(kept).of('r1').spaces)
+  // Offline, it stands on no workspace's name, or on the last one's alone.
+  const open = last => { const places = new PlacesKeeper(kept); return { write: places.keeps('r1', 'w'), nav: launch({ workspaces: [last], last, columns: 1, kept: places.of('r1') }) } }
+  for (const last of ['w', 'a']) {
+    const { write, nav } = open(last)
+    write({ full: false, spaces: nav.spaces, pins, tabs }, false)
+    // It opens on the chat, whatever was up as it was left, and what was opened is counted from there.
+    const has = JSON.parse(JSON.stringify(new PlacesKeeper(kept).of('r1').spaces)), had = JSON.parse(was)
+    had.a.level = has.a.level
+    had.a.lists.board.open.nth = has.a.lists.board.open.nth
+    assert.deepEqual(has, had, last)
+  }
+  // What was done meanwhile in the one that shows is kept.
+  const { write, nav } = open('a')
+  write({ full: false, spaces: searches(nav, 'a', 'relay').spaces, pins, tabs }, false)
+  const had = new PlacesKeeper(kept).of('r1').spaces
+  assert.deepEqual([had.a.typed, had.b.chat], [{ search: 'relay' }, { line: 'b-r3', into: 0.5 }])
+  // Once they are named, one that is gone goes.
+  const named = namedNow(nav, ['a'], 'a', 'w', had)
+  write({ full: false, spaces: named.spaces, pins, tabs }, true)
+  assert.deepEqual(Object.keys(new PlacesKeeper(kept).of('r1').spaces), ['a'])
+})
+
 test('kept places are the account\'s, go at Sign Out, and nothing that can\'t be read stops the app', () => {
   const kept = shelf(), places = new PlacesKeeper(kept)
   places.claim('me')
-  const write = places.keeps('r1'), now = { full: false, spaces: {}, pins: ['a'], tabs: {} }
-  write(now)
+  const write = places.keeps('r1', 'w'), now = { full: false, spaces: {}, pins: ['a'], tabs: {} }
+  write(now, true)
   places.claim('me')
   assert.deepEqual(places.of('r1').pins, ['a'])
   places.claim('other')
   assert.deepEqual(places.of('r1'), NO_PLACES)
-  write({ ...now, pins: ['b'] })
+  write({ ...now, pins: ['b'] }, true)
   assert.deepEqual(places.of('r1'), NO_PLACES, 'what was on its way for the first account is dropped')
   places.forget()
   assert.equal(kept.said(), '')
   for (const text of ['{', 'null', '[]', '{"v":1,"runners":{"r1":{"spaces":{"a":{"place":"needs"}},"pins":[]}}}', '{"v":1,"runners":{"r1":{"pins":3}}}']) assert.deepEqual(new PlacesKeeper(shelf(text)).of('r1').spaces, {}, text)
   const locked = new PlacesKeeper({ get() { throw new Error('locked') }, set() { throw new Error('locked') } })
   assert.deepEqual(locked.of('r1'), NO_PLACES)
-  locked.keeps('r1')(now)
+  locked.keeps('r1', 'w')(now, true)
 })
 
 test('a list of workspaces that comes again in the same order moves nothing, and a new one has its own place', () => {

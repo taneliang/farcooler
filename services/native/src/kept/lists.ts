@@ -15,7 +15,6 @@
 
 import type { Changes, Topic } from '@farcooler/glacier-core/protocol/messages'
 import { keptCursor } from '@farcooler/glacier-core/select/kept'
-import { orchestratorTerminal } from '@farcooler/glacier-core/select/thread'
 import type { Store } from '@farcooler/glacier-core/store/store'
 
 import type { Space } from '../runner/link'
@@ -64,8 +63,10 @@ export function restore(store: Store, lists: KeptLists): void {
   const shown = new Set(keysOf(lists.workspace, lists.topics))
   store.batch(() => {
     for (const [key, { at, changes }] of Object.entries(lists.topics)) {
-      store.replace(key, changes)
-      store.topic(key, { status: shown.has(key) ? 'resyncing' : 'aside', cursor: keptCursor(at), more: null })
+      store.putAside(key, changes, keptCursor(at))
+      if (!shown.has(key)) continue
+      store.reopen(key)
+      store.topic(key, { status: 'resyncing' })
     }
   })
 }
@@ -132,15 +133,16 @@ export function keeper(deps: KeeperDeps): { flush(): void; stop(): void } {
     const state = store.read()
     const now = deps.now()
     const take = (key: string, as = (held: Changes): Changes => held): void => {
-      const changes = state.topics[key]?.status === 'live' ? store.held(key) : null
-      if (changes) topics[key] = { at: now, changes: as(changes) }
+      const status = state.topics[key]?.status, was = topics[key], changes = status === 'live' || (status === 'aside' && was) ? store.held(key) : null
+      // A copy is as old as it was, without what has gone since.
+      if (changes) topics[key] = { at: status === 'live' ? now : was.at, changes: as(changes) }
     }
     keys(workspace).forEach(key => take(key))
     // One left a moment ago is still read, and its last words are written with the rest. One left before has them written.
     const stays = new Set(keys(workspace))
     for (const { id } of [{ id: workspace }, ...source.workspaces]) {
       take(`agents:${id}`)
-      take(`thread:${orchestratorTerminal(state, id) ?? ''}`, brief)
+      take(`thread:${seatIn(id, topics) ?? ''}`, brief)
       others(id, topics).forEach(key => stays.add(key))
     }
     // The rest goes: another workspace's Board, and all of one that the runner no longer names.

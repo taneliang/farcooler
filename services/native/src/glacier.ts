@@ -4,9 +4,11 @@
 /// screens/ and components/ draw the DOM.
 
 import type { Changes, Sends, Topic } from '@farcooler/glacier-core/protocol/messages'
+import { topicKey } from '@farcooler/glacier-core/protocol/messages'
 import type { Transport } from '@farcooler/glacier-core/protocol/transport'
 import type { Glacier } from '@farcooler/glacier-core/select/hooks'
 import { writesHeld } from '@farcooler/glacier-core/select/kept'
+import { orchestratorTerminal } from '@farcooler/glacier-core/select/thread'
 import { initialState, Store } from '@farcooler/glacier-core/store/store'
 import { Actions } from '@farcooler/glacier-core/sync/actions'
 import { Clock } from '@farcooler/glacier-core/sync/clock'
@@ -49,19 +51,20 @@ const noPictures: Save = () => Promise.reject(new Error('unsupported'))
 
 /// What of a workspace stays once another is on show (ov-2246), so that it is there at once as it is opened again: its
 /// lists, and the newest of its chat. Another thread, such as an agent's, goes.
-export const keepsOf = (store: Pick<Store, 'read'>) => (topic: Topic): ((held: Changes) => Changes) | null => {
+export const keepsOf = (store: Pick<Store, 'read' | 'held'>) => (topic: Topic): ((held: Changes) => Changes) | null => {
   switch (topic.kind) {
     case 'chats': case 'agents': case 'landings': return held => held
     case 'board': return topic.tab ? null : held => held
     case 'thread': {
-      const state = store.read()
-      return [...state.server.agent.byId.values()].some(({ orchestrator, terminal }) => orchestrator && terminal === topic.terminal) ? held => newest(held, NEWEST) : null
+      // Its Agents list may have been put aside just before it.
+      const { topics } = store.read(), lists = Object.keys(topics).filter(key => key.startsWith('agents:'))
+      return lists.some(key => store.held(key)?.agent?.put?.some(({ orchestrator, terminal }) => orchestrator && terminal === topic.terminal)) ? held => newest(held, NEWEST) : null
     }
     default: return null
   }
 }
 
-export function nativeGlacier(transport: Transport, feel: (what: Felt) => void = () => {}, save: Save = noPictures): Glacier & { onAnswer(listener: (need: string) => void): () => void; connected(live: boolean): void; dispose(): void } {
+export function nativeGlacier(transport: Transport, feel: (what: Felt) => void = () => {}, save: Save = noPictures): Glacier & { onAnswer(listener: (need: string) => void): () => void; connected(live: boolean): void; comesBack(workspace: string): void; dispose(): void } {
   const store = new Store(initialState())
   const sync = new Sync(store, transport, { files: new Files(transport, pictureKeeper(save)) as unknown as Files, keeps: keepsOf(store) })
   // While a kept list is on show, nothing is written (ov-2207).
@@ -88,6 +91,16 @@ export function nativeGlacier(transport: Transport, feel: (what: Felt) => void =
     const { refused } = store.read().ui
     if (refused.some(each => !each.code)) store.ui({ refused: refused.filter(each => each.code) })
   }
+  /// `workspace` is about to show: what was put aside of it is back, and read again, before anything draws it. The
+  /// screens' own reads come a moment after, well within the time that a topic nobody reads stays open.
+  const comesBack = (workspace: string): void => {
+    const back = (topic: Topic): void => { if (store.read().topics[topicKey(topic)]?.status === 'aside') sync.want(topic)() }
+    store.batch(() => {
+      for (const kind of ['agents', 'board', 'landings'] as const) back({ kind, workspace })
+      const terminal = orchestratorTerminal(store.read(), workspace)
+      if (terminal) back({ kind: 'thread', terminal })
+    })
+  }
   const onAnswer = (listener: (need: string) => void): (() => void) => { actions.answers.add(listener); return () => { actions.answers.delete(listener) } }
-  return { store, sync, actions, clock, onAnswer, connected, dispose() { sync.dispose(); clock.dispose() } }
+  return { store, sync, actions, clock, onAnswer, connected, comesBack, dispose() { sync.dispose(); clock.dispose() } }
 }

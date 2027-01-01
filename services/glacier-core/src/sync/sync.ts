@@ -154,7 +154,10 @@ export class Sync {
     open.generation++
     open.paging = null
     if (open.topic.kind === 'board' && open.topic.tab) this.reads.set(open.opening = new Set(), scopeOf(key))
-    this.store.topic(key, { status: cursor === null && this.store.read().topics[key] ? 'resyncing' : 'opening' })
+    this.store.batch(() => {
+      this.store.reopen(key)
+      this.store.topic(key, { status: cursor === null && this.store.read().topics[key] ? 'resyncing' : 'opening' })
+    })
     open.close = this.transport.open(open.topic, cursor, message => this.hear(key, message))
   }
 
@@ -178,16 +181,13 @@ export class Sync {
     }, this.linger)
   }
 
-  /// Nobody reads `open` any more: it goes from the store, or stays there as a copy.
+  /// Nobody reads `open` any more: it goes from the store, or leaves a copy there.
   private putAway(key: string, { topic }: Open): void {
     const { status, cursor } = this.store.read().topics[key] ?? {}
     const keep = typeof cursor === 'string' ? this.keeps(topic) : null, held = keep && this.store.held(key)
     if (!keep || !held) return this.store.release(key)
-    this.store.batch(() => {
-      this.store.replace(key, keep(held))
-      // Already a copy: it is as old as it was.
-      this.store.topic(key, { status: 'aside', cursor: status === 'live' ? asideCursor(this.now()) : cursor, more: null, partial: undefined })
-    })
+    // Already a copy: it is as old as it was.
+    this.store.putAside(key, keep(held), status === 'live' ? asideCursor(this.now()) : cursor!)
   }
 
   /// `open`'s first page is in, or no longer coming.

@@ -46,6 +46,12 @@ The work: before, after, and the strip's long press.
 ![Upright](shots/upright-work-light.png)
 ![Upright, dark](shots/upright-work-dark.png)
 
+The strip's menu where the strip is beside a rail and a sidebar, and both lists of names at the largest text:
+
+![Rail](shots/menu-rail.png)
+![Sidebar](shots/menu-wide.png)
+![Largest text](shots/largest.png)
+
 A row swiped:
 
 ![Pin](shots/swipe.png)
@@ -59,6 +65,15 @@ A row swiped:
 - **Android's Back** goes from the chat to Workspaces, and from there out of the app.
 - **With two columns the app opens on the chat beside Workspaces.** The full-screen button gives the chat the whole display, and that is remembered.
 
+## After the first review
+
+- **A copy put aside is out of the state until its workspace is opened.** It had counted as a list still being read, so an
+  agent that closed stayed on show as running. A copy also loses whatever an open list says has gone, as does what iOS has on disk.
+- **An app closed before the runner names its workspaces keeps every kept place.** It had written the one it stood on over the rest.
+- **The strip's menu is placed by the strip that was held,** and is no wider. iOS 26 lays out its own accessory, so there
+  the finger's place is used if the measured one doesn't hold it. **Not seen on iOS.**
+- **From 1.5 times the usual text, a name has lines of its own,** with the time under it, and the menu's names wrap.
+
 ## What isn't instant
 
 - **A workspace never opened on this device** needs one read.
@@ -69,6 +84,7 @@ A row swiped:
 ## What was run
 
 - `nav-walk.mjs`: every walk passes, in both looks.
+- `every-screen.mjs`'s `workspaces` and `strip-menu` screens, and all of it at the largest text on iOS's look: names whole, and the menu on the strip.
 - `duo-shots.mjs`'s chat, `every-screen.mjs`'s Home and Plan, `slide-walk.mjs`, `split-walk.mjs` and `failed-screen-shots.mjs` pass.
 - `shell-shots.mjs` fails in "a failed Stop", "the conversation" and one iPhone Duo case. It fails in the same three on main.
 - `npm test`: the 19 tests of `sign.test.mjs` and `sign-proof.test.mjs` fail on this computer, whose kernel gives `bwrap` no namespace. They fail the same on main. The rest pass.

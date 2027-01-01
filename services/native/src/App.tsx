@@ -160,7 +160,7 @@ function Main({ loaded, runner, tap, address, kept, sample }: Started & { addres
   const { workspace, read, talks } = place
   usePlaceLog(place.nav)
   useRunnerLog(source, glacier, workspace)
-  useKeepPlaces(keeps, read, place.nav, pins, tabs)
+  useKeepPlaces(keeps, read, place.nav, pins, tabs, listed, spaces.told)
   useChatRead(glacier, workspace, talks)
   const { newKey, onKeySeen } = useWanted(tap, place, useCallback((to: string | null) => setTabs(was => ({ ...was, [to ?? read().at ?? workspace]: null })), [setTabs, read, workspace]))
   const app: Wired = { loaded, runner, tap, address, connection, newKey, onKeySeen, pages, clock, workspace, spaces, frame, place, boardTabs }

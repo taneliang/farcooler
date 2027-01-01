@@ -124,8 +124,8 @@ test('a list already read stays however long nobody looks at it while the runner
   assert.deepEqual(held(), ['live', 1])
   release()
   t.mock.timers.tick(30_000)
-  // Put aside: what it said stays, for when someone looks again (ov-2246), and the runner is no longer asked.
-  assert.deepEqual(held(), ['aside', 1])
+  // Put aside: out of the state, with a copy for when someone looks again (ov-2246), and the runner is no longer asked.
+  assert.deepEqual([...held(), store.held('board:w').ticket.put.length], ['aside', 0, 1])
   // Nobody came back to it: put aside a linger after the connection.
   sync.want(board)()
   await settle()
@@ -135,6 +135,6 @@ test('a list already read stays however long nobody looks at it while the runner
   t.mock.timers.tick(29_999)
   assert.deepEqual(held(), ['live', 1])
   t.mock.timers.tick(1)
-  assert.deepEqual(held(), ['aside', 1])
+  assert.deepEqual([...held(), store.held('board:w').ticket.put.length], ['aside', 0, 1])
   glacier.dispose()
 })

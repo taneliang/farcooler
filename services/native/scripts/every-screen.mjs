@@ -46,6 +46,29 @@ const origin = `http://127.0.0.1:${server.address().port}`
 const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {})
 const failures = []
 
+/// A long press on the strip, by a finger.
+async function holdStrip(page) {
+  const { x, y, width, height } = await page.getByTestId('strip-chat').filter({ visible: true }).boundingBox(), cdp = await page.context().newCDPSession(page)
+  const touch = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
+  await touch('touchStart', [{ x: x + width / 3, y: y + height / 2 }])
+  await page.waitForTimeout(700)
+  await touch('touchEnd', [])
+  await page.getByTestId('strip-menu-card').waitFor()
+}
+/// Workspaces' names whole, and the strip's menu over the strip, from its start.
+const namesFaults = (page, names) => page.evaluate(names => {
+  const shown = id => [...document.querySelectorAll(`[data-testid="${id}"]`)].find(n => n.getClientRects().length && n.checkVisibility({ visibilityProperty: true }))
+  const all = [...document.querySelectorAll(`[data-testid^="${names}"]`)], found = all.length < 2 ? ['no names'] : []
+  for (const n of all) if (n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1 && getComputedStyle(n).webkitLineClamp !== 'none') found.push(`a name is cut: ${n.textContent}`)
+  const card = shown('strip-menu-card')
+  if (card) {
+    const menu = card.firstElementChild.getBoundingClientRect(), strip = shown('strip-card').getBoundingClientRect(), gap = strip.top - menu.bottom
+    if (Math.abs(menu.left - strip.left) > 1 || gap < 4 || gap > 12) found.push(`the menu is from ${menu.left} and ${gap} over a strip from ${strip.left}`)
+    if (menu.top < 0 || menu.right > strip.right + 1) found.push('the menu is past the window, or the strip')
+  }
+  return found
+}, names)
+
 /// The words of each that say it is drawn, and what to press first.
 const SCREENS = {
   home: { at: 'home', has: 'home-list' }, plan: { at: 'plan', has: 'plan-list' }, needs: { at: 'needs' }, board: { at: 'board', has: 'board-list' }, landings: { at: 'landings', has: 'landings-list' },
@@ -59,6 +82,9 @@ const SCREENS = {
   ...Object.fromEntries(['home', 'plan'].flatMap(at => [['side', [667, 375]], ['wide', [1280, 800]]].map(([name, size]) => [`${at}-${name}`, { at, has: `${at}-list`, size }]))),
   // Two columns, so a list at its narrowest (ov-2272): an open iPhone Duo on its side and upright.
   ...Object.fromEntries(['board', 'needs', 'landings'].flatMap(at => [['duo', [951, 669]], ['duo-upright', [669, 951]]].map(([name, size]) => [`${at}-${name}`, { at, has: at === 'needs' ? 'column-list' : `${at}-list`, size }]))),
+  // Workspaces, and the strip's menu of them (ov-2246), which is by the strip wherever the window has that.
+  workspaces: { at: 'orchestrator', has: 'pane-box', press: page => page.getByTestId('to-workspaces').tap(), names: 'name-' },
+  ...Object.fromEntries([['', undefined], ['-rail', [768, 1024]], ['-wide', [1280, 800]]].map(([name, size]) => [`strip-menu${name}`, { at: 'board', has: 'board-list', size, press: holdStrip, names: 'menu-name-' }])),
   runner: { at: 'runner' }, account: { at: 'account' }, device: { at: 'home', has: 'home-list', press: page => page.getByTestId('home-Device').tap() },
 }
 
@@ -144,7 +170,7 @@ const toEnd = page => page.evaluate(() => {
 
 async function screens(colorScheme) {
   const phone = look === 'android' ? [360, 800] : [390, 844]
-  for (const [name, { at, has, press, size: [width, height] = phone }] of Object.entries(SCREENS)) {
+  for (const [name, { at, has, press, names, size: [width, height] = phone }] of Object.entries(SCREENS)) {
     if (!only.test(name)) continue
     const context = await browser.newContext({ viewport: { width, height }, colorScheme, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })
     try {
@@ -159,6 +185,7 @@ async function screens(colorScheme) {
       const file = `${look}-${text}-${name}-${colorScheme}`
       await page.screenshot({ path: join(out, `${file}.png`) })
       const found = await faults(page)
+      if (names) found.push(...await namesFaults(page, names))
       if (name === 'ticket-changes' || name === 'ticket-file') found.push(...await changesFaults(page))
       if (await toEnd(page)) {
         await page.waitForTimeout(300)

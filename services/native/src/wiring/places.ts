@@ -5,6 +5,7 @@ import { useEffect, useRef } from 'react'
 import { AppState } from 'react-native'
 
 import type { Nav } from '@farcooler/glacier-core/select/navigation'
+import { WORKSPACE } from '../fixture'
 import { NO_PLACES, type Places } from '../places/keep'
 import { places } from '../places/native'
 
@@ -14,19 +15,20 @@ export const placesOf = (runner: string): Places => { try { return places.of(run
 /// How often the model is looked at: a list says how far it is scrolled without a word to anyone else (place.ts's `spot`).
 const LOOK_MS = 2000
 
-export function useKeepPlaces(runner: string | null, read: () => Nav, nav: Nav, pins: readonly string[], tabs: Places['tabs']): void {
-  const now = useRef({ pins, tabs })
-  now.current = { pins, tabs }
+/// `listed` is every workspace in Workspaces, and `told` whether the runner has said so in this run.
+export function useKeepPlaces(runner: string | null, read: () => Nav, nav: Nav, pins: readonly string[], tabs: Places['tabs'], listed: readonly string[], told: boolean): void {
+  const now = useRef({ pins, tabs, listed, told })
+  now.current = { pins, tabs, listed, told }
   const write = useRef<(() => void) | null>(null)
   useEffect(() => {
     if (runner === null) return
-    const keep = places.keeps(runner)
-    let was: { nav: Nav; pins: unknown; tabs: unknown } | null = null
+    const keep = places.keeps(runner, WORKSPACE)
+    let was: { nav: Nav; pins: unknown; tabs: unknown; all: boolean } | null = null
     const look = (): void => {
-      const nav = read(), { pins, tabs } = now.current
-      if (was?.nav === nav && was.pins === pins && was.tabs === tabs) return
-      was = { nav, pins, tabs }
-      keep({ full: nav.full, spaces: nav.spaces, pins, tabs })
+      const nav = read(), { pins, tabs, listed, told } = now.current, all = told && listed.length > 0 && listed.every(id => nav.spaces[id])
+      if (was?.nav === nav && was.pins === pins && was.tabs === tabs && was.all === all) return
+      was = { nav, pins, tabs, all }
+      keep({ full: nav.full, spaces: nav.spaces, pins, tabs }, all)
     }
     write.current = look
     const timer = setInterval(look, LOOK_MS), sub = AppState.addEventListener('change', state => { if (state !== 'active') look() })
@@ -36,5 +38,5 @@ export function useKeepPlaces(runner: string | null, read: () => Nav, nav: Nav, 
   useEffect(() => {
     const soon = setTimeout(() => write.current?.(), 300)
     return () => clearTimeout(soon)
-  }, [nav, pins, tabs])
+  }, [nav, pins, tabs, told])
 }

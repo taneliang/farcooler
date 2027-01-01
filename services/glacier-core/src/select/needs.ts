@@ -47,11 +47,17 @@ const askedInChat = (need: Entity<'need'>, workspace: string): boolean =>
 export const ownQuestion = (state: State, need: Entity<'need'>, workspace: string): boolean =>
   askedInChat(need, workspace) && need.terminal === orchestratorTerminal(state, workspace)
 
+/// Whether the Agents list of `workspace` has been read, and is in the state: one put aside isn't.
+export const agentsHere = ({ topics }: State, workspace: string): boolean => {
+  const { status, cursor } = topics[`agents:${workspace}`] ?? {}
+  return typeof cursor === 'string' && status !== 'aside'
+}
+
 /// Whether `need` may be the orchestrator's own: an agent asked it with no ticket, and the Agents list of `workspace`,
 /// which is read only while that is on show, isn't here to say which agent. Until it is, the question is no row and no
 /// count, and nothing opens it by itself.
 const unsure = (state: State, need: Entity<'need'>, workspace: string): boolean =>
-  askedInChat(need, workspace) && typeof state.topics[`agents:${workspace}`]?.cursor !== 'string'
+  askedInChat(need, workspace) && !agentsHere(state, workspace)
 
 const isRow = (state: State, need: Entity<'need'>, workspace: string): boolean => !unsure(state, need, workspace) && !ownQuestion(state, need, workspace)
 

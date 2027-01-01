@@ -4,7 +4,7 @@
 /// No React Native here: the Node tests run this.
 
 import { gone, launch, needsNow, sent, type as typed, workspacesNow, type Item, type Nav } from '@farcooler/glacier-core/select/navigation'
-import { waitingIn } from '@farcooler/glacier-core/select/needs'
+import { agentsHere, waitingIn } from '@farcooler/glacier-core/select/needs'
 import { pageOf } from '@farcooler/glacier-core/select/ticket'
 import type { State } from '@farcooler/glacier-core/store/store'
 
@@ -13,7 +13,7 @@ export const needsRead = (was: State | null, now: State): boolean =>
   !was || was.server.need !== now.server.need || was.topics.needs !== now.topics.needs
 /// Whether what waits may read differently: that, or an Agents list was read, or let go, or has another orchestrator.
 const waitsMoved = (s: Nav, was: State | null, now: State): boolean =>
-  !was || needsRead(was, now) || was.server.agent !== now.server.agent || s.order.some(id => typeof was.topics[`agents:${id}`]?.cursor !== typeof now.topics[`agents:${id}`]?.cursor)
+  !was || needsRead(was, now) || was.server.agent !== now.server.agent || s.order.some(id => agentsHere(was, id) !== agentsHere(now, id))
 
 /// The workspaces there are, in Workspaces' order. `nameless` stood for the connection's (`workspace`) until the runner named
 /// any (workspace.ts): what was done there is that one's. One that is there for the first time is as it was `kept`, and one

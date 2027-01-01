@@ -9,8 +9,8 @@
 /// drawn over the page, so the strip must leave it its room: without, an Android phone had it behind the bar and its Home
 /// button (ov-2327).
 
-import { useMemo, useContext, useRef, useState, type ReactNode } from 'react'
-import { Animated, PanResponder, Platform, Pressable, StyleSheet, View, type GestureResponderHandlers } from 'react-native'
+import { useMemo, useContext, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react'
+import { Animated, PanResponder, Platform, Pressable, StyleSheet, View, type GestureResponderEvent, type GestureResponderHandlers } from 'react-native'
 import { SafeAreaView } from 'react-native-screens/experimental'
 
 import { seatOf } from '@farcooler/glacier-core/select/agents'
@@ -30,6 +30,7 @@ import { space, useTheme } from '../shared/theme'
 import { Gripped, Lift } from './slide'
 import type { Wired } from './stack'
 import { STRIP, STRIP_ROOM } from './strip-room'
+import { stripHeld } from './strip-held'
 
 /// The system draws it.
 export const ACCESSORY = Platform.OS === 'ios' && parseInt(String(Platform.Version), 10) >= 26
@@ -40,10 +41,17 @@ export const useCount = (workspace: string): number => useSelector(useMemo(() =>
 export type StripProps = Pick<Wired, 'loaded' | 'workspace' | 'place' | 'spaces'>
 
 /// `small` is its place in a bar that has shrunk: the line alone.
-export function Strip({ loaded: { words }, workspace, place: { toChat, ask, hold, next }, spaces: { rows }, small = false }: StripProps & { small?: boolean }): ReactNode {
+export function Strip({ loaded: { words }, workspace, place: { toChat, ask, hold, next }, spaces: { rows }, small = false, card }: StripProps & { small?: boolean; /** Ours, where it is in one. */ card?: RefObject<ComponentRef<typeof View> | null> }): ReactNode {
   const t = useTheme()
   const lift = useContext(Lift)
   const many = rows.length > 1, { x, touches } = useSideways(many, next)
+  const line = useRef<ComponentRef<typeof View>>(null)
+  const held = (at?: GestureResponderEvent): void => {
+    stripHeld.view = card?.current ?? line.current
+    stripHeld.card = !!card
+    stripHeld.finger = at ? { x: at.nativeEvent.pageX, y: at.nativeEvent.pageY } : null
+    hold()
+  }
   const said = useSelector(useMemo(() => {
     const seat = seatOf(workspace), line = stripLine()
     return state => seat(state)?.line ?? line(state, orchestratorTerminal(state, workspace))
@@ -51,8 +59,8 @@ export function Strip({ loaded: { words }, workspace, place: { toChat, ask, hold
   return (
     <Gripped grip={lift} testID="strip" style={styles.strip}>
       <Animated.View {...touches} style={[styles.sways, { transform: [{ translateX: x }] }]}>
-      <Pressable testID="strip-chat" onPress={toChat} onLongPress={many ? hold : undefined} accessibilityActions={many ? SIDEWAYS : undefined}
-        onAccessibilityAction={({ nativeEvent: { actionName } }) => actionName === 'all' ? hold() : next(actionName === 'next' ? 1 : -1)} accessibilityRole="button" accessibilityLabel={`${words.orchestrator}: ${said}`} android_ripple={t.ripple ? { color: t.ripple } : undefined}
+      <Pressable ref={line} testID="strip-chat" onPress={toChat} onLongPress={many ? held : undefined} accessibilityActions={many ? SIDEWAYS : undefined}
+        onAccessibilityAction={({ nativeEvent: { actionName } }) => actionName === 'all' ? held() : next(actionName === 'next' ? 1 : -1)} accessibilityRole="button" accessibilityLabel={`${words.orchestrator}: ${said}`} android_ripple={t.ripple ? { color: t.ripple } : undefined}
         style={({ pressed }) => [styles.line, { minHeight: t.touch }, pressed && !t.ripple && { opacity: 0.6 }]}>
         <Icon of="message-square" like={{ fontSize: 18, color: t.accentText }} maxFontSizeMultiplier={1.3} />
         <Text testID="strip-line" style={[t.type.detail, styles.said, { color: t.text }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>{said}</Text>
@@ -103,8 +111,8 @@ function useSideways(on: boolean, next: (step: 1 | -1) => void): { x: Animated.V
 /// sides that its column reaches too. Android's page has left those already (shell.tsx), and its foot where the bar is hidden
 /// and ours is at the side: there only the bar itself counts (`interface`), which is as tall as what the system has under it.
 export function DrawnStrip(props: StripProps): ReactNode {
-  const t = useTheme(), sides = useContext(ColumnSides)
-  const strip = <View style={[styles.card, { marginHorizontal: t.edge, backgroundColor: t.bgCard, borderColor: t.border }]}><Strip {...props} /></View>
+  const t = useTheme(), sides = useContext(ColumnSides), card = useRef<ComponentRef<typeof View>>(null)
+  const strip = <View ref={card} testID="strip-card" collapsable={false} style={[styles.card, { marginHorizontal: t.edge, backgroundColor: t.bgCard, borderColor: t.border }]}><Strip {...props} card={card} /></View>
   if (Platform.OS === 'web') return strip
   return Platform.OS === 'ios' ? <SafeAreaView edges={{ bottom: true, left: !sides || sides.left, right: !sides || sides.right }} style={styles.own}>{strip}</SafeAreaView>
     : <SafeAreaView edges={FOOT} insetType="interface" style={styles.own}>{strip}</SafeAreaView>

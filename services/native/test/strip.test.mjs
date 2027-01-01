@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
+import { menuAt } from '../src/wiring/strip-held.ts'
 import { load } from './load.mjs'
 import { yogaLayout } from './yoga/layout.mjs'
 
@@ -30,6 +31,7 @@ function strips(os) {
     '../shared/theme': { space: { 2: 8, 3: 12, 4: 16 }, useTheme: () => t },
     './slide': { Gripped: 'View', Lift: {} },
     './strip-room': { STRIP: { height: 48, gap: 8 }, STRIP_ROOM: 64 },
+    './strip-held': { stripHeld: {} },
   }) }
 }
 
@@ -112,4 +114,15 @@ test('no row shows round the strip or under it: the page\'s color is behind it, 
   assert.equal(said(fade.props.style).height, behind.top, 'the rows fade out over it')
   // A row that is out of sight isn't opened by a touch there.
   assert.equal(ground.props.pointerEvents, undefined)
+})
+
+test('the strip\'s menu is over the strip that was held, from its start', () => {
+  const of = { width: 768, height: 1024, insets: { top: 24, right: 0, bottom: 20, left: 0 }, edge: 16, gap: 8, touch: 44, most: 320, card: false, finger: { x: 200, y: 950 } }
+  const strip = { x: 88, y: 930, width: 300, height: 44 }
+  assert.deepEqual(menuAt({ ...of, strip }), { left: 88, bottom: 1024 - 930 + 8, width: 320 })
+  assert.equal(menuAt({ ...of, strip, card: true }).width, 300, 'within the column')
+  assert.deepEqual(menuAt({ ...of, strip, finger: null }), menuAt({ ...of, strip }), 'by VoiceOver')
+  assert.equal(menuAt({ ...of, strip: { ...strip, x: 600 } }).width, 768 - 16 - 600, 'no further than the window')
+  // What the system laid out by itself, and said as being elsewhere, or nowhere.
+  for (const wrong of [{ ...strip, y: 5 }, { ...strip, width: 0 }, null]) assert.deepEqual(menuAt({ ...of, strip: wrong }), { left: 16, bottom: 1024 - 928 + 8, width: 320 })
 })

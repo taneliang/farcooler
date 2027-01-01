@@ -71,13 +71,16 @@ export class PlacesKeeper {
     return { full: !!was.full, pins: was.pins, tabs: was.tabs ?? {}, spaces: Object.fromEntries(Object.entries(was.spaces).filter(([, space]) => isSpace(space))) }
   }
 
-  /// Writes `runner`'s places down, until the app starts over for another.
-  keeps(runner: string): (now: Places) => void {
+  /// Writes `runner`'s places down, until the app starts over for another. `all` is whether `now` has every workspace there
+  /// is. Until the runner has named them it may have one alone, or only a stand-in for it (`nameless`), and the rest stay
+  /// as they were kept: an app opened and closed with no runner to hear loses none of them.
+  keeps(runner: string, nameless: string): (now: Places, all: boolean) => void {
     const born = this.generation
     let written = ''
-    return now => {
+    return (now, whole) => {
       if (born !== this.generation) return
-      const places: Places = { ...now, spaces: Object.fromEntries(Object.entries(now.spaces).map(([id, space]) => [id, still(space)])) }
+      const spaces = Object.fromEntries(Object.entries(now.spaces).flatMap(([id, space]) => whole || id !== nameless ? [[id, still(space)]] : []))
+      const places: Places = { ...now, spaces: whole ? spaces : { ...this.of(runner).spaces, ...spaces } }
       const says = JSON.stringify(places)
       if (says === written) return
       try {

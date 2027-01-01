@@ -5,7 +5,7 @@
 /// TalkBack has both as the row's actions.
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { Animated, PanResponder, Platform, Pressable, StyleSheet, View, type ColorValue } from 'react-native'
+import { Animated, PanResponder, Platform, Pressable, StyleSheet, useWindowDimensions, View, type ColorValue } from 'react-native'
 
 import { timeOf, type ChatRow } from '@farcooler/glacier-core/select/chats'
 import { Icon } from '../icons/Icon'
@@ -40,6 +40,10 @@ export interface WorkspacesProps {
   onPin(id: string): void
   onRead(id: string): void
 }
+
+/// From this much larger text, which iOS has among its accessibility sizes, a name has lines of its own with the time under
+/// it, as Messages has them: beside the time it was cut to where two couldn't be told apart.
+export const LARGE = 1.5
 
 /// What a row's last words are, where there are none.
 export const lineOf = (row: ChatRow, words: ChatsWords): string => row.line || words.none
@@ -86,6 +90,8 @@ function Row({ row, time, last, on, beside, words, t, android, onOpen, onPin, on
   const pin = row.pinned ? words.unpin : words.pin
   const actions = [{ name: 'pin', label: pin }, ...(row.unread ? [{ name: 'read', label: words.markRead }] : [])]
   const bold = android && row.unread ? styles.bold : undefined
+  const large = useWindowDimensions().fontScale >= LARGE
+  const title = <Text testID={`name-${row.id}`} numberOfLines={large ? undefined : 1} style={[t.type.body, !large && styles.name, { color: t.text }, !android && styles.semi, bold]}>{row.name}</Text>
   return (
     <Swiped name={row.id} t={t} shape={android ? styles.round : undefined}
       right={{ label: pin, icon: row.pinned ? 'pin-off' : 'pin', fill: android ? t.accentSoft : t.warn, ink: android ? t.accentText : t.onWarn, act: () => onPin(row.id) }}
@@ -96,13 +102,14 @@ function Row({ row, time, last, on, beside, words, t, android, onOpen, onPin, on
         {!android && <View style={styles.dotRoom}>{row.unread && <View testID={`unread-${row.id}`} style={[styles.dot, { backgroundColor: t.accent }]} />}</View>}
         <Avatar of={row} size={android ? 44 : 50} />
         <View style={styles.words}>
+          {large && title}
           <View style={styles.top}>
-            <Text testID={`name-${row.id}`} numberOfLines={1} style={[t.type.body, styles.name, { color: t.text }, !android && styles.semi, bold]}>{row.name}</Text>
+            {!large && title}
             {row.pinned && <Icon of="pin" like={{ ...t.type.meta, color: t.textMuted }} maxFontSizeMultiplier={1.3} />}
             <Text testID={`time-${row.id}`} style={[android ? t.type.meta : t.type.detail, styles.time, { color: bold ? t.text : t.textMuted }, bold]} maxFontSizeMultiplier={1.5}>{time}</Text>
             {!android && !beside && <Icon of="chevron-right" like={{ ...t.type.meta, color: t.textFaint }} maxFontSizeMultiplier={1.3} />}
           </View>
-          {row.detail && <Text numberOfLines={1} style={[t.type.detail, { color: t.textMuted }]}>{row.detail}</Text>}
+          {row.detail && <Text numberOfLines={large ? undefined : 1} style={[t.type.detail, { color: t.textMuted }]}>{row.detail}</Text>}
           <View style={styles.top}>
             <Text testID={`line-${row.id}`} numberOfLines={android ? 1 : 2} style={[t.type.detail, styles.line, { color: row.says === 'problem' ? t.dangerText : bold ? t.text : t.textMuted }, bold]}>{lineOf(row, words)}</Text>
             {android && row.unread && <View testID={`unread-${row.id}`} style={[styles.dot, { backgroundColor: t.accent }]} />}

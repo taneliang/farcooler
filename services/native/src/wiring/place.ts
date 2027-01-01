@@ -85,10 +85,13 @@ export function usePlace({ source, glacier, workspace, listed, columns, beside =
     const was = held.read(), now = (): Routes => container.getRootState() as unknown as Routes
     if (container.isReady()) held.set(heard(held.read(), now()))
     held.set(change(held.read(), was))
+    // In the same turn, so the workspace is first drawn with what was kept of it.
+    const { at } = held.read()
+    if (at !== null && at !== was.at) glacier.comesBack(at)
     if (!container.isReady()) return
     const next = shownBy(held.read(), now())
     if (next) container.dispatch(CommonActions.reset(next as never))
-  }, [held, container])
+  }, [held, container, glacier])
   const moved = useCallback((): void => move(s => s), [move])
 
   /// A link to a workspace that the runner hasn't named yet waits until it has, or until the person goes anywhere.

@@ -20,6 +20,11 @@
 /// either order: each topic keeps what it last said of an entity, so when one
 /// says it is gone, the entity is as the other says, not gone.
 ///
+/// A topic that nobody reads may leave a copy (ov-2246), which speaks for nothing: no entity is in the state by it, and
+/// none that is stays by it, as it hears no more of the runner. It hears what the open topics are told, so what they say
+/// is gone is gone from it too. Once its topic is read again what it holds is there at once, and a copy still, until the
+/// runner's snapshot.
+///
 /// Optimistic writes are layers over the server's truth: the visible state
 /// is the server's state with each pending layer applied in order. Settling
 /// a layer drops it and applies the runner's answer to the truth; rolling
@@ -178,7 +183,7 @@ export interface Refusal {
 }
 
 export interface TopicState {
-  /// `aside`: a copy that nobody reads now, for when someone does (ov-2246).
+  /// `aside`: nobody reads it now, and a copy waits outside the state for when someone does (ov-2246).
   readonly status: 'opening' | 'live' | 'resyncing' | 'aside'
   readonly cursor: string | null
   /// Where older history starts, or null when it is all here.
@@ -267,6 +272,9 @@ export class Store {
   /// snapshot drops the ones it no longer has, and a drop by one topic leaves
   /// what another still holds.
   private readonly owned = new Map<string, Owned>()
+  /// What the topics put aside held, and the topics of `owned` that were read from such a copy and no snapshot since.
+  private readonly aside = new Map<string, Owned>()
+  private readonly copied = new Set<string>()
 
   constructor(initial: State = initialState()) {
     this.state = initial
@@ -321,6 +329,7 @@ export class Store {
   /// `skip` as in `apply`.
   replace(topic: string, changes: Changes, skip?: ReadonlySet<string>): void {
     const before = this.owned.get(topic)
+    this.copied.delete(topic)
     this.own(topic, changes, { skip, fresh: true })
     const after = this.owned.get(topic)!
     const drops: Record<string, Change> = {}
@@ -328,6 +337,7 @@ export class Store {
       const still = after.get(kind)
       drops[kind] = { drop: [...ids.keys()].filter(id => !still?.has(id)) }
     }
+    this.tellCopies(drops as Changes)
     let truth = applyChanges(this.truth, this.spared(drops as Changes))
     truth = applyChanges(truth, this.spared(without(changes, skip)))
     if (truth === this.truth) return
@@ -337,8 +347,10 @@ export class Store {
 
   /// What `topic` holds, as the runner last said it, without what is only
   /// shown ahead of it: what the app keeps of a list between launches
-  /// (ov-2207). Null for a topic that was never read.
+  /// (ov-2207). Null for a topic that was never read. Of one put aside, its copy.
   held(topic: string): Changes | null {
+    const copy = this.aside.get(topic)
+    if (copy) return Object.fromEntries([...copy].map(([kind, ids]) => [kind, { put: [...ids.values()] }])) as Changes
     const owned = this.owned.get(topic)
     if (!owned) return null
     const out: Record<string, Change> = {}
@@ -349,10 +361,39 @@ export class Store {
     return out as Changes
   }
 
+  /// Nobody reads `topic` any more, and `changes` is what stays of it, out of the state until `reopen`.
+  putAside(topic: string, changes: Changes, cursor: string | null): void {
+    this.batch(() => {
+      this.release(topic)
+      this.aside.set(topic, new Map((Object.entries(changes) as [Kind, Change | undefined][]).map(([kind, change]) => [kind, new Map((change?.put ?? []).map(entity => [entity.id, entity]))])))
+      this.topic(topic, { status: 'aside', cursor, more: null })
+    })
+  }
+
+  /// `topic` is read again: its copy, if it has one, is shown until the runner's snapshot. What is held already was told
+  /// by a topic that is open, so it stays as it is.
+  reopen(topic: string): void {
+    const copy = this.aside.get(topic)
+    if (!copy) return
+    this.aside.delete(topic)
+    const added: Record<string, Change> = {}
+    for (const [kind, ids] of copy) {
+      const held = this.truth[kind].byId as ReadonlyMap<string, Versioned>
+      added[kind] = { put: [...ids.values()].filter(({ id }) => !held.has(id)) }
+      for (const id of ids.keys()) ids.set(id, held.get(id) ?? ids.get(id)!)
+    }
+    this.owned.set(topic, copy)
+    this.copied.add(topic)
+    this.truth = applyChanges(this.truth, added as Changes)
+    this.recompute()
+  }
+
   /// Forget a topic nobody reads any more, and the entities only it held.
   release(topic: string): void {
     const held = this.owned.get(topic)
     this.owned.delete(topic)
+    this.aside.delete(topic)
+    this.copied.delete(topic)
     const drops: Record<string, Change> = {}
     for (const [kind, ids] of held ?? []) drops[kind] = { drop: [...ids.keys()] }
     const { [topic]: _, ...topics } = this.state.topics
@@ -390,7 +431,7 @@ export class Store {
   settle(token: number, truth: Changes | null): void {
     this.layers = this.layers.filter(layer => layer.token !== token)
     if (truth) {
-      for (const held of this.owned.values()) this.retell(held, truth)
+      for (const held of [...this.owned.values(), ...this.aside.values()]) this.retell(held, truth)
       this.truth = applyChanges(this.truth, truth)
     }
     this.recompute()
@@ -443,7 +484,14 @@ export class Store {
     this.owned.set(topic, held)
     // `held` has these entities as told already; of what it is told, only the drops are left to take.
     for (const each of board) if (each !== held) this.retell(each, told as Changes)
+    this.tellCopies(told as Changes)
     for (const [kind, change] of Object.entries(told) as [Kind, Change][]) for (const id of change.drop ?? []) held.get(kind)?.delete(id)
+  }
+
+  /// What the runner said on an open topic, to every copy.
+  private tellCopies(changes: Changes): void {
+    for (const copy of this.aside.values()) this.retell(copy, changes)
+    for (const topic of this.copied) this.retell(this.owned.get(topic)!, changes)
   }
 
   /// `held`'s entities as `changes` says them, and none it says is gone.

@@ -7,14 +7,14 @@
 import { Button, Circle, Host, HStack, Image, List, Spacer, SwipeActions, Text, VStack, ZStack } from '@expo/ui/swift-ui'
 import { accessibilityElement, accessibilityIdentifier, accessibilityLabel, accessibilityHidden, buttonStyle, contentShape, font, foregroundStyle, frame, lineLimit, listRowBackground, listRowInsets, listRowSeparator, listStyle, scrollContentBackground, shapes, tint } from '@expo/ui/swift-ui/modifiers'
 import type { ReactNode } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { StyleSheet, useWindowDimensions, View } from 'react-native'
 
 import { avatarOf, type ChatRow } from '@farcooler/glacier-core/select/chats'
 import { ICONS } from '../shared/icons'
 import { useTheme, type Theme } from '../shared/theme'
 import { AVATARS, LETTER } from './avatar'
 import { SystemPart } from './system-part'
-import { DrawnWorkspaces, Empty, lineOf, rowSays, useTimes, WorkspacesTitle, type WorkspacesProps } from './workspaces-drawn'
+import { DrawnWorkspaces, Empty, LARGE, lineOf, rowSays, useTimes, WorkspacesTitle, type WorkspacesProps } from './workspaces-drawn'
 
 export function Workspaces(props: WorkspacesProps): ReactNode {
   return <SystemPart of="List" instead={<DrawnWorkspaces {...props} />}><Own {...props} /></SystemPart>
@@ -43,6 +43,8 @@ function Own(props: WorkspacesProps): ReactNode {
 function Row({ row, time, on, beside, words, t, onOpen, onPin, onRead }: WorkspacesProps & { row: ChatRow; time: string; on: boolean; t: Theme }): ReactNode {
   const { letter, color } = avatarOf(row, AVATARS.length)
   const small = [font({ textStyle: 'subheadline' }), foregroundStyle(t.textMuted)]
+  const large = useWindowDimensions().fontScale >= LARGE, one = large ? [] : [lineLimit(1)]
+  const title = <Text modifiers={[font({ textStyle: 'headline' }), foregroundStyle(t.text), ...one]}>{row.name}</Text>
   return (
     <SwipeActions modifiers={[listRowInsets({ top: 8, bottom: 8, leading: 6, trailing: t.edge }), listRowBackground(on ? t.bgSelected : t.bgPanel), ...(on ? [listRowSeparator('hidden')] : [])]}>
       <Button onPress={() => onOpen(row.id)} modifiers={[buttonStyle('plain'), accessibilityElement('ignore'), accessibilityLabel(rowSays(row, time, words)), accessibilityIdentifier(`workspace-${row.id}`)]}>
@@ -53,14 +55,16 @@ function Row({ row, time, on, beside, words, t, onOpen, onPin, onRead }: Workspa
             <Text modifiers={[font({ size: 22, weight: 'semibold' }), foregroundStyle(LETTER)]}>{letter}</Text>
           </ZStack>
           <VStack alignment="leading" spacing={1}>
+            {large && title}
             <HStack spacing={4}>
-              <Text modifiers={[font({ textStyle: 'headline' }), foregroundStyle(t.text), lineLimit(1)]}>{row.name}</Text>
-              <Spacer />
+              {!large && title}
+              {!large && <Spacer />}
               {row.pinned && <Image systemName={ICONS.pin.ios} modifiers={[font({ textStyle: 'caption' }), foregroundStyle(t.textMuted)]} />}
               <Text modifiers={[...small, lineLimit(1)]}>{time}</Text>
+              {large && <Spacer />}
               {!beside && <Image systemName={ICONS['chevron-right'].ios} modifiers={[font({ textStyle: 'caption', weight: 'semibold' }), foregroundStyle(t.textFaint)]} />}
             </HStack>
-            {row.detail && <Text modifiers={[...small, lineLimit(1)]}>{row.detail}</Text>}
+            {row.detail && <Text modifiers={[...small, ...one]}>{row.detail}</Text>}
             <Text modifiers={[font({ textStyle: 'subheadline' }), foregroundStyle(row.says === 'problem' ? t.dangerText : t.textMuted), lineLimit(2)]}>{lineOf(row, words)}</Text>
             {row.waiting && (
               <HStack spacing={4}>
