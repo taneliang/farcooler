@@ -75,7 +75,7 @@ export function DrawnWorkspaces(props: WorkspacesProps): ReactNode {
 export function WorkspacesTitle({ title }: { title: string }): ReactNode {
   const t = useTheme()
   return (
-    <View style={[styles.head, t.ripple ? { height: HEAD } : styles.large, { paddingHorizontal: t.edge }]}>
+    <View style={[styles.head, t.ripple ? { height: HEAD } : styles.large]}>
       <Text testID="workspaces-title" accessibilityRole="header" numberOfLines={1} maxFontSizeMultiplier={1.3} style={[t.ripple ? t.type.title : styles.title, { color: t.text }]}>{title}</Text>
     </View>
   )
@@ -114,7 +114,7 @@ function Row({ row, time, last, on, beside, words, t, android, onOpen, onPin, on
             <Text testID={`line-${row.id}`} numberOfLines={android ? 1 : 2} style={[t.type.detail, styles.line, { color: row.says === 'problem' ? t.dangerText : bold ? t.text : t.textMuted }, bold]}>{lineOf(row, words)}</Text>
             {android && row.unread && <View testID={`unread-${row.id}`} style={[styles.dot, { backgroundColor: t.accent }]} />}
           </View>
-          {row.waiting && <View style={styles.needs}><View style={[styles.mark, { backgroundColor: t.warn }]} /><Text testID={`needs-${row.id}`} style={[t.type.detail, styles.semi, { color: t.warn }]}>{row.waiting}</Text></View>}
+          {row.waiting && <View style={styles.needs}><View style={[styles.mark, { backgroundColor: t.warn }]} /><Text testID={`needs-${row.id}`} style={[t.type.detail, styles.semi, styles.wraps, { color: t.warn }]}>{row.waiting}</Text></View>}
         </View>
         {!android && !last && !on && <View style={[styles.rule, { backgroundColor: t.border }]} />}
       </Pressable>
@@ -166,7 +166,8 @@ function Swiped({ name, left, right, t, shape, children }: { name: string; left:
 
 const styles = StyleSheet.create({
   fill: { flex: 1, minHeight: 0 },
-  head: { justifyContent: 'center' },
+  // On the rows' edge, at every width.
+  head: { justifyContent: 'center', paddingHorizontal: space['4'] },
   large: { paddingTop: space['3'], paddingBottom: space['2'] },
   title: { fontSize: 34, lineHeight: 41, fontWeight: '700' },
   empty: { alignItems: 'center', padding: space['8'] },
@@ -186,6 +187,8 @@ const styles = StyleSheet.create({
   time: { flexShrink: 0, fontVariant: ['tabular-nums'] },
   line: { flex: 1, minWidth: 0 },
   needs: { flexDirection: 'row', alignItems: 'center', gap: space['1'] },
-  mark: { width: 8, height: 8, borderRadius: 4 },
+  // The largest text has no room for it on one line beside a chat.
+  wraps: { flexShrink: 1 },
+  mark: { flexShrink: 0, width: 8, height: 8, borderRadius: 4 },
   rule: { position: 'absolute', bottom: 0, right: 0, left: 84, height: StyleSheet.hairlineWidth },
 })

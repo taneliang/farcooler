@@ -48,6 +48,9 @@ const failures = []
 
 /// A long press on the strip, by a finger.
 async function holdStrip(page) {
+  // Beside the chat's own column (ov-2273) there is no strip until that is hidden.
+  const hide = page.getByTestId('hide-beside').filter({ visible: true })
+  if (await hide.count()) { await hide.tap(); await page.waitForTimeout(600) }
   const { x, y, width, height } = await page.getByTestId('strip-chat').filter({ visible: true }).boundingBox(), cdp = await page.context().newCDPSession(page)
   const touch = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
   await touch('touchStart', [{ x: x + width / 3, y: y + height / 2 }])
@@ -62,12 +65,28 @@ const namesFaults = (page, names) => page.evaluate(names => {
   for (const n of all) if (n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1 && getComputedStyle(n).webkitLineClamp !== 'none') found.push(`a name is cut: ${n.textContent}`)
   const card = shown('strip-menu-card')
   if (card) {
-    const menu = card.firstElementChild.getBoundingClientRect(), strip = shown('strip-card').getBoundingClientRect(), gap = strip.top - menu.bottom
+    const menu = card.firstElementChild.getBoundingClientRect(), by = shown('chat-spaces')?.getBoundingClientRect(), box = shown('pane-box')?.closest('[data-testid="chat"]')?.getBoundingClientRect()
+    // In the chat's own column it is under the button that opens it, as far from either side.
+    if (by && box) {
+      if (Math.abs(menu.left - by.left) > 1 || Math.abs(menu.left - box.left - (box.right - menu.right)) > 2 || menu.top < by.bottom) found.push(`the menu is from ${menu.left} to ${menu.right}, by a button from ${by.left} in a column from ${box.left} to ${box.right}`)
+      return found
+    }
+    const strip = shown('strip-card').getBoundingClientRect(), gap = strip.top - menu.bottom
     if (Math.abs(menu.left - strip.left) > 1 || gap < 4 || gap > 12) found.push(`the menu is from ${menu.left} and ${gap} over a strip from ${strip.left}`)
     if (menu.top < 0 || menu.right > strip.right + 1) found.push('the menu is past the window, or the strip')
   }
   return found
 }, names)
+
+/// The workspace's name over a list starts where the page's title does (ov-2246), where both are at the start of a line.
+const nameFaults = page => page.evaluate(() => {
+  const seen = selector => [...document.querySelectorAll(selector)].filter(n => n.getClientRects().length && n.checkVisibility({ visibilityProperty: true }))
+  const left = n => { const range = document.createRange(); range.selectNodeContents(n); return range.getBoundingClientRect().left }
+  return seen('[data-testid$="-workspace"]').flatMap(name => {
+    const from = left(name), title = seen('[role="heading"]').find(n => n.getBoundingClientRect().bottom <= name.getBoundingClientRect().top + 1 && Math.abs(left(n) - from) < 40)
+    return title && Math.abs(left(title) - from) > 1 ? [`the workspace's name starts at ${from}, under a title at ${left(title)}`] : []
+  })
+})
 
 /// The words of each that say it is drawn, and what to press first.
 const SCREENS = {
@@ -85,6 +104,10 @@ const SCREENS = {
   // Workspaces, and the strip's menu of them (ov-2246), which is by the strip wherever the window has that.
   workspaces: { at: 'orchestrator', has: 'pane-box', press: page => page.getByTestId('to-workspaces').tap(), names: 'name-' },
   ...Object.fromEntries([['', undefined], ['-rail', [768, 1024]], ['-wide', [1280, 800]]].map(([name, size]) => [`strip-menu${name}`, { at: 'board', has: 'board-list', size, press: holdStrip, names: 'menu-name-' }])),
+  // The same where the chat has its own column (ov-2273), from the button in its head, and the lists beside it.
+  'menu-column': { at: 'board', has: 'chat-spaces', size: [1280, 800], press: page => page.getByTestId('chat-spaces').tap(), names: 'menu-name-' },
+  ...Object.fromEntries(['needs', 'board', 'landings', 'home'].map(at => [`${at}-column`, { at, has: `${at}-workspace`, size: [1280, 800] }])),
+  'workspaces-wide': { at: 'orchestrator', has: 'workspaces-list', size: [1024, 768], names: 'name-' },
   runner: { at: 'runner' }, account: { at: 'account' }, device: { at: 'home', has: 'home-list', press: page => page.getByTestId('home-Device').tap() },
 }
 
@@ -184,7 +207,7 @@ async function screens(colorScheme) {
       if (press) { await press(page); await page.waitForTimeout(500) }
       const file = `${look}-${text}-${name}-${colorScheme}`
       await page.screenshot({ path: join(out, `${file}.png`) })
-      const found = await faults(page)
+      const found = [...await faults(page), ...await nameFaults(page)]
       if (names) found.push(...await namesFaults(page, names))
       if (name === 'ticket-changes' || name === 'ticket-file') found.push(...await changesFaults(page))
       if (await toEnd(page)) {

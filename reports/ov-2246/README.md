@@ -11,7 +11,7 @@ The model is [docs/app-navigation.md](../../docs/app-navigation.md) (ov-2242), a
 |---|---|
 | Workspaces looks and moves as each system's own message list | Written. iOS: SwiftUI's `List` and its swipe actions, **not seen on iOS**. Android: drawn as Google Messages has it, since `@expo/ui` has no Compose swipe |
 | A workspace opens at once from what the device kept, then live; ten switches under 100 ms | Done in Chromium: 9 to 61 ms to the first row, at 11 sizes in both looks (`nav-walk.mjs`, "Ten switches"). Each had been opened once since launch. It is timed by the clock: with other builds running here (load 30 on 12 cores) some switches took up to 352 ms, so the walk tries up to three times and prints each |
-| The strip's swipe and long press switch workspaces, each at the place left; words, scroll and what was opened survive a switch and the app closing | Done in Chromium, walked at every size |
+| The strip's swipe and long press switch workspaces, each at the place left; typed words, what was opened, and the scroll of the lists, the chat and a ticket's Activity survive a switch and the app closing | Done in Chromium, walked at every size. **Not kept:** the scroll of a ticket's Brief, and of the pages that aren't tickets. Those are ov-2339's |
 | With two workspaces busy, nothing of one shows in the other | Done. `test/workspaces.test.mjs` runs both at once over list, badge, box, thread and notification, and the walk looks for the other three workspaces' words after every action |
 | Before and after, folded and open, light and dark | Below |
 
@@ -86,6 +86,15 @@ A row swiped:
 - **Beside the chat, the list last open is kept over a launch.** The navigator's own first tab had been taken for a press.
 - The walk of a ticket read half-way looked for its words left of where Android's wider margin starts them, and now looks further in.
 
+## After the review of the chat's own column
+
+- **The workspace's name starts where the page's title does** on all four lists. On Android's wide windows it was 8 px to the
+  right of it. The title of Workspaces was too, over its own rows.
+- **The menu in the chat's own column is as wide as the chat's rows,** so it starts where its button does.
+- **"n need you" wraps** at iOS's largest text beside a chat, where its end was cut off.
+
+![The name under the title, on Android's look](shots/name-column.png)
+
 ## What isn't instant
 
 - **A workspace never opened on this device** needs one read.
@@ -96,7 +105,8 @@ A row swiped:
 ## What was run
 
 - `nav-walk.mjs`: every walk passes, in both looks, the chat's own column among them. So do `shell-shots.mjs`'s tests of that column.
-- `every-screen.mjs`'s `workspaces` and `strip-menu` screens, and all of it at the largest text on iOS's look: names whole, and the menu on the strip.
+- `every-screen.mjs`'s `workspaces`, `strip-menu` and `-column` screens, in both looks, at the usual and the largest text: names
+  whole, the menu on the strip or under its button, and the workspace's name on the title's edge. The last two fail on the build before.
 - `duo-shots.mjs`'s chat, `every-screen.mjs`'s Home and Plan, `slide-walk.mjs`, `split-walk.mjs` and `failed-screen-shots.mjs` pass.
 - `shell-shots.mjs` fails in "a failed Stop", "the conversation" and one iPhone Duo case. It fails in the same three on main.
 - `npm test`: the 19 tests of `sign.test.mjs` and `sign-proof.test.mjs` fail on this computer, whose kernel gives `bwrap` no namespace. They fail the same on main. The rest pass.

@@ -15,10 +15,11 @@ export const spaceOf = ({ spaces: { rows }, workspace }: Pick<Wired, 'spaces' | 
 }
 function Whose({ name, id }: { name: string; id: string }): ReactNode {
   const t = useTheme()
-  return <View testID={`${id}-workspace`} style={[styles.whose, { paddingHorizontal: t.edge }]}><Text numberOfLines={1} maxFontSizeMultiplier={GROWS} style={[t.type.detail, styles.named, { color: t.textMuted }]}>{name}</Text></View>
+  return <View testID={`${id}-workspace`} style={styles.whose}><Text numberOfLines={1} maxFontSizeMultiplier={GROWS} style={[t.type.detail, styles.named, { color: t.textMuted }]}>{name}</Text></View>
 }
 
 const styles = StyleSheet.create({
-  whose: { paddingVertical: space['1'] },
+  // The title's own edge, which is this at every width, where Material's `edge` grows on a wide window.
+  whose: { paddingVertical: space['1'], paddingHorizontal: space['4'] },
   named: { fontWeight: '500' },
 })

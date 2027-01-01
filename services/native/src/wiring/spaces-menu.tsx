@@ -4,7 +4,8 @@
 /// Where the app is says that it is open (navigation.ts's `menu`), and neither system's own menu can be told to open, or says
 /// that it did. So this one is drawn, as Material's menu and iOS's are: a card by what was held (strip-held.ts).
 ///
-/// Where the chat has its own column there is no strip, and the button in the chat's head opens it, under that head (ov-2273).
+/// Where the chat has its own column there is no strip, and the button in the chat's head opens it, under that head (ov-2273),
+/// as wide as the chat's rows, so that it starts where the button does.
 
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native'
@@ -50,7 +51,7 @@ export function SpacesMenu({ app: { place, spaces: { rows }, loaded: { words }, 
   const size = useRef('')
   if (!open) size.current = `${width} ${height}`
   if (!open) return null
-  const head = aside ? { right: insets.right + t.edge, top: insets.top + HEAD, bottom: insets.bottom + space['4'], width: Math.min(large ? beside : WIDE, beside - insets.right - 2 * t.edge), justifyContent: 'flex-start' as const } : null
+  const head = aside ? { right: insets.right + t.edge, top: insets.top + HEAD, bottom: insets.bottom + space['4'], width: beside - StyleSheet.hairlineWidth - insets.right - 2 * t.edge, justifyContent: 'flex-start' as const } : null
   const at = head ?? (strip === undefined ? null : menuAt({ strip, card: stripHeld.card, finger: size.current === `${width} ${height}` ? stripHeld.finger : null, width, height, insets, edge: t.edge, gap: space['2'], touch: t.touch, most: large ? width : WIDE }))
   return (
     <View testID="strip-menu" accessibilityViewIsModal onAccessibilityEscape={place.back} style={StyleSheet.absoluteFill}>
