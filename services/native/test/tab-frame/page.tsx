@@ -50,8 +50,9 @@ interface Size { width: number; height: number; insets: Insets }
 /// size `apart` ms later, before the list is still.
 /// `row`: the row with that title is chosen, in Needs you or Landings. `read`: what is open is scrolled there.
 /// `late`: no size is heard for so many ms from the turn. `jumps`: the system scrolls what is open to its start so many ms before the turn.
+/// `slow`: the app is so many ms at drawing the turned window, in one go.
 /// `asks`: a question comes from a workspace made since the runner was dialed. `follows`: a notification of one there is tapped.
-type Step = { asks: string } | { follows: string } | { turn: Size; link?: string; stray?: Stray; then?: Size; apart?: number; late?: number; jumps?: number } | { pop: true } | { tap: string } | { type: string; into?: string } | { scroll: string; to: number } | { ticket: string; on?: 'terminal' } | { need: string } | { chat: true } | { work: true } | { pick: string } | { go: 'chat' | 'needs' } | { back: true } | { news: string } | { list: ListName; to: number; cutAt?: number } | { arrives: true | ListName[] } | { asked: number } | { moves: 'rank' | 'group'; under: number } | { press: 'needs' | 'landings'; under: number } | { grows: true } | { row: string; in: 'needs' | 'landings' } | { read: number }
+type Step = { asks: string } | { follows: string } | { turn: Size; link?: string; stray?: Stray; then?: Size; apart?: number; late?: number; jumps?: number; slow?: number } | { pop: true } | { tap: string } | { type: string; into?: string } | { scroll: string; to: number } | { ticket: string; on?: 'terminal' } | { need: string } | { chat: true } | { work: true } | { pick: string } | { go: 'chat' | 'needs' } | { back: true } | { news: string } | { list: ListName; to: number; cutAt?: number } | { arrives: true | ListName[] } | { asked: number } | { moves: 'rank' | 'group'; under: number } | { press: 'needs' | 'landings'; under: number } | { grows: true } | { row: string; in: 'needs' | 'landings' } | { read: number }
 
 /// A scroll that nobody made, to the list's start. `early`: with the size the list had, once its rows have the new one. `held`: while the
 /// list is held. `late`: once it has been let go, which is what an iPhone's list was lost by. `twice`: that, and again a moment later.
@@ -176,6 +177,8 @@ function Once({ children }: { children: ReactNode }): ReactNode {
 }
 
 let turn: (size: Size) => void = nothing
+/// How long the next drawing of the window takes, in ms.
+let slow = 0
 let runner: ReturnType<typeof fixtureRunner>
 let embedded: ReturnType<typeof terminalRunner>
 let at: ReturnType<typeof usePlace>
@@ -205,6 +208,8 @@ function Window({ first, asks, places, questions, dials, chosen }: { first: Size
   const [glacier] = useState(() => (embedded = terminalRunner(), nativeGlacier(runner = numbered(fixtureRunner(chosen ? CHOSEN : questions ? ASKING : places ? PLACES : { needs: asks ? asking : '{}', board: '{}', landings: '{}' })))))
   const [{ width, height, insets }, setSize] = useState(first)
   turn = setSize
+  for (const end = performance.now() + slow; performance.now() < end;);
+  slow = 0
   const layout = appLayoutOf(width, height, insets)
   const columns = layout.list !== undefined
   const [source] = useState(() => dials ? dialed() : null)
@@ -442,6 +447,7 @@ async function run({ first, steps, asks = false, places = false, questions = fal
         if (step.jumps) await new Promise(done => setTimeout(done, step.jumps))
       }
       if (step.late) sizes.lateUntil = performance.now() + step.late
+      slow = step.slow ?? 0
       flushSync(() => turn(step.turn))
       if (step.late) await new Promise(done => setTimeout(done, step.late))
       if (step.then) {

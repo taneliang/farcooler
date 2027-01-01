@@ -10,7 +10,8 @@
 
 import { NavigationRouteContext } from '@react-navigation/native'
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from 'react'
-import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
+import { useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
+import { useSafeAreaFrame } from 'react-native-safe-area-context'
 
 import { useCovered } from './header'
 import { offsetOf, pagePlaceAt, type PagePlace, type Seen } from './page-place'
@@ -64,9 +65,11 @@ interface Scrolls { onScroll(event: Event): void; onScrollBeginDrag(): void; onS
 ///   second after making it, and it was at its start (ov-2348).
 /// - The system may scroll a page as it resizes its views, before the app hears of the new size. So a scroll that no finger
 ///   made doesn't move the place in the last second before the page changes width or is taken down, as in a list (ov-2341).
+/// - Both at once: that second ends as the app first hears of the window's new width, and not as the page's own comes, which
+///   may be much later. And it is a timer's, which can't run out while the app is busy drawing the window anew.
 export function useLeftScroll(name: string, page: RefObject<Page | null>, part?: string): Scrolls {
   const covered = useCovered()
-  const at = useRef({ covered, y: 0, width: 0, place: null as PagePlace | null, content: null as Seen | null, finger: false, lately: [] as { until: number; place: PagePlace | null }[], resting: null as Timer | null, holding: null as Timer | null }).current
+  const at = useRef({ covered, y: 0, width: 0, place: null as PagePlace | null, content: null as Seen | null, finger: false, lately: [] as { place: PagePlace | null }[], resting: null as Timer | null, holding: null as Timer | null }).current
   at.covered = covered
   const { stood, hold, ...scrolls } = useMemo(() => {
     const stop = (which: 'resting' | 'holding'): void => { if (at[which]) clearTimeout(at[which]); at[which] = null }
@@ -79,7 +82,7 @@ export function useLeftScroll(name: string, page: RefObject<Page | null>, part?:
     /// Back to the place that stood before the scrolls of the last moment. The start is none: a page that was there stays where it is.
     const stood = (): void => {
       look()
-      const since = performance.now() - STOOD_MS, was = at.lately.find(({ until, place }) => place && until > since)
+      const was = at.lately.find(({ place }) => place)
       at.lately = []
       if (was) at.place = was.place
     }
@@ -88,9 +91,12 @@ export function useLeftScroll(name: string, page: RefObject<Page | null>, part?:
       // While it is put back, where it is meanwhile is the system's doing. The same goes for a width whose words aren't laid
       // out yet: a page about to be taken down is squeezed first, and a browser scrolls it to follow its words.
       if (at.holding || Math.abs(view.width - at.width) > 2) return
-      const time = performance.now()
       if (at.finger) at.lately = []
-      else if (y !== at.y) at.lately = [...at.lately.filter(({ until }) => until > time - STOOD_MS), { until: time, place: at.place }]
+      else if (y !== at.y) {
+        const before = { place: at.place }
+        at.lately.push(before)
+        setTimeout(() => { at.lately = at.lately.filter(each => each !== before) }, STOOD_MS)
+      }
       at.y = y
       at.content = (page.current?.getInnerViewRef() ?? null) as Seen | null
       stop('resting')
@@ -121,6 +127,9 @@ export function useLeftScroll(name: string, page: RefObject<Page | null>, part?:
       },
     }
   }, [at, page])
+  // On iOS the two may come apart, either first (room.ts). A scroll between them is the system's too.
+  const window = useWindowDimensions().width, frame = useSafeAreaFrame().width
+  useLayoutEffect(stood, [stood, window, frame])
   useLeft<PagePlace>(name, () => { stood(); return at.place }, place => { at.place = place }, part)
   useEffect(() => () => { for (const timer of [at.resting, at.holding]) if (timer) clearTimeout(timer) }, [at])
   return scrolls

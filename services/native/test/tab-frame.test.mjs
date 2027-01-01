@@ -174,9 +174,10 @@ const BESIDE_READ = [['needs', 'nav-Needs', 'Need', 5], ['landings', 'nav-Landin
 })
 
 /// The same page and ticket, turned, folded and opened as the system does what it may at a moment of its own (ov-2348): a page's first
-/// size comes later than any time it is held for, as on GitHub's busy machine, and it is scrolled to its start just before.
+/// size comes later than any time it is held for, as on GitHub's busy machine, and it is scrolled to its start just before. Each, then both,
+/// and both where the app is longer at drawing the turned window than a scroll has to have stood.
 const STRAYED_READ = ['Need 0', 'Need 2'].map(row => ({ first: TABLET_TURNED, places: true, chosen: true, steps: [{ tap: 'nav-Needs' }, { row, in: 'needs' }, { read: 400 },
-  ...[{ late: 1500 }, { jumps: 0 }, { jumps: 150 }].flatMap(stray => [PHONE, TABLET_TURNED, TABLET, TABLET_TURNED].map(turn => ({ turn, ...stray }))),
+  ...[{ late: 1500 }, { jumps: 0 }, { jumps: 150 }, { jumps: 0, late: 1500 }, { jumps: 150, slow: 1200, late: 2700 }].flatMap(stray => [PHONE, TABLET_TURNED, TABLET, TABLET_TURNED].map(turn => ({ turn, ...stray }))),
 ] }))
 
 /// With two columns, the tab on show pressed again: its list goes to its top, and the ticket beside it stays as it is read (ov-2335).
@@ -204,7 +205,7 @@ test('the chat over the tabs, turned and tapped, on each system\'s rules', { ski
     seenOn('android', [...ANDROID, RENAMES.android, TERMINALS.android, READS.android, ASKS.android]), seenOn('ios', [...IOS, RENAMES.ios, TERMINALS.ios, READS.ios, ASKS.ios]),
     seenOn('android', [QUESTIONED.android, { first: TABLET, ...TABLET_PLACES }, BEGUN.android, BEGUN.tablet, BESIDE.android]), seenOn('ios', [QUESTIONED.ios, BEGUN.ios, BESIDE.ios]), seenOn('android', [slowly], 12),
     seenOn('ios', TURNED.ios), seenOn('android', TURNED.android), seenOn('ios', [STRAYED.ios]), seenOn('android', [STRAYED.android]), seenOn('ios', HELD), seenOn('android', NEWER),
-    seenOn('ios', LIST_TURNS.ios), seenOn('android', LIST_TURNS.android), seenOn('android', [...BESIDE_READ, SAME_TAB]), seenOn('android', STRAYED_READ),
+    seenOn('ios', LIST_TURNS.ios), seenOn('android', LIST_TURNS.android), seenOn('android', [...BESIDE_READ, SAME_TAB]), Promise.all(STRAYED_READ.map(run => seenOn('android', [run]))),
     seenOn('ios', [PLACED.ios, MOVED.ios, OPENED.ios]), seenOn('android', [PLACED.android, MOVED.android, OPENED.android]),
   ])
   const questioned = [['android', askedAndroid], ['ios', askedIos]].flatMap(([os, all]) => [[os, QUESTIONED[os].steps, all[0]], [`${os}, over two columns`, BESIDE[os].steps, all.at(-1)]])
@@ -234,7 +235,7 @@ test('the chat over the tabs, turned and tapped, on each system\'s rules', { ski
   assert.notEqual(pressed.lists.board, read.lists.board, 'the same tab: its list is at its top')
   assert.equal(pressed.lists.ticket, read.lists.ticket, 'the same tab: the ticket beside it is read on')
   for (const [i, run] of besideRead.entries()) startsAnew(t, BESIDE_READ[i].steps, run)
-  for (const [i, run] of strayedRead.entries()) startsAnew(t, STRAYED_READ[i].steps, run)
+  for (const [i, [run]] of strayedRead.entries()) startsAnew(t, STRAYED_READ[i].steps, run)
   for (const [i, run] of held.entries()) {
     t.diagnostic(`iOS, opened, then the chat, then the display: ${JSON.stringify(run.map(({ died, tab, over, header, lists }) => ({ died, tab, over, header, lists })))}`)
     assert.deepEqual(run.slice(-3).map(({ died, tab }) => [died, tab]), [[null, 'Orchestrator'], [null, 'Orchestrator'], [null, i ? 'LandingsTab' : 'NeedsTab']], 'the chat stays up as the display opens')
