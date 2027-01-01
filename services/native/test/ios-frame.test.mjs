@@ -98,11 +98,14 @@ test('the native parts: a tab bar and lists that keep to it pass, and ones that 
       ['endless', all.slice(4, 5), /error: .*pane, upright: the box has no limit/],
       ['left', all.slice(4, 5), /error: .*pane, upright: the box with its words sent/],
       // The message box goes with the keyboard (ov-2314): late, back, up once more at the end, or without the conversation.
-      ['lags', all.slice(5), /error: .*the box and the keyboard part: chat, up by a tap: 50\.\d pt off at most, 0\.0 back.*chat, writing, up by a tap: .*ticket, down by a drag: /],
-      ['wavers', all.slice(5), /part: chat, up by a tap: 25\.0 pt off at most, 8\.\d back/],
-      ['leaps', all.slice(5), /part: chat, up by a tap: 40\.0 pt off at most, 40\.0 back/],
-      ['parts', all.slice(5), /part: chat, up by a tap: 0\.0 pt off at most, 0\.0 back, the conversation 12\.0 apart/],
+      ['lags', all.slice(5), /error: .*the box and the keyboard part: chat, up by a tap: 50\.\d pt off at most, [^;]*, 0\.0 back.*chat, writing, up by a tap: .*ticket, down by a drag: /],
+      ['wavers', all.slice(5), /part: chat, up by a tap: 25\.0 pt off at most, [^;]*, 8\.\d back/],
+      ['leaps', all.slice(5), /part: chat, up by a tap: 40\.0 pt off at most, 48\.0 from the keyboard, 40\.0 back/],
+      ['parts', all.slice(5), /part: chat, up by a tap: 0\.0 pt off at most, 8\.0 from the keyboard, 0\.0 back, the conversation 12\.0 apart/],
       ['hardware', all.slice(5), /chat, up by a tap: it went 0 pt, so no keyboard came or went/],
+      // It keeps to its place the whole way, and its place is behind the keyboard, or far over it.
+      ['sunk', all.slice(5), /part: chat, up by a tap: the box rests behind the keyboard: 0\.0 pt off at most, 50\.0 from the keyboard, 0\.0 back, .*-50\.0 over the keyboard; .*ticket, down by a drag: the box rests behind/],
+      ['high', all.slice(5), /part: chat, up by a tap: the box rests high over the keyboard: 0\.0 pt off at most, 200\.0 from the keyboard, 0\.0 back, .* 200\.0 over the keyboard; .*ticket, down by a drag: the box rests high/],
       // Put back only a while after the turn, it is waited for. One that ends up elsewhere fails, by however much (ov-2300).
       ['settling', [], /turned to 3: row/],
       ['adrift', all.slice(0, 1), /error: XCTAssertEqual failed: .*turned to 3/],

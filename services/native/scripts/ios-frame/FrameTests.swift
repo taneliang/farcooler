@@ -320,14 +320,18 @@ final class FrameTests: XCTestCase {
   /// The message box goes with the keyboard as one (ov-2314, src/test-setup/RiseCheck.tsx): up by a tap in it, down by a tap on
   /// the thread, up again, and down under a finger. The chat's at rest and while the orchestrator writes, and a ticket's.
   /// The app measures each frame as it is drawn, from before the move until all has been still for a while, so a box that is
-  /// late, or jumps once the keyboard is there, is seen. Judged: the box is never more than 8 pt from its place on the
-  /// keyboard, no frame goes back, and the conversation stays with it. Under a finger that one scrolls too, so there it isn't.
+  /// late, or jumps once the keyboard is there, is seen. Measured is the message box itself (`pane-field`), not the text in it
+  /// (`pane-box`), which is what a finger taps. Judged: its foot rests on the keyboard, no more than 8 pt over it and not behind
+  /// it; it is never more than 8 pt from the keyboard's top while that has it up, nor from its place on the way there; no frame
+  /// goes back, and the conversation stays with it. Under a finger that one scrolls too, so there it isn't.
   func testTheBoxRises() throws {
     var wrong: [String] = []
+    // The box's own margin is the whole 8 pt: the rest is for the screen's rounding.
+    let near = 8.5, behind = -0.5
     for (name, screen, box, more) in [("chat", "orchestrator", "pane-box", []), ("chat, writing", "orchestrator", "pane-box", ["-fcWriting", "1"]), ("ticket", "ticket/t-1951", "ticket-box", [])] {
       step("turn upright")
       XCUIDevice.shared.orientation = .portrait
-      launch(screen, more: ["-fcRise", box] + more, until: box)
+      launch(screen, more: ["-fcRise", box == "pane-box" ? "pane-field" : "ticket-field"] + more, until: box)
       let list = found(box == "pane-box" ? "pane-thread" : "ticket-activity")
       for (move, up) in [("up by a tap", true), ("down by a tap", false), ("up again", true), ("down by a drag", false)] {
         let rose = try rise("\(name), \(move)") {
@@ -344,7 +348,9 @@ final class FrameTests: XCTestCase {
         XCTAssertEqual(rose.up, up, "\(name), \(move)")
         // A hardware keyboard would leave the box where it is, and there would be nothing to judge.
         if rose.by < 100 { wrong.append("\(name), \(move): it went \(Int(rose.by)) pt, so no keyboard came or went") }
-        if rose.off > 8 || rose.back > 1 || (rose.apart > 1 && move != "down by a drag") { wrong.append("\(name), \(move): \(rose)") }
+        if rose.rest < behind { wrong.append("\(name), \(move): the box rests behind the keyboard: \(rose)") }
+        else if rose.rest > near { wrong.append("\(name), \(move): the box rests high over the keyboard: \(rose)") }
+        else if rose.far > near || rose.off > 8 || rose.back > 1 || (rose.apart > 1 && move != "down by a drag") { wrong.append("\(name), \(move): \(rose)") }
       }
     }
     XCTAssertTrue(wrong.isEmpty, "the box and the keyboard part: \(wrong.joined(separator: "; "))")
@@ -483,11 +489,11 @@ final class FrameTests: XCTestCase {
   /// What the app says of a move with the keyboard, of modules/fc-device/rise-check.ts's `Rose`, in points.
   private struct Rose: Decodable, CustomStringConvertible {
     let up: Bool
-    let off, back, apart, rest, by: Double
+    let off, far, back, apart, rest, by: Double
     let frames: Int
     var description: String {
       func said(_ points: Double) -> Double { (points * 10).rounded() / 10 }
-      return "\(said(off)) pt off at most, \(said(back)) back, the conversation \(said(apart)) apart; \(said(by)) pt in \(frames) frames, \(said(rest)) over the keyboard"
+      return "\(said(off)) pt off at most, \(said(far)) from the keyboard, \(said(back)) back, the conversation \(said(apart)) apart; \(said(by)) pt in \(frames) frames, \(said(rest)) over the keyboard"
     }
   }
 

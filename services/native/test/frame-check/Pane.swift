@@ -46,8 +46,8 @@ public enum Fault: String {
   /// of its moves alone, as on a busy Mac; or it takes no finger.
   case slow, drawn, busy, stiff
   /// The message box starts after the keyboard, goes back on its way, jumps once it is there, or leaves the conversation; or no
-  /// keyboard comes (ov-2314).
-  case lags, wavers, leaps, parts, hardware
+  /// keyboard comes; or it goes with the keyboard all the way, and its place is 50 pt behind that, or 200 pt over it (ov-2314).
+  case lags, wavers, leaps, parts, hardware, sunk, high
   /// The rows take no swipe.
   case still
   /// It turns on its side as its first upright picture is taken, as a turn the Simulator takes late does (ov-2234).
@@ -143,6 +143,8 @@ public enum Fault: String {
   /// the app's own sums (modules/fc-device/ios/RiseLook.swift) of frames made up here.
   var rises = 0
   var risen = false
+  /// What is measured, by its testID (`-fcRise`).
+  var measured = ""
   func keys(_ up: Bool) {
     guard up != risen, opened == "orchestrator" || opened.hasPrefix("ticket") else { return }
     risen = up
@@ -151,12 +153,14 @@ public enum Fault: String {
   func riseSays() -> String {
     guard rises > 0 else { return #"{"n":0}"# }
     let tall: CGFloat = fault == .hardware ? 0 : 335, foot: CGFloat = 818, keyboard: CGFloat = 852
+    // The message box has 8 pt under it, and the text in it 12 more.
+    let rest: CGFloat = fault == .sunk ? -50 : fault == .high ? 200 : measured.hasSuffix("-field") ? 8 : 20
     // From the screen's foot, up and then down.
     let risen = risen, fault = fault
     let looks = (0...40).map { step -> RiseLook in
       func far(_ at: Int) -> CGFloat { let part = min(1, max(0, CGFloat(at) / 20)); return risen ? part : 1 - part }
       let top = keyboard - tall * far(step)
-      var box = min(foot, keyboard - tall * far(fault == .lags ? step - 3 : step) - 8)
+      var box = min(foot, keyboard - tall * far(fault == .lags ? step - 3 : step) - rest)
       if fault == .wavers, step == 10 { box += risen ? 25 : -25 }
       if fault == .leaps, risen, step == 30 { box -= 40 }
       return RiseLook(at: Double(step) / 60, top: top, foot: box, newest: box - 60 - (fault == .parts && step > 20 ? 12 : 0))

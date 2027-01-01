@@ -35,7 +35,7 @@ const spaces = Platform.OS === 'ios' && Settings.get('fcSpaces') ? [{ id: 'w2', 
 /// `-fcSplit one` or `both` puts the window on the system's split view (Split.tsx). Only a build made with
 /// RNS_GAMMA_ENABLED=1 has it: any other would crash.
 const split: unknown = Platform.OS === 'ios' ? Settings.get('fcSplit') : Platform.OS === 'web' ? localStorage.getItem('fc.split') : null
-/// `-fcRise pane-box` has it say how that box goes with each keyboard, and `-fcWriting 1` has the orchestrator write meanwhile
+/// `-fcRise pane-field` has it say how that message box goes with each keyboard, and `-fcWriting 1` has the orchestrator write meanwhile
 /// (RiseCheck.tsx, ov-2314).
 const rise: unknown = Platform.OS === 'ios' ? Settings.get('fcRise') : null
 const opened = typeof run === 'string' && run ? `farcooler-spike-test://${run}?run=1` : null

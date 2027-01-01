@@ -52,10 +52,21 @@ thread, taps in the box again and drags the keyboard away: in the chat at rest, 
 on a ticket. At every frame the app reads where the keyboard, the box and the conversation are drawn, until all have been
 still for 0.6 s, so a late start or a jump at the end counts.
 
-It fails if the box is ever more than 8 points from its place on the keyboard, goes back by more than 1, or parts from the
-conversation by more than 1. The box rests 8 points over the keyboard, by its own margin, and "its place" is there. It also
-fails if no keyboard came. On the model it passes a good box, and fails one that lags by 3 frames, wavers, leaps at the end
-or leaves the conversation.
+What is measured is the message box itself (`pane-field`, `ticket-field`), not the text in it (`pane-box`, `ticket-box`),
+which is what the test taps and which ends higher. By its own margin the box rests 8 points over the keyboard. For each move
+the test fails if:
+
+- the box rests behind the keyboard, or more than 8 points over it
+- its foot is ever more than 8 points from the keyboard's top, over or behind, while the keyboard has it up
+- it is ever more than 8 points from where it should be, which also counts a late start, before the keyboard has reached it
+- it goes back by more than 1 point
+- it parts from the conversation by more than 1 point, except under a finger, which scrolls that too
+- no keyboard came or went
+
+Half a point is allowed on the first two, for the screen's rounding.
+
+On the model it passes a good box. It fails one that lags by 3 frames, wavers, leaps at the end or leaves the conversation,
+and one that moves well but rests 50 points behind the keyboard or 200 over it.
 
 ## Still to check
 

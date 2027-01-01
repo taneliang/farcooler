@@ -10,7 +10,7 @@ import UIKit
 /// starts late, or jumps once the keyboard is there, is in it.
 public class RiseCheck: ExpoView {
   let onRose = EventDispatcher()
-  /// The box, by its testID.
+  /// The message box itself, by its testID, and not the text in it.
   var of = ""
   private var line: KeyboardLine?
   private var link: CADisplayLink?

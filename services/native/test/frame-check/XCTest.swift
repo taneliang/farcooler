@@ -129,6 +129,7 @@ struct Node: XCUIElementSnapshot {
   public func launch() {
     let said = { (name: String) in self.launchArguments.firstIndex(of: name).map { self.launchArguments[$0 + 1] } }
     pane.launch(said("-fcRun") ?? "", quiet: said("-fcQuiet") != nil)
+    pane.measured = said("-fcRise") ?? ""
     split = said("-fcSplit").map(SplitPane.init)
   }
   public var keyboards: XCUIElementQuery { XCUIElementQuery(id: "keyboard") }
