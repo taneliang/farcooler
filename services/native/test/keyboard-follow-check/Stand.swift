@@ -4,7 +4,12 @@
 import Foundation
 
 var clock = 1000.0
-func CACurrentMediaTime() -> Double { clock }
+/// How long the app's sums take after each time it reads the clock, which goes on meanwhile (ov-2338).
+var sums = 0.0
+func CACurrentMediaTime() -> Double {
+  defer { clock += sums }
+  return clock
+}
 
 /// What waits for its time: `asyncAfter`, and what main.swift has happen.
 var waiting: [(at: Double, run: () -> Void)] = []

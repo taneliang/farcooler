@@ -494,6 +494,42 @@ const onItsSide = () => test('a phone on its side has the rail, and the chat has
   await context.close()
 })
 
+/// On its side with the keyboard up, a phone has no room for a ticket's state line and tabs and its message box too (ov-2338).
+/// A browser has no keyboard: the app is told of one, and its page is that much shorter, as on a phone.
+const typingOnItsSide = () => test('a phone on its side has a ticket\'s whole message box over the keyboard, and its tabs again without one', async () => {
+  const { context, page, errors } = await open(402, 874, 'light', 'ticket/t-1951')
+  const [head, field, words] = ['ticket-head', 'ticket-field', 'ticket-box'].map(id => page.getByTestId(id).filter({ visible: true }))
+  const keys = async (width, height, tall) => {
+    await page.evaluate(tall => localStorage.setItem('fc.keyboard', String(tall)), tall)
+    await page.setViewportSize({ width, height })
+    await page.waitForTimeout(400)
+    await page.evaluate(tall => { for (const page of document.querySelectorAll('[data-testid="above-keyboard"]')) { page.style.paddingBottom = '0px'; page.style.paddingBottom = `${Math.max(0, tall - (innerHeight - page.getBoundingClientRect().bottom))}px` } }, tall)
+    await page.waitForTimeout(700)
+  }
+  await words.fill('half a thought')
+  const rest = await boxOf(head)
+  await keys(874, 401, 0)
+  const wide = await boxOf(head)
+  await keys(402, 873, 335)
+  assert.deepEqual(await boxOf(head), rest, 'upright they stay')
+  await keys(874, 402, 209)
+  const at = await boxOf(field), top = (await boxOf(page.getByTestId('above-keyboard').filter({ visible: true }))).y
+  const tabs = await page.getByTestId('ticket-head').evaluate(node => node.getBoundingClientRect().height)
+  await page.screenshot({ path: join(out, 'side-typing.png') })
+  console.log(`     on its side: the page starts at ${top}, the message box is at ${at.y} to ${at.y + at.height}, and the keyboard at ${402 - 209}; what is over the Activity is ${wide.height} tall without one`)
+  assert.ok(at.y >= top && at.y + at.height <= 402 - 209, `the box at ${JSON.stringify(at)}, in ${top} to ${402 - 209}`)
+  assert.equal(tabs, 0)
+  await words.fill('line\n'.repeat(10))
+  await page.waitForTimeout(400)
+  const many = await boxOf(field)
+  assert.ok(many.height > at.height && many.y >= top && many.y + many.height <= 402 - 209, `with ten lines: ${JSON.stringify(many)}`)
+  await keys(874, 401, 0)
+  assert.ok((await boxOf(head)).height > 80, 'without the keyboard they are back')
+  assert.equal(await words.inputValue(), 'line\n'.repeat(10))
+  assert.deepEqual(errors, [])
+  await context.close()
+})
+
 const turning = () => test('turning the window keeps the conversation, what is typed and the line being read', async () => {
   const { context, page, errors } = await open(744, 1133, 'light', 'orchestrator')
   await pane(page).fill('half a thought')
@@ -990,7 +1026,7 @@ const conversation = async colorScheme => {
 }
 
 // Side by side: each has its own browser context.
-await Promise.all([conversation('light'), conversation('dark'), sizes('light'), sizes('dark'), ticketPages('light'), ticketPages('dark'), longBranch('light'), longBranch('dark'), notStopped('light'), notStopped('dark'), starting('light'), starting('dark'), onItsSide(), turning(), duo(), board(), repairs(), noAgent(), menus(), beside('light'), beside('dark')])
+await Promise.all([conversation('light'), conversation('dark'), sizes('light'), sizes('dark'), ticketPages('light'), ticketPages('dark'), longBranch('light'), longBranch('dark'), notStopped('light'), notStopped('dark'), starting('light'), starting('dark'), onItsSide(), typingOnItsSide(), turning(), duo(), board(), repairs(), noAgent(), menus(), beside('light'), beside('dark')])
 await browser.close()
 server.close()
 if (failures.length) { console.error(`${failures.length} failed`); process.exit(1) }

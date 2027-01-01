@@ -54,16 +54,20 @@ public class KeyboardFollow: ExpoView {
   /// The chat is asked again in every move, as its head is shorter with the keyboard up and the page under it is laid out for that
   /// (wiring/chat.tsx's `compact`, ov-2333). An animation that doesn't say when it begins does so once this turn of the main
   /// thread ends. The keyboard's had gone on for all that turn by then, and this was as far behind for the rest of the way.
+  ///
+  /// It begins at the instant that its way was worked out from, and not at one read after. The sums between the two take about a
+  /// millisecond, in which the keyboard goes up to 2.2 points, and this was that far behind it (ov-2338).
   private func ride() -> Bool {
     layer.removeAnimation(forKey: Self.riding)
-    guard let line, let moves = line.moves, let page = pageMoves(foot: Double(laidOutFoot + lifted), lifted: Double(lifted), top: Double(line.top), moves) else { return false }
+    let now = CACurrentMediaTime()
+    guard let line, let moves = line.moves(at: now), let page = pageMoves(foot: Double(laidOutFoot + lifted), lifted: Double(lifted), top: Double(line.top), moves) else { return false }
     layer.removeAnimation(forKey: "transform")
     UIView.performWithoutAnimation { transform = CGAffineTransform(translationX: 0, y: lifted - covers) }
     let ride = CAKeyframeAnimation(keyPath: "transform.translation.y")
     ride.values = page.by
     ride.duration = page.seconds
     // The keyboard's own begins as this turn ends only if it was added in it, and then so does this.
-    if moves.allSatisfy({ $0.elapsed > 0 }) { ride.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil) }
+    if moves.allSatisfy({ $0.elapsed > 0 }) { ride.beginTime = layer.convertTime(now, from: nil) }
     layer.add(ride, forKey: Self.riding)
     return true
   }
@@ -79,7 +83,7 @@ public class KeyboardFollow: ExpoView {
 
   private func tell() {
     // Laid out in the middle of a move, this is in no animation of UIKit's, and the keyboard's still has some way to go.
-    let seconds = max(UIView.inheritedAnimationDuration, line?.moves?.map(\.left).max() ?? 0)
+    let seconds = max(UIView.inheritedAnimationDuration, line?.moves(at: CACurrentMediaTime())?.map(\.left).max() ?? 0)
     // A finger's every step is not worth a word: where it ends is.
     if seconds > 0, abs(covers - told) > 0.5 { say(rests: false) }
     turn += 1

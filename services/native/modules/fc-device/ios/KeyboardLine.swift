@@ -43,9 +43,10 @@ final class KeyboardLine: UIView {
   }
   /// The animations it is in, which go on from here to `top`: none at rest or under a finger, and nil for one that isn't
   /// known. Before iOS 17 the guide rests over the system's edge and not at the window's foot, so its way isn't the keyboard's.
-  var moves: [KeyboardMove]? {
+  /// "Here" is `instant`, by `CACurrentMediaTime`: what is made of them has to begin at that one too (ov-2338).
+  func moves(at instant: Double) -> [KeyboardMove]? {
     guard #available(iOS 17.0, *) else { return nil }
-    let layer = edge.layer, now = layer.convertTime(CACurrentMediaTime(), from: nil)
+    let layer = edge.layer, now = layer.convertTime(instant, from: nil)
     var moves: [KeyboardMove] = []
     for key in layer.animationKeys() ?? [] {
       guard let any = layer.animation(forKey: key) else { continue }
@@ -72,7 +73,7 @@ final class KeyboardLine: UIView {
   var kinds: String {
     let layer = edge.layer
     let all = (layer.animationKeys() ?? []).compactMap { layer.animation(forKey: $0) }.map { "\(type(of: $0)) of \(($0 as? CAPropertyAnimation)?.keyPath ?? "?"), \($0.duration) s" }
-    return all.isEmpty ? "no animation" : all.joined(separator: " + ") + (moves == nil ? ", not known" : "")
+    return all.isEmpty ? "no animation" : all.joined(separator: " + ") + (moves(at: CACurrentMediaTime()) == nil ? ", not known" : "")
   }
   /// Where it is drawn this moment.
   var shown: CGFloat { edge.layer.presentation()?.position.y ?? top }

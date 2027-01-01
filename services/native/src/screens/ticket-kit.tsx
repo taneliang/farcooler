@@ -22,6 +22,7 @@ import { Edge, Faded, fadeOf } from './faded'
 import { Form } from './form'
 import { headerMenu, noHeaderButton, useHeader } from './header'
 import { Follows, Spare, Uncovered } from './follows'
+import { useKeyboard } from './keyboard'
 import { KeptList, type KeptListHandle } from './kept-list'
 import { KitButton } from './kit-button'
 import { useLeftScroll } from './left-at'
@@ -139,8 +140,21 @@ function Over({ children }: Props<'Over'>): ReactNode {
   return useLarge() ? <ScrollView style={[marks.over, { maxHeight: Math.round(height * 0.3) }]} testID="ticket-over">{children}</ScrollView> : children
 }
 
+/// The state line and the tabs, which are out of sight while the message is typed on a phone on its side (ov-2338). Under the
+/// header they are up to 124 tall, and the keyboard leaves about 110 to 150 there: the message box is moved up with the keyboard and cut
+/// off where its page starts, so nothing of it showed. Upright there is room for both, and they stay.
+///
+/// Cut off and not taken away: the menu in the header is theirs, and the tabs are drawn by how wide they are.
+function Head({ yields, children }: Props<'Head'>): ReactNode {
+  const { width, height } = useWindowDimensions(), keyboard = useKeyboard()
+  const gone = yields && keyboard > 0 && width > height && height - keyboard < BOTH
+  return <View testID="ticket-head" collapsable={false} style={gone && marks.gone} accessibilityElementsHidden={gone} importantForAccessibility={gone ? 'no-hide-descendants' : 'auto'} aria-hidden={gone}>{children}</View>
+}
+/// What a window has over its keyboard for the header (54), these (124), a message of two lines (84) and a line of the Activity (44).
+const BOTH = 306
+
 export const ticketKit: TicketKit = {
-  List, Body, Words, Quiet, Question: Asked, Composer, Outgoing, Delivered: () => <State said={DELIVERED} />, Follows: Together, Clear, Spare, Tabs, Menu, Dialog, Picker, Button, Glyph: LineGlyph, Icon: Mark, Loading, EmptyMark, Over,
+  List, Body, Words, Quiet, Question: Asked, Composer, Outgoing, Delivered: () => <State said={DELIVERED} />, Follows: Together, Clear, Spare, Tabs, Menu, Dialog, Picker, Button, Glyph: LineGlyph, Icon: Mark, Loading, EmptyMark, Over, Head,
   // The navigator draws Back.
   Back: () => null,
   Scroll: Brief,
@@ -156,6 +170,7 @@ const marks = StyleSheet.create({
   /// As wide as a glyph's box, so the words after either line up; a larger icon stands out of it evenly.
   column: { width: 16, alignItems: 'center' },
   over: { flexGrow: 0, flexShrink: 0 },
+  gone: { height: 0, overflow: 'hidden' },
   page: { paddingBottom: space['6'] },
   clear: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1, pointerEvents: 'none' },
 })

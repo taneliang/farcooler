@@ -95,7 +95,7 @@ export function TicketScreen(props: TicketScreenProps): ReactNode {
     <Top key={props.over.key} part={props.over.key ?? ''} room={most} most={covers ? most : undefined}>{props.over}</Top>
   ) : null
   return (
-    <Scrolled.Provider value={scrolled}><FilesOver style={styles.page}><View style={styles.page} onLayout={({ nativeEvent: { layout } }) => setTall(layout.height)}>{over}<View style={styles.rest}><Ticket kit={ticketKit} ticket={ticket} hidden={hidden} tab={props.tab} onTab={onTab} agent={props.agent} onTerminal={agent => onTab('terminal', agent)} words={words} thread={props.thread}
+    <Scrolled.Provider value={scrolled}><FilesOver style={styles.page}><View style={styles.page} onLayout={({ nativeEvent: { layout } }) => setTall(layout.height)}>{over}<View style={over ? styles.rest : styles.page}><Ticket kit={ticketKit} ticket={ticket} hidden={hidden} tab={props.tab} onTab={onTab} agent={props.agent} onTerminal={agent => onTab('terminal', agent)} words={words} thread={props.thread}
       age={age} notTaken={props.notTaken} notStopped={word => stopFailure(word, props.runnerName)} onReply={props.onReply} asked={over ? props.asked : null} offers={OFFERS} typed={names}
       onMenu={async action => { if (action === 'files') onTab('files'); return true }} terminal={terminal} changes={changes} /></View></View></FilesOver></Scrolled.Provider>
   )
@@ -157,5 +157,6 @@ const alone = async (): Promise<void> => {}
 
 // What is over the tabs has all the page it needs but for them, the agent's line and the message box, which are 224 tall
 // at most, and past that it scrolls. An iPhone Duo half folded has 365 for it all.
+// With nothing over them they have what there is: on a phone on its side a keyboard can leave less than that (ov-2338).
 const REST = 224
 const styles = StyleSheet.create({ page: { flex: 1 }, over: { flexShrink: 1, minHeight: 0 }, words: { paddingBottom: FADE }, rest: { flexGrow: 1, flexShrink: 0, flexBasis: REST, minHeight: 0 } })

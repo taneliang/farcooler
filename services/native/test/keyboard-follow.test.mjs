@@ -28,7 +28,7 @@ test('a page that is laid out in the middle of the keyboard\'s move stays on the
       return join(scratch, file)
     })
     execFileSync(swiftc, ['-swift-version', '5', '-o', check, ...ours, join(ios, 'KeyboardCurve.swift'), join(ios, 'RiseLook.swift'), join(stand, 'Stand.swift'), join(stand, 'main.swift')], { stdio: 'inherit' })
-    const asked = ['chat', 'ticket'].flatMap(page => ['up', 'down'].flatMap(way => [0, 8, 16, 30, 60].map(ms => `${page}:${way}:${ms}`)))
+    const asked = ['chat', 'ticket'].flatMap(page => ['up', 'down'].flatMap(way => ['0', '8', '16', '30', '60', '8:0.5', '8:1.2', '16:3'].map(ms => `${page}:${way}:${ms}`)))
     const all = execFileSync(check, asked, { encoding: 'utf8' }).trim().split('\n').map(line => JSON.parse(line))
     assert.equal(all.length, asked.length)
     for (const [i, { parted, ...said }] of all.entries()) {

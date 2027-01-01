@@ -238,6 +238,12 @@ final class FrameTests: XCTestCase {
         let at = "\(id), \(pose)"
         XCTAssertTrue(poses(pose), "\(at): the app did not turn: \(app.frame)")
         let box = found("\(id)-box")
+        // XCTest finds nothing that is cut off whole, as a ticket's box was on its side with the keyboard still up (ov-2338).
+        step("find the message box")
+        guard box.waitForExistence(timeout: 10) else {
+          let others = ["\(id)-field", "ticket-head", "ticket-activity", "pane-thread"].map { name in "\(name) \(found(name).exists ? "\(found(name).frame)" : "isn't there")" }
+          return XCTFail("\(at): no message box is in sight: the app is \(app.frame), and \(others.joined(separator: ", "))")
+        }
         step("type")
         box.tap()
         let one = tall(box)

@@ -160,6 +160,9 @@ export interface TicketKit {
   Loading: ComponentType<{ label: string }>
   /// What the title and state over the tabs are in, in the app: large text would leave the tab under them no room.
   Over?: ComponentType<{ children: ReactNode }>
+  /// Round all that and the tabs, in the app, which gives its height to the message box where a keyboard leaves too little
+  /// for both. `yields`, it is the Activity's, and on show.
+  Head?: ComponentType<{ yields: boolean; children: ReactNode }>
   /// The symbol over an empty place's words, where the platform has one there.
   EmptyMark?: ComponentType<{ of: IconName }>
 }
@@ -247,6 +250,7 @@ export function Ticket(props: TicketProps): ReactNode {
   const files = useSelector(useMemo(() => changedFiles(ticket), [ticket]))
   const wide = useBeside() && !phone
   const Over = kit.Over ?? Fragment
+  const Above = kit.Head ?? Bare
   const Together = kit.Follows ?? ActivityBox
 
   // On show: read on every device, as far as the runner's clock had it.
@@ -331,11 +335,13 @@ export function Ticket(props: TicketProps): ReactNode {
     <View {...look(s.screen, { c: 'g-screen g-ticket-page g-rn', role: 'region', 'aria-labelledby': 'g-ticket-key', 'aria-busy': !page || undefined, data: { phone: phone || undefined, tab } })}>
       {WEB && <Head {...props} title={page?.key ?? ''}>{controls}</Head>}
       {!page ? <kit.Loading label={words.loading} /> : <>
+        <Above yields={tab === 'activity' && !hidden}>
         {WEB ? <Text {...look(undefined, { c: 'g-ticket-title', role: 'heading', 'aria-level': 2 })}>{page.title}</Text>
           : <Over><View style={s.top}><View style={s.fill}>{state}</View>{controls}</View></Over>}
         {WEB && state}
         {notStopped && notStopped.terminal === terminal && view.working && <Said {...look([s.failed, s.notStopped], { c: 'g-not-sent', role: 'alert' })} accessibilityRole={WEB ? undefined : 'alert'}>{notStopped.words}</Said>}
         <View {...look(s.tabs, { c: 'g-ticket-tabs' })}><kit.Tabs label={words.tabs} items={tabs} value={lit === 'changes' ? 'changes' : tab} onChange={openTab} /></View>
+        </Above>
         <View {...look(s.body, { c: 'g-ticket-body', role: 'tabpanel', 'aria-label': tabs.find(each => each.id === lit)?.label ?? tabs[0]?.label })}>
           {tab === 'activity' && (
             <View {...look(s.body, { c: 'g-ticket-split', data: { wide: wide || undefined } })}>
@@ -360,6 +366,8 @@ export function Ticket(props: TicketProps): ReactNode {
     </View>
   )
 }
+
+const Bare: NonNullable<TicketKit['Head']> = ({ children }) => children
 
 /// The web's head: on a desktop the Board, then the ticket's key; on a phone
 /// Back and the key, in the top bar's place.

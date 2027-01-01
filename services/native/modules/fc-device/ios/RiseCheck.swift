@@ -46,8 +46,10 @@ public class RiseCheck: ExpoView {
     guard let box else { return }
     grows(box, link.timestamp)
     let list = Self.conversation(of: box)
-    let look = RiseLook(at: link.timestamp, top: line.shown, foot: shown(box, box.bounds.maxY, in: window), newest: list.map { shown($0, 0, in: window) },
-      moving: Self.moving(box, since: looks.first?.at ?? link.timestamp))
+    let began = CACurrentMediaTime()
+    let top = line.shown, foot = shown(box, box.bounds.maxY, in: window), newest = list.map { shown($0, 0, in: window) }
+    let took = CACurrentMediaTime() - began
+    let look = RiseLook(at: link.timestamp, top: top, foot: foot, newest: newest, moving: Self.moving(box, since: looks.first?.at ?? link.timestamp), took: took)
     guard let last = looks.last else { looks = [look]; return }
     let moved = abs(look.top - last.top) > 0.25 || abs(look.foot - last.foot) > 0.25
     if moved { still = look.at }

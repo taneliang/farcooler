@@ -54,6 +54,8 @@ public enum Fault: String {
   /// The message box starts after the keyboard, goes back on its way, jumps once it is there, or leaves the conversation; or no
   /// keyboard comes; or it goes with the keyboard all the way, and its place is 50 pt behind that, or 200 pt over it (ov-2314).
   case lags, wavers, leaps, parts, hardware, sunk, high
+  /// On its side with the keyboard up, a ticket's message box is cut off whole, and XCTest finds none (ov-2338).
+  case cramped
   /// The message box takes a shorter way in the keyboard's own time, and is off it until both are there (ov-2322).
   case early
   /// With the keyboard up the conversation has gone up (ov-2314) without its words; or it stays a little up once that is gone.

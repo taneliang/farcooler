@@ -9,6 +9,9 @@ struct RiseLook {
   let newest: CGFloat?
   /// The animations on the box and on every view over it, in words (RiseCheck.swift, ov-2333).
   var moving = ""
+  /// How long the looks at all three took, in seconds. What moves goes on meanwhile, so they part by that much at most in the
+  /// reading alone: 2.2 points a millisecond at the keyboard's fastest (ov-2338).
+  var took = 0.0
 }
 
 /// What a move was like, in points. `off` is the most that the box's foot was from its place on the keyboard: over it by as
@@ -18,7 +21,8 @@ struct RiseLook {
 /// the conversation moved against the box. The frames are those that the main thread was free to look at.
 ///
 /// `parted` has a line for each frame in which the box was more than 8 points off, or went back by more than 1, which is what
-/// testTheBoxRises fails: when it was, where both were, and what moved the box and all it is in, where that isn't as in the
+/// testTheBoxRises fails, or more than 8.5 from a keyboard that had it up, as it fails too: when it was, how long it took to read,
+/// where both were, and what moved the box and all it is in, where that isn't as in the
 /// line before (ov-2333).
 func riseOf(_ looks: [RiseLook]) -> [String: Any] {
   guard let first = looks.first, let last = looks.last else { return [:] }
@@ -28,13 +32,14 @@ func riseOf(_ looks: [RiseLook]) -> [String: Any] {
   var parted: [String] = [], moving: String?
   for look in looks {
     let from = look.foot - min(low.foot, look.top - rest), behind = up ? look.foot - furthest : furthest - look.foot
-    if abs(from) > 8 || behind > 1 {
+    let held = look.top - rest <= low.foot, over = abs(look.top - look.foot)
+    if abs(from) > 8 || behind > 1 || (held && over > 8.5) {
       func said(_ points: CGFloat) -> String { String(format: "%.1f", Double(points)) }
-      parted.append("at \(String(format: "%.3f", look.at - first.at)) s the keyboard's top is at \(said(look.top)) and the box's foot at \(said(look.foot)), \(said(from)) off and \(said(max(0, behind))) back\(look.moving == moving ? "" : ": \(look.moving)")")
+      parted.append("at \(String(format: "%.3f", look.at - first.at)) s, read in \(String(format: "%.2f", look.took * 1000)) ms, the keyboard's top is at \(said(look.top)) and the box's foot at \(said(look.foot)), \(said(from)) off and \(said(max(0, behind))) back\(look.moving == moving ? "" : ": \(look.moving)")")
       moving = look.moving
     }
     off = max(off, abs(from))
-    if look.top - rest <= low.foot { far = max(far, abs(look.top - look.foot)) }
+    if held { far = max(far, over) }
     back = max(back, behind)
     furthest = up ? min(furthest, look.foot) : max(furthest, look.foot)
   }

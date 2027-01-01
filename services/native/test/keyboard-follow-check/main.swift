@@ -2,6 +2,7 @@
 // the Simulator test's own judge (RiseLook.swift), for test/keyboard-follow.test.mjs (ov-2333). Each argument is
 // `<what>:<up|down>:<ms>`. `chat` has the chat's head, which is shorter while the keyboard is up, so the page is laid out in
 // the middle of the move. `ticket` has none. `ms` is how long a turn of the main thread takes from when the view is moved.
+// A fourth part is how many ms the app's sums take each time, between a look at the clock and the next (ov-2338).
 import Foundation
 
 let tall: CGFloat = 874, keys: CGFloat = 328, margin: CGFloat = 8, lasts = 0.3833
@@ -10,6 +11,7 @@ let status: CGFloat = 62, heads: (rest: CGFloat, slim: CGFloat) = (54, 44)
 
 for argument in CommandLine.arguments.dropFirst() {
   let asked = argument.split(separator: ":").map(String.init), chat = asked[0] == "chat", up = asked[1] == "up", took = Double(asked[2])! / 1000
+  sums = (asked.count > 3 ? Double(asked[3])! : 0) / 1000
   waiting = []
   let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: tall))
   let foot = tall - (chat ? 34 : 139), page = KeyboardFollow()

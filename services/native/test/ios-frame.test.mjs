@@ -99,6 +99,7 @@ test('the native parts: a tab bar and lists that keep to it pass, and ones that 
       ['unpasted', all.slice(4, 5), /error: .*pane, upright: the box with four lines pasted, and one line is 20\.3/],
       ['endless', all.slice(4, 5), /error: .*pane, upright: the box has no limit/],
       ['left', all.slice(4, 5), /error: .*pane, upright: the box with its words sent/],
+      ['cramped', all.slice(4, 5), /error: .*ticket, side: no message box is in sight: the app is .*852.*, and ticket-field .*, ticket-head .*, ticket-activity /],
       // A box slow to shrink is waited for, and how long it took is said (ov-2321). Half a second is the most (ov-2322), by the
       // app's own clock, from the last key it was given: XCTest can have typed them all long before that (ov-2333).
       ['tardy', all.slice(4, 5), /the box, pane, upright, deleted: 20\.3\d* tall after [1-4]\.\d s\nthe box, pane, upright, deleted: 49 keys in 0\.80 s, and still 1\.0\d s after the last, and typeText was \d+\.\d s\n.*error: .*pane, upright, deleted: the box wasn't one line yet half a second after the last key/],
@@ -146,7 +147,7 @@ test('the native parts: a tab bar and lists that keep to it pass, and ones that 
       }
       // Of a move that parts, each frame that does is said: where the two were, and what moved them where that isn't as before (ov-2333).
       if (fault === 'early') {
-        assert.match(stdout, /^the box, chat, up by a tap, parted at 0\.\d{3} s the keyboard's top is at \d+\.\d and the box's foot at \d+\.\d, -\d+\.\d off and 0\.0 back: KeyboardFollow \[CAKeyframeAnimation from 0 s\]\n.* back\n/m)
+        assert.match(stdout, /^the box, chat, up by a tap, parted at 0\.\d{3} s, read in 0\.00 ms, the keyboard's top is at \d+\.\d and the box's foot at \d+\.\d, -\d+\.\d off and 0\.0 back: KeyboardFollow \[CAKeyframeAnimation from 0 s\]\n.* back\n/m)
         assert.match(stdout, /^the box, chat, up by a tap, parted .* back: KeyboardFollow \[CAKeyframeAnimation from 1 s\]$/m)
       }
       if (fault === 'none') assert.doesNotMatch(stdout, /parted/)
