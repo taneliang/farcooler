@@ -109,8 +109,8 @@ fn the_android_apps_passkey_signs_an_ssh_login_only_from_a_listed_build() {
         let origins = listed(&fixture, host);
         let origin = android_apps::android_origin(fixture["cert"].as_str().unwrap()).unwrap();
         signs_a_login_as_a_browsers_does(host, app, &origins, &origin);
-        // The shipped list names no build: the same assertion is refused, as
-        // it is for another build's certificate.
+        // The shipped list doesn't name the fixture's build: the same
+        // assertion is refused, as it is for another build's certificate.
         let login = bytes(&app["login"]);
         let refused = passkey::signature_blob_from(host, &android_apps::passkey_origins(host), &login, &assertion(app)).unwrap_err();
         assert!(refused.contains("android:apk-key-hash:"), "{refused}");

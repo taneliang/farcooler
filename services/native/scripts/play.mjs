@@ -5,11 +5,20 @@
 //
 //   PLAY_SERVICE_ACCOUNT_JSON=… node scripts/play.mjs number <package> <commit count>
 //
-// Writes `code=N` to $GITHUB_OUTPUT. It reads Play through an edit that it
-// throws away, so it changes nothing. It never prints the key or the token.
+// Writes `code=N` to $GITHUB_OUTPUT.
+//
+// And the certificate Play signs what phones install with (ov-2317), for
+// proto/android-apps.json, which decides whose passkeys count:
+//
+//   PLAY_SERVICE_ACCOUNT_JSON=… node scripts/play.mjs certificate <package>
+//
+// It is public. It is written as a notice, which anyone can read on the run.
+//
+// Both read Play through an edit that is thrown away, so they change nothing,
+// and neither prints the key or the token.
 
 import { createSign } from 'node:crypto'
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, readFileSync } from 'node:fs'
 
 const TOKEN = 'https://oauth2.googleapis.com/token'
 const API = 'https://androidpublisher.googleapis.com/androidpublisher/v3/applications'
@@ -33,24 +42,52 @@ export async function token(json, fetch, now = Date.now()) {
   return said.access_token
 }
 
-/// The highest versionCode Play holds for `pkg`, in any bundle, APK or track; 0 with none.
-export async function highest(pkg, access, fetch) {
-  const call = async (path, method = 'GET') => {
-    const answer = await fetch(`${API}/${pkg}/edits${path}`, { method, headers: { authorization: `Bearer ${access}` } })
-    const said = method === 'DELETE' ? {} : await answer.json().catch(() => ({}))
-    if (!answer.ok) throw new Error(`Play refused ${method} edits${path} for ${pkg}: ${answer.status} ${said.error?.message ?? ''}`.trim())
-    return said
-  }
-  const { id } = await call('', 'POST')
+async function call(pkg, access, fetch, path, method = 'GET') {
+  const answer = await fetch(`${API}/${pkg}/${path}`, { method, headers: { authorization: `Bearer ${access}` } })
+  const said = method === 'DELETE' ? {} : await answer.json().catch(() => ({}))
+  if (!answer.ok) throw new Error(`Play refused ${method} ${path} for ${pkg}: ${answer.status} ${said.error?.message ?? ''}`.trim())
+  return said
+}
+
+/// What `read` makes of `pkg` through an edit, which is then thrown away.
+async function reading(pkg, access, fetch, read) {
+  const { id } = await call(pkg, access, fetch, 'edits', 'POST')
   try {
-    const { bundles = [] } = await call(`/${id}/bundles`)
-    const { apks = [] } = await call(`/${id}/apks`)
-    const { tracks = [] } = await call(`/${id}/tracks`)
-    const codes = [...bundles, ...apks].map(b => b.versionCode).concat(tracks.flatMap(t => t.releases ?? []).flatMap(r => r.versionCodes ?? []))
-    return Math.max(0, ...codes.map(Number))
+    return await read(path => call(pkg, access, fetch, `edits/${id}/${path}`))
   } finally {
-    await call(`/${id}`, 'DELETE').catch(() => {}) // An edit left behind expires.
+    await call(pkg, access, fetch, `edits/${id}`, 'DELETE').catch(() => {}) // An edit left behind expires.
   }
+}
+
+/// The highest versionCode Play holds for `pkg`, in any bundle, APK or track; 0 with none.
+export const highest = (pkg, access, fetch) => reading(pkg, access, fetch, async get => {
+  const { bundles = [] } = await get('bundles')
+  const { apks = [] } = await get('apks')
+  const { tracks = [] } = await get('tracks')
+  const codes = [...bundles, ...apks].map(b => b.versionCode).concat(tracks.flatMap(t => t.releases ?? []).flatMap(r => r.versionCodes ?? []))
+  return Math.max(0, ...codes.map(Number))
+})
+
+/// A certificate's SHA-256 as android-apps.json has it, `AB:CD:…`. Google doesn't
+/// document how its API writes one, so this takes hex, with colons or without, or base64.
+export function fingerprint(hash) {
+  const said = String(hash ?? '')
+  const hex = said.replaceAll(':', '')
+  const bytes = /^[0-9a-f]{64}$/i.test(hex) ? Buffer.from(hex, 'hex') : /^[\w+/-]{43}=?$/.test(said) ? Buffer.from(said, 'base64') : null
+  if (!bytes) throw new Error(`Play's certificateSha256Hash is not a SHA-256: ${JSON.stringify(hash)}`)
+  return bytes.toString('hex').toUpperCase().match(/../g).join(':')
+}
+
+/// The certificates Play signs the APKs of `pkg`'s newest bundle with: one, or
+/// more once the signing key has been upgraded.
+export async function certificates(pkg, access, fetch) {
+  const { bundles = [] } = await reading(pkg, access, fetch, get => get('bundles'))
+  const code = Math.max(0, ...bundles.map(b => Number(b.versionCode)))
+  if (!code) throw new Error(`Play has no bundle of ${pkg}: upload one first`)
+  const { generatedApks = [] } = await call(pkg, access, fetch, `generatedApks/${code}`)
+  const prints = [...new Set(generatedApks.map(of => fingerprint(of.certificateSha256Hash)))]
+  if (!prints.length) throw new Error(`Play has made no APKs of ${pkg} ${code} yet: try again in a few minutes`)
+  return { code, prints }
 }
 
 /// The versionCode to build with.
@@ -63,15 +100,23 @@ export function next(commits, has) {
 
 if (import.meta.main) {
   const [command, pkg, commits] = process.argv.slice(2)
-  if (command !== 'number' || !pkg || !commits) {
-    console.error('usage: play.mjs number <package> <commit count>')
+  if (!pkg || !(command === 'certificate' || (command === 'number' && commits))) {
+    console.error('usage: play.mjs number <package> <commit count> | certificate <package>')
     process.exit(2)
   }
   try {
-    const has = await highest(pkg, await token(process.env.PLAY_SERVICE_ACCOUNT_JSON ?? '', fetch), fetch)
-    const code = next(Number(commits), has)
-    console.log(`Play's highest versionCode for ${pkg} is ${has}; this build is ${code}`)
-    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `code=${code}\n`)
+    const access = await token(process.env.PLAY_SERVICE_ACCOUNT_JSON ?? '', fetch)
+    if (command === 'certificate') {
+      const { code, prints } = await certificates(pkg, access, fetch)
+      const { hosts } = JSON.parse(readFileSync(new URL('../../../proto/android-apps.json', import.meta.url), 'utf8'))
+      const listed = Object.values(hosts).flat().filter(app => app.package === pkg).flatMap(app => app.sha256_cert_fingerprints)
+      for (const print of prints) console.log(`::notice title=${pkg}'s certificate::${print} signs ${pkg} ${code}. proto/android-apps.json ${listed.includes(print) ? 'lists it' : 'does not list it'}.`)
+    } else {
+      const has = await highest(pkg, access, fetch)
+      const code = next(Number(commits), has)
+      console.log(`Play's highest versionCode for ${pkg} is ${has}; this build is ${code}`)
+      if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `code=${code}\n`)
+    }
   } catch (e) {
     console.error(`::error::${e.message}`)
     process.exit(1)

@@ -23,7 +23,7 @@ after(() => rmSync(scratch, { recursive: true, force: true }))
 
 const exec = (file, args, opts) => new Promise(done => execFile(file, args, { maxBuffer: 1 << 26, ...opts }, (error, stdout, stderr) => done({ code: error ? error.code : 0, said: stdout + stderr })))
 
-// The iPhone's icon is the web client's, beside the app's directory (ov-2067).
+// The app's icon is the web client's, beside the app's directory (ov-2067).
 const icon = JSON.parse(readFileSync(join(app, 'app.json'), 'utf8')).expo.ios.icon
 cpSync(resolve(app, icon), resolve(scratch, 'app', icon))
 
@@ -32,6 +32,7 @@ async function prebuild(name, change = () => {}, { flag, platform = 'android', c
   const dir = join(scratch, name)
   mkdirSync(join(dir, 'certs'), { recursive: true })
   for (const file of ['app.config.js', 'package.json', 'release-profile.js', 'notify-extension.js', 'keys-plugin.js', 'gradle-pins.js', 'gradle-verification.xml', 'test-build.js', 'update-certificate.js']) copyFileSync(join(app, file), join(dir, file))
+  cpSync(join(app, 'src/icons'), join(dir, 'src/icons'), { recursive: true })
   cpSync(join(app, 'modules'), join(dir, 'modules'), { recursive: true })
   symlinkSync(join(app, 'node_modules'), join(dir, 'node_modules'))
   if (certificate) writeFileSync(join(dir, 'certs/certificate.pem'), 'not read by prebuild\n')
@@ -51,6 +52,22 @@ test('a normal prebuild has no cleartext, an https update URL and no backup', as
   assert.match(manifest(), /android:allowBackup="false"/)
   assert.match(manifest(), /EXPO_UPDATE_URL" android:value="https:\/\//)
   assert.doesNotMatch(manifest(), /http:\/\/(?!schemas\.android\.com)/)
+})
+
+test("the launcher's icon is the app's own, in layers and whole (ov-2317)", async () => {
+  const { code, said, dir, manifest } = await prebuild('icon')
+  assert.equal(code, 0, said)
+  assert.match(manifest(), /android:icon="@mipmap\/ic_launcher"/)
+  const res = file => readFileSync(join(dir, 'android/app/src/main/res', file))
+  assert.match(res('mipmap-anydpi-v26/ic_launcher.xml').toString(), /@color\/iconBackground[^]*@mipmap\/ic_launcher_foreground/)
+  assert.match(res('values/colors.xml').toString(), /"iconBackground">#F9F0E6</)
+  // What Expo's own template ships, which a build with no icon of its own shows.
+  const { expo } = JSON.parse(readFileSync(join(app, 'app.json'), 'utf8'))
+  const bare = await prebuild('icon-bare', e => { delete e.android.icon; delete e.android.adaptiveIcon })
+  assert.equal(bare.code, 0, bare.said)
+  const placeholder = readFileSync(join(bare.dir, 'android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.webp'))
+  assert.ok(!res('mipmap-xxxhdpi/ic_launcher.webp').equals(placeholder))
+  assert.equal(expo.android.icon, expo.ios.icon, 'one master')
 })
 
 test('prebuild fails on cleartext, an http update URL or backups', async () => {

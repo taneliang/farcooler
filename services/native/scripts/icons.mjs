@@ -7,7 +7,9 @@
 //   is 1 MB a weight; these are a few KB;
 // - src/icons/glyphs.ts: each icon's character in them;
 // - src/icons/tabs/: the five tab icons as pictures, outlined and filled (the
-//   chosen tab's), at each of Android's densities. The bar tints them.
+//   chosen tab's), at each of Android's densities. The bar tints them;
+// - src/icons/launcher.png: the front of the launcher's icon (ov-2317), from the
+//   app icon's master in services/web. app.json names it and the colour behind.
 //
 // test/icons.test.mjs fails while one is out of date.
 //
@@ -29,6 +31,23 @@ const FACES = { 400: '400Regular', 500: '500Medium', 600: '600SemiBold', 700: '7
 /// A tab icon's side, in density-independent pixels, and Android's densities.
 export const TAB_SIZE = 24
 export const DENSITIES = [1, 1.5, 2, 3, 4]
+
+/// The launcher's icon is 108 density-independent pixels, and the launcher cuts
+/// its own shape out of the middle 72. So the master is drawn at 72, as an iPhone
+/// shows it, and its edge fades into app.json's backgroundColor, which is the
+/// colour there. The bear stays inside the middle 66, which no shape cuts.
+export const LAUNCHER = { whole: 108, seen: 72, density: 4 }
+const MASTER = resolve(import.meta.dirname, '../../web/src/client/icons/app-icon-1024.png')
+
+function launcher() {
+  const { whole, seen, density } = LAUNCHER
+  const at = (whole - seen) / 2, middle = whole / 2
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${whole} ${whole}">
+<radialGradient id="g" gradientUnits="userSpaceOnUse" cx="${middle}" cy="${middle}" r="${seen / 2}"><stop offset=".93" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+<mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="${whole}" height="${whole}"><rect width="${whole}" height="${whole}" fill="url(#g)"/></mask>
+<image mask="url(#m)" x="${at}" y="${at}" width="${seen}" height="${seen}" href="data:image/png;base64,${readFileSync(MASTER).toString('base64')}"/></svg>`
+  return new Resvg(svg, { fitTo: { mode: 'width', value: whole * density } }).render().asPng()
+}
 
 /// Material's own table of names. The font package's is only pictures.
 const CHARACTERS = JSON.parse(readFileSync(require.resolve('expo-symbols/package.json').replace('package.json', 'build/android/symbols.json'), 'utf8'))
@@ -72,6 +91,7 @@ ${names.map(name => `  '${name}': '\\u{${character(name).codePointAt(0).toString
       }
     }
   }
+  out.set('launcher.png', launcher())
   return out
 }
 

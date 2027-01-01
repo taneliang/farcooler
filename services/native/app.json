@@ -44,6 +44,11 @@
     "android": {
       "package": "com.farcooler.android.canary",
       "scheme": "farcooler-canary",
+      "icon": "../web/src/client/icons/app-icon-1024.png",
+      "adaptiveIcon": {
+        "foregroundImage": "./src/icons/launcher.png",
+        "backgroundColor": "#F9F0E6"
+      },
       "allowBackup": false,
       "predictiveBackGestureEnabled": true,
       "permissions": [

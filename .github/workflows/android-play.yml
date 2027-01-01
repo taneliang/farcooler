@@ -7,8 +7,12 @@
 # packages' code, and signed by one that runs none of it (as testflight.yml,
 # ov-2146). Each secret is named on the one step that uses it:
 #
-#   PLAY_SERVICE_ACCOUNT_JSON   "Number the build" and "Upload to internal testing"
+#   PLAY_SERVICE_ACCOUNT_JSON   "Number the build", "Upload to internal testing"
+#                               and "Read the certificate"
 #   ANDROID_UPLOAD_*            "Sign with the upload key"
+#
+# With certificate_only it builds and sends nothing: it reads from Play the
+# certificate Play signs with, for proto/android-apps.json (ov-2317).
 #
 # No job uses a cache, not even of npm's or Gradle's downloads: any job on main
 # can write one, and restoring it can write any file on the machine (ov-2149).
@@ -17,6 +21,11 @@ name: Android to Play
 
 on:
   workflow_dispatch:
+    inputs:
+      certificate_only:
+        description: Only read the certificate Play signs the app with. Builds and sends nothing.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -26,10 +35,29 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Public, and a notice, so it can be read on the run with no login.
+  certificate:
+    name: Read the certificate
+    if: ${{ github.ref == 'refs/heads/main' && inputs.certificate_only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: release
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - name: Read the certificate
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: node services/native/scripts/play.mjs certificate com.farcooler.android.canary
+
   # First, so a key Play refuses fails the run in seconds.
   number:
     name: Number the build
-    if: ${{ github.ref == 'refs/heads/main' }}
+    if: ${{ github.ref == 'refs/heads/main' && !inputs.certificate_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: release
@@ -53,7 +81,7 @@ jobs:
   # fc-web's wasm, as native.yml builds it.
   core:
     name: The core's wasm
-    if: ${{ github.ref == 'refs/heads/main' }}
+    if: ${{ github.ref == 'refs/heads/main' && !inputs.certificate_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:

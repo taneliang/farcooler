@@ -396,6 +396,15 @@ Nothing else starts it.
   key (`scripts/play-sign.sh`). Gradle's own signature, from React Native's
   public debug key, is taken out first.
 - It is arm64 alone, and nothing is cached.
+- The launcher's icon is the web client's master. `npm run icons` draws the front
+  layer from it (`src/icons/launcher.png`).
+
+Play signs what phones install with a key of its own, and a passkey counts only
+for a certificate in `proto/android-apps.json`. To read that certificate from
+Play, run the same workflow with `certificate_only`
+(`gh workflow run android-play.yml --ref main -f certificate_only=true`). It
+builds nothing, and its notice has the fingerprint and says whether it is listed
+(ov-2317).
 
 [The report](../../reports/ov-2266/README.md) has what Android still lacks.
 

@@ -1,9 +1,9 @@
-// The Android build's number, from what Play has (scripts/play.mjs, ov-2266), against a stand-in for Google.
+// The Android build's number, from what Play has (ov-2266), and the certificate Play signs with (ov-2317): scripts/play.mjs, against a stand-in for Google.
 import assert from 'node:assert/strict'
 import { generateKeyPairSync, verify } from 'node:crypto'
 import { test } from 'node:test'
 
-import { highest, next, token } from '../scripts/play.mjs'
+import { certificates, fingerprint, highest, next, token } from '../scripts/play.mjs'
 
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } })
 const answer = (body, status = 200) => ({ ok: status < 300, status, json: async () => body })
@@ -51,4 +51,27 @@ test('the highest is taken over bundles, APKs and tracks, and the edit is thrown
 
 test('a package Play does not know stops the run, saying so', async () => {
   await assert.rejects(highest('com.example', 'T', async () => answer({ error: { message: 'Package not found: com.example.' } }, 404)), /404 Package not found/)
+})
+
+const PRINT = Array.from({ length: 32 }, (_, i) => (i + 200).toString(16).toUpperCase()).join(':')
+
+test("a certificate's hash is read however Play writes it, and nothing else is", () => {
+  const bytes = Buffer.from(PRINT.replaceAll(':', ''), 'hex')
+  for (const said of [PRINT, PRINT.toLowerCase(), bytes.toString('hex'), bytes.toString('base64'), bytes.toString('base64url')]) assert.equal(fingerprint(said), PRINT, said)
+  for (const said of [undefined, '', PRINT.slice(3), `${PRINT}:00`, bytes.subarray(1).toString('base64')]) assert.throws(() => fingerprint(said), /not a SHA-256/)
+})
+
+test("the certificates are those of the newest bundle's APKs, each once", async () => {
+  const asked = []
+  const play = (bundles, generatedApks) => async (url, { method }) => {
+    const path = url.split('/com.example/')[1]
+    asked.push(`${method} ${path}`)
+    if (method === 'POST') return answer({ id: 'e' })
+    return answer(path === 'edits/e/bundles' ? { bundles } : { generatedApks })
+  }
+  const of = certificateSha256Hash => ({ certificateSha256Hash })
+  assert.deepEqual(await certificates('com.example', 'T', play([{ versionCode: 12 }, { versionCode: 40 }, { versionCode: 9 }], [of(PRINT), of(PRINT.toLowerCase())])), { code: 40, prints: [PRINT] })
+  assert.deepEqual(asked, ['POST edits', 'GET edits/e/bundles', 'DELETE edits/e', 'GET generatedApks/40'])
+  await assert.rejects(certificates('com.example', 'T', play([], [])), /no bundle/)
+  await assert.rejects(certificates('com.example', 'T', play([{ versionCode: 1 }], [])), /no APKs/)
 })

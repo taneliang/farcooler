@@ -46,7 +46,7 @@ test('a listed build signs in with its passkey, then its session key reconnects 
 })
 
 test('a build the host does not list is refused at its first assertion', async () => {
-  // The shipped list names no certificate yet (proto/android-apps.json).
+  // The shipped list names only Play's certificate, never the stand-in's (proto/android-apps.json).
   const { post } = runnerFor(passkeyOrigins(RP))
   await assert.rejects(signInWalk({ device: phone(), alias: 'a', post }), /came from android:apk-key-hash:/)
   // Listed, but another build's certificate.

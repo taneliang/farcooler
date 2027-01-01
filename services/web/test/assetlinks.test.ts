@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import shipped from '../../../proto/android-apps.json'
 import { assetLinks } from '../src/assetlinks'
 import { envWith, get, HOST, relay, SESSION } from './helpers'
 
@@ -10,13 +11,16 @@ const PRINT = Array.from({ length: 32 }, (_, i) => i.toString(16).toUpperCase().
 const app = { package: 'dev.farcooler.app', sha256_cert_fingerprints: [PRINT] }
 
 describe('assetlinks.json', () => {
-  it('is not served while the list names no app for this host, as before', async () => {
+  it('is served to anyone once the shipped list names an app for this host, and not before', async () => {
     relay()
+    const links = assetLinks(HOST)
+    expect(links === null).toBe(!shipped.hosts[HOST].length)
     for (const init of [{}, { headers: { cookie: SESSION } }]) {
       const res = await get('/.well-known/assetlinks.json', envWith(), init)
-      expect(res.status).toBe(404)
+      expect(res.status).toBe(links ? 200 : 404)
+      if (links) expect(await res.json()).toEqual(links)
     }
-    expect(assetLinks(HOST)).toBeNull()
+    expect(assetLinks(HOST, { hosts: { [HOST]: [] } })).toBeNull()
   })
 
   it("hands a listed app this host's passkeys and nothing else", () => {
