@@ -34,6 +34,7 @@ use uuid::Uuid;
 use crate::service::Service;
 use crate::wire;
 
+pub(crate) mod chat_words;
 pub(crate) mod answer_wake;
 mod board_reads;
 mod marks;
@@ -772,6 +773,9 @@ pub struct Watcher {
     /// Whether a `needs_you_changed` is already scheduled. See
     /// `announce_needs_you`, the only reader and writer.
     needs_you_pending: Arc<std::sync::atomic::AtomicBool>,
+    /// Moves when a chat row changes with no event to say so: words kept, or
+    /// read (`chats`, ov-2245).
+    chats_moved: tokio::sync::watch::Sender<u64>,
     /// This watcher, for the detached tasks that have to come back to it: a
     /// count notice reads the needs-you list when it goes out.
     me: std::sync::Weak<Watcher>,
@@ -2894,6 +2898,7 @@ impl Watcher {
             trace_worktrees: std::sync::Mutex::new(HashMap::new()),
             change_set_probing: std::sync::atomic::AtomicBool::new(false),
             needs_you_pending: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            chats_moved: tokio::sync::watch::channel(0).0,
             logs: std::sync::Mutex::new(HashMap::new()),
             log_watcher: crate::log_watch::LogWatcher::start(log_roots),
             // Registers nothing here on purpose: the fleet is not known yet,
@@ -5443,6 +5448,13 @@ impl Watcher {
             // `Service::remember_agent_title`.
             if let Some(title) = self.service.agents().title(terminal) {
                 self.service.remember_agent_title(terminal, &title);
+            }
+
+            // Before the event, so a follow it wakes reads them (ov-2245).
+            if view.terminal.role == farcooler_store::models::TerminalRole::Orchestrator
+                && let (Some(workspace), Some(said)) = (view.terminal.workspace_id, observed.feed.said())
+            {
+                self.keep_chat_words(workspace, said);
             }
 
             let mut message = wire::terminal_with_agent_state(view, self.service.agents());
@@ -8674,6 +8686,9 @@ mod tests {
 
 #[cfg(test)]
 mod needs_you_push_tests;
+#[cfg(test)]
+#[path = "watch/chat_words_tests.rs"]
+mod chat_words_tests;
 
 #[cfg(test)]
 mod suggestion_tests;

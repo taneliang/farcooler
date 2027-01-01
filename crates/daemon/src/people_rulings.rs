@@ -130,6 +130,7 @@ pub fn member_ruling(method: M) -> Ruling {
         | M::PlanSections
         | M::PlanAgents
         | M::WorkspaceList
+        | M::WorkspaceChats
         | M::WorkspaceCheckInShow
         | M::ClientList
         | M::MemberList
@@ -254,6 +255,7 @@ pub fn member_ruling(method: M) -> Ruling {
         | M::MemberRemove => Members,
 
         M::WorkspaceMarkRead
+        | M::WorkspaceChatRead
         | M::ChangesMarkRead
         | M::TerminalSeen
         | M::TerminalWatching => PerPerson,

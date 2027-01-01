@@ -97,5 +97,6 @@ fn variant_name(value: &result::Value) -> &'static str {
         result::Value::AgentRowPage(_) => "agent_row_page",
         result::Value::AgentRowChanges(_) => "agent_row_changes",
         result::Value::TaskNotesPage(_) => "task_notes_page",
+        result::Value::WorkspaceChats(_) => "workspace_chats",
     }
 }

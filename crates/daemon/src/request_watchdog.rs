@@ -27,9 +27,9 @@ static LATE: LazyLock<Mutex<Vec<(&'static str, Duration)>>> = LazyLock::new(Mute
 static FREEZES: LazyLock<Mutex<Freezes>> = LazyLock::new(Mutex::default);
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
-/// Requests a client asks the runner to hold (`agent.rows_follow`, up to
-/// 25 s): long by design, so never a freeze's worst nor logged as late.
-const HELD_BY_DESIGN: &[&str] = &["agent.rows_follow"];
+/// Requests a client asks the runner to hold (`agent.rows_follow` and
+/// `workspace.chats`, up to 25 s): long by design, so never a freeze's worst nor logged as late.
+const HELD_BY_DESIGN: &[&str] = &["agent.rows_follow", "workspace.chats"];
 
 struct Call {
     method: &'static str,

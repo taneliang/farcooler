@@ -448,7 +448,7 @@ impl Handler for RpcFactory {
     /// The manager and the phone ask for the workflow again once an ask of theirs has timed out, so an answer to
     /// the first is work for nobody (ov-2162). It changes nothing: `workflow_command` gives it no other action.
     fn ends_with_its_caller(&self, method: &str) -> bool {
-        method == "workflow.get"
+        matches!(method, "workflow.get" | "workspace.chats")
     }
 
     /// Every connection is subscribed to the push stream.
@@ -692,6 +692,8 @@ fn scope_of(method: Method) -> Scope {
         // `worktree.list`; paths in it are redacted below `host_admin` by the
         // converter, as everywhere.
         Method::WorkspaceList | Method::WorkspaceCheckInShow => Scope::Read,
+        // The chat list (ov-2245): the words are those `terminal.list` sends.
+        Method::WorkspaceChats => Scope::Read,
         // The charter's text: the team's rules, which every member reads
         // (ov-755). Whose to read is the gate's (`Ruling::Reads`).
         Method::WorkspaceCharter => Scope::Read,
@@ -720,6 +722,7 @@ fn scope_of(method: Method) -> Scope {
         // is shared by every device, so a read-scoped client that could write
         // it could silence Unread on the owner's others.
         | Method::WorkspaceMarkRead
+        | Method::WorkspaceChatRead
         | Method::TerminalSetRole
         // A label, kept in the runner's store: the weight of `terminal.set_role`.
         | Method::TerminalRename => Scope::Control,

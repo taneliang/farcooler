@@ -369,6 +369,10 @@ message Request {
     // proven to be in a phone's secure hardware lasts until it is revoked.
     // 731-739 are its block, held by `reserved` below.
     ClientKeepSession client_keep_session = 730;
+    // `workspace.chats` and `workspace.chat_read` (ov-2245), behind
+    // `workspace_chats`. 742-749 are held by `reserved` below.
+    WorkspaceChatsRequest workspace_chats = 740;
+    WorkspaceChatRead workspace_chat_read = 741;
   }
   reserved 170 to 179;
   reserved "page_list", "page_get", "page_set", "page_remove", "page_stats";
@@ -437,6 +441,8 @@ message Request {
   reserved 722 to 729;
   // The rest of `client.keep_session`'s block (ov-2167).
   reserved 731 to 739;
+  // The rest of the chat list's block (ov-2245).
+  reserved 742 to 749;
   // `client.set_node_key`, deleted with the tunnel (ov-1538).
   reserved 69;
   reserved "client_set_node_key";
@@ -602,6 +608,9 @@ message Result {
     ClientEnrollSessionResult client_enroll_session = 720;
     // `client.keep_session` (ov-2167), behind `phone_keys`: the key as it now is.
     BrowserSessionKey client_keep_session = 730;
+    // `workspace.chats` (ov-2245), behind `workspace_chats`. 741-749 are held
+    // by `reserved` below.
+    WorkspaceChats workspace_chats = 740;
     // `pr.ready` and `pr.thread_reply` (ov-317), behind `pr_actions`.
     PrReadied pr_readied = 500;
     PrThreadReplied pr_thread_replied = 501;
@@ -696,6 +705,8 @@ message Result {
   reserved 603 to 609;
   // The first number of `client.keep_session`'s answer, on this branch only (ov-2167).
   reserved 722;
+  // The rest of the chat list's block (ov-2245).
+  reserved 741 to 749;
 }
 
 // ---------------------------------------------------------------------------
@@ -4533,6 +4544,66 @@ enum LandingMode {
 }
 
 message WorkspaceList { repeated Workspace items = 1; }
+
+// `workspace.chats` (ov-2245): one row for each workspace the caller may see,
+// as a list of chats with their orchestrators. One call is both the read and
+// its follow: `have` names the rows the client holds and their versions, and
+// the answer carries only the rows that differ. An empty `have` answers every
+// row. With `wait_ms`, an answer that would be empty is held until a row
+// differs or the wait ends (25 s at most).
+message WorkspaceChatsRequest {
+  repeated WorkspaceChatHeld have = 1;
+  uint32 wait_ms = 2;
+}
+
+message WorkspaceChatHeld {
+  bytes workspace_id = 1;
+  fixed64 version = 2;
+}
+
+message WorkspaceChats {
+  // The rows that are new or changed, in repository and workspace order.
+  repeated WorkspaceChatRow rows = 1;
+  // Held ids that are no longer listed for this caller.
+  repeated bytes removed = 2;
+}
+
+message WorkspaceChatRow {
+  bytes workspace_id = 1;
+  bytes repository_id = 2;
+  string name = 3;
+  string repository_name = 4;
+  // The live orchestrator, when there is one.
+  optional bytes orchestrator_terminal_id = 5;
+  // The orchestrator's state, as the caller reads it.
+  AgentActivity activity = 6;
+  // The orchestrator's last words, redacted and cut to one line. Empty until
+  // it has said something this runner heard.
+  string words = 7;
+  // What it is doing now, or what it is asking: one line, empty between turns.
+  // A question is sent at Control only.
+  string step = 8;
+  // When `words` were first heard, runner's clock, Unix milliseconds. 0 for
+  // no words.
+  int64 at_ms = 9;
+  // The words are newer than what this person has read, on any device.
+  bool unread = 10;
+  // How many Needs You items on this workspace are the caller's or nobody's.
+  uint32 needs_you = 11;
+  // What is wrong with this workspace, in a sentence, such as a repository
+  // folder that is gone. Empty when nothing is.
+  string problem = 12;
+  // Changes whenever anything above does; what a follow sends back.
+  fixed64 version = 13;
+  uint32 ordinal = 14;
+}
+
+// `workspace.chat_read`: the person has read a workspace's words up to
+// `at_ms`, the row's own. Merged by max, clamped to the runner's clock.
+message WorkspaceChatRead {
+  bytes workspace_id = 1;
+  int64 at_ms = 2;
+}
 
 // `workspace.create`. `target_resource_id` is the repository.
 message WorkspaceCreate {

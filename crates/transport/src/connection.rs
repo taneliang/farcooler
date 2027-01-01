@@ -504,7 +504,8 @@ type Lane = Option<Bytes>;
 /// link look dead. The daemon answers it from memory.
 fn lane_of(request: &Request) -> Lane {
     match request.method.as_str() {
-        "agent.rows" | "agent.rows_follow" | PROBE_METHOD => {
+        // `workspace.chats` is a held follow too (ov-2245).
+        "agent.rows" | "agent.rows_follow" | "workspace.chats" | PROBE_METHOD => {
             let mut own = b"\0unordered:".to_vec();
             own.extend_from_slice(&request.request_id);
             Some(Bytes::from(own))

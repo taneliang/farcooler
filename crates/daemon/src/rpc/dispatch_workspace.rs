@@ -56,6 +56,24 @@ impl Rpc {
             // Each arm reads its payload and hands it to `workspace_ops`,
             // which announces. A create targets its parent, the repository;
             // everything else targets the resource it changes.
+            "workspace.chats" => {
+                let arrived = tokio::time::Instant::now();
+                let Some(request::Payload::WorkspaceChats(p)) = req.payload else {
+                    return Err(DomainError::InvalidArgument { what: "payload" });
+                };
+                let caller = || crate::caller_person::caller_person(svc, &self.peer, self.caller_pid, &self.caller_pane);
+                let may_control = super::scope::satisfies(scope, farcooler_protocol::v1::Scope::Control);
+                Ok(result::Value::WorkspaceChats(crate::chats::follow(svc, &self.watcher, &p, arrived, may_control, caller).await?))
+            }
+
+            "workspace.chat_read" => {
+                let Some(request::Payload::WorkspaceChatRead(p)) = req.payload else {
+                    return Err(DomainError::InvalidArgument { what: "payload" });
+                };
+                crate::chats::mark_read(svc, &self.watcher, &p, &self.caller()?)?;
+                Ok(result::Value::Empty(Empty {}))
+            }
+
             "workspace.list" => {
                 let repository = req.target_resource_id.as_deref().map(|raw| {
                     wire::parse_id(raw).ok_or(DomainError::NotFound)

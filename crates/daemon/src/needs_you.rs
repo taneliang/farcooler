@@ -212,6 +212,24 @@ pub async fn gather(
     svc: &crate::service::Service,
     watcher: &crate::watch::Watcher,
 ) -> farcooler_core::Result<Inputs> {
+    gather_with(svc, watcher, true).await
+}
+
+/// `gather` without asking git anything, for a count that must not wait on a
+/// repository's folder (ov-2245). A remote's host only tells a PR thread from
+/// a decision: either is one item.
+pub(crate) async fn gather_to_count(
+    svc: &crate::service::Service,
+    watcher: &crate::watch::Watcher,
+) -> farcooler_core::Result<Inputs> {
+    gather_with(svc, watcher, false).await
+}
+
+async fn gather_with(
+    svc: &crate::service::Service,
+    watcher: &crate::watch::Watcher,
+    ask_git: bool,
+) -> farcooler_core::Result<Inputs> {
     let mut inputs = Inputs { observed: watcher.observed_snapshot().await, ..Inputs::default() };
 
     for worktree in svc.store.list_all_worktrees()? {
@@ -257,7 +275,7 @@ pub async fn gather(
     }
     for task in tasks.values().filter(|t| t.status == TaskStatus::NeedsDecision) {
         let escalates = inputs.notes.get(&task.id).is_some_and(|n| n.iter().any(|n| n.extra.get("thread").is_some()));
-        if escalates && !inputs.remote_hosts.contains_key(&task.repository_id) {
+        if ask_git && escalates && !inputs.remote_hosts.contains_key(&task.repository_id) {
             let hosts = pr::remote_hosts(svc, task.repository_id).await;
             inputs.remote_hosts.insert(task.repository_id, hosts);
         }

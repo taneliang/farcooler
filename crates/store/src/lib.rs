@@ -22,6 +22,7 @@ pub mod member_roles;
 pub mod member_login_policy;
 pub mod board_reads;
 pub mod board_summary;
+mod chats;
 mod member_marks;
 mod compat;
 mod closed_named;

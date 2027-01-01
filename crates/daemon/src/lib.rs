@@ -4,6 +4,7 @@
 mod test_binary;
 
 pub(crate) mod activity_source;
+pub(crate) mod chats;
 pub(crate) mod clock;
 pub mod code_identity;
 mod compose_log;

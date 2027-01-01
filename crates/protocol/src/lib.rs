@@ -569,6 +569,10 @@ pub mod capability {
     /// state: a client that reads it absent keeps its own per-device store.
     /// Needs `workstreams`, since a board here is a workspace's.
     pub const BOARD_READS: &str = "board_reads";
+    /// The workspaces as a list of chats (ov-2245): `workspace.chats`, one row
+    /// each with the orchestrator's last words, unread and what needs the
+    /// person, and `workspace.chat_read`. Needs `workstreams`.
+    pub const WORKSPACE_CHATS: &str = "workspace_chats";
     /// `task.list`'s summary form and `since`, and `TaskChanged`'s board
     /// revisions (ov-1763). Named by a client that sets either, since an older
     /// runner drops the fields and answers with every task in full.
@@ -904,7 +908,7 @@ pub mod capability {
             WORKSPACE_CHARTER, BOARD_THEME_MOVE, MEMBER_ROLES, PASSKEY_KEYS, SESSION_KEYS, NOTICE_KEYS, PHONE_KEYS,
             MEMBER_DEVICES_READ, CRASH_REPORTS, APP_FAULTS, WORKSPACE_MAINTAINERS, PERSON_ACCESS,
             CEREMONY_AUTHORITY, STEP_UP, PHONE_APPROVAL, AGENT_STOP, WORKSPACE_CHECK_IN, CHECK_IN_OCCURRENCE_CAS, TASK_CREATE_THEME, BOARD_THEME_LIST,
-            LANDING_UPDATE_LOCK, PLAN_AGENTS, COMPOSE_ONCE,
+            LANDING_UPDATE_LOCK, PLAN_AGENTS, COMPOSE_ONCE, WORKSPACE_CHATS,
         ];
 
     /// Names a runner once advertised and never will again, so none is ever
@@ -1186,6 +1190,8 @@ pub mod method {
         TaskSetLine = "task.set_line" => TASK_WAITS,
         TaskWorker = "task.worker" => TASK_WORKERS,
         WorkspaceMarkRead = "workspace.mark_read" => BOARD_READS,
+        WorkspaceChats = "workspace.chats" => WORKSPACE_CHATS,
+        WorkspaceChatRead = "workspace.chat_read" => WORKSPACE_CHATS,
         WorktreeListDir = "worktree.list_dir" => WORKTREE_FILES,
         WorktreeReadFile = "worktree.read_file" => WORKTREE_FILES,
         TerminalRename = "terminal.rename" => TERMINAL_NAMES,
