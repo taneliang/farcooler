@@ -3,7 +3,7 @@
 // native.yml's `mac` job is the real one.
 
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, mock, test } from 'node:test'
@@ -214,6 +214,18 @@ test('one that fails says what was there, and has a picture', async () => {
 })
 
 const names = failed => failed.map(text => text.split(': ')[1])
+
+test('a drop that fails says which views the app was asked about', async () => {
+  const app = mac(['drop-on-chat']), said = join(out, 'app-drops.log')
+  writeFileSync(said, '')
+  const ask = (what, ...args) => {
+    if (what === 'drop') appendFileSync(said, 'other words\nfc-drop: the window asked of a held file over Row: no chat there\n')
+    return app.ask(what, ...args)
+  }
+  const [failed, ...more] = await tried({ ...app, ask, launch: async screen => ({ ...await app.launch(screen), said }) })
+  assert.deepEqual(more, [])
+  assert.match(failed, /^hands: a file dropped on the chat is attached: nothing took the dropped file; the app was asked: the window asked of a held file over Row: no chat there \[/)
+})
 
 test('a check that fails leaves nothing for the next one to fail over', async () => {
   // In the run 53085987046 ⌘[ went to the chat, and the five checks after it found no list.

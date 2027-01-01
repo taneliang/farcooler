@@ -147,7 +147,7 @@ async function main([given, folder, mode = 'open']) {
     const start = await until(SECONDS.start, async () => (await notes()).find(note => note.what === 'core: start'))
     const [pid] = pids()
     if (!pid) throw new Error('the app is not running')
-    return { pid, notes, start }
+    return { pid, notes, start, said }
   }
 
   try {

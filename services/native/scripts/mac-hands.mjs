@@ -17,7 +17,7 @@
 //
 // Not pressed, as the app has no command for them yet: the rest of docs/mac-app.md's table (⌘N, ⌘T, ⌥⌘S and so on).
 
-import { writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 /// Virtual key codes, of a US keyboard.
@@ -47,7 +47,7 @@ export async function hands({ launch, ask, call, until, sleep, fail, out, second
   const part = time => { given = time; deadline = Date.now() + time * 1000; broken = true; lost = false }
   /// What came of each key of the check being tried.
   let pressed = []
-  let pid = 0, notes = async () => [], failures = 0
+  let pid = 0, notes = async () => [], failures = 0, log = null
   /// The width the window was given, whether the last check failed, why there is no going on, and what failed.
   let wide = 0, broken = true, lost = false
   const failed = new Set()
@@ -85,6 +85,8 @@ export async function hands({ launch, ask, call, until, sleep, fail, out, second
     if (!found) throw new Error(typeof what === 'function' ? what() : what)
     return found
   }
+  /// The lines the app wrote of the views it was asked about a held file (ios/MacHand.swift, ov-2352).
+  const drops = () => { try { return readFileSync(log, 'utf8').split('\n').flatMap(line => line.startsWith('fc-drop: ') ? [line.slice('fc-drop: '.length)] : []) } catch { return null } }
   /// What a person would see and could tell, for a check that failed.
   const saw = async () => {
     const said = []
@@ -120,9 +122,10 @@ export async function hands({ launch, ask, call, until, sleep, fail, out, second
     }
   }
   const start = async (screen, width) => {
-    const app = await launch(screen, '-fcSpaces', '1')
+    const app = await launch(screen, '-fcSpaces', '1', '-fcDrops', '1')
     pid = app.pid
     notes = app.notes
+    log = app.said
     ask('size', pid, width, 832)
     wide = width
     await sleep(seconds.settle)
@@ -332,12 +335,21 @@ export async function hands({ launch, ask, call, until, sleep, fail, out, second
       const file = join(out, name)
       writeFileSync(file, 'Dropped by the Mac run\n')
       const target = await expect(`there is no ${WORDS}`, box)
+      const before = drops()?.length ?? 0
       try {
-        ask('drop', pid, file, ...at(target))
-      } finally {
-        await picture(shot)
+        try {
+          ask('drop', pid, file, ...at(target))
+        } finally {
+          await picture(shot)
+        }
+        await expect(() => `the file does not wait beside the message: ${waiting().join(', ') || 'nothing does'}`, () => waiting().some(word => word.includes(name)))
+      } catch (error) {
+        const asked = drops()?.slice(before)
+        if (!asked) throw error
+        for (const line of asked) console.log(`hands:   drop: ${line}`)
+        // The last few in the failure itself, which GitHub shows to anyone.
+        throw new Error(`${error.message}; the app was asked: ${asked.slice(-KEYS).join('; ') || 'nothing, by any view that says'}`)
       }
-      await expect(() => `the file does not wait beside the message: ${waiting().join(', ') || 'nothing does'}`, () => waiting().some(word => word.includes(name)))
       if (written().includes(name)) throw new Error('the file’s name was written into the box')
     }
     await step('a dropped file is attached to a message', () => dropped(FILE, 'dropped-file', middle))

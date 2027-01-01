@@ -68,11 +68,14 @@ print("sidebar:", sidebar(), "then", sidebar())
 MacSidebar.hidden = nil
 print("no sidebar:", sidebar())
 
-// The chat: a conversation with a row in it, and under it the message box.
-func let_go(at point: CGPoint, _ event: UIEvent, of chat: MacHand, _ provider: NSItemProvider) -> String {
-  guard let hit = chat.hitTest(point, with: event) else { return "nothing there" }
+// The chat: a conversation with a row in it, and under it the message box, all in a window.
+UserDefaults.standard.set(true, forKey: "fcDrops")
+/// The deepest view that is willing has a file: a text view through its own delegate, any other through its drop interaction.
+func let_go(at point: CGPoint, of chat: MacHand, _ provider: NSItemProvider) -> String {
+  let window = chat.window!
+  guard let hit = window.hitTest(point, with: nil) else { return "nothing there" }
   let session = UIDropSession([UIDragItem(provider)])
-  // What it is over takes it, or nothing does: so the run had it, where a row was over the chat's own.
+  session.at = point
   if let text = hit as? UITextView, text.isEditable, let asked = text.textDropDelegate {
     let request = UITextDropRequest(session), proposal = asked.textDroppableView(text, proposalForDrop: request)
     if proposal.operation == .cancel { return "refused" }
@@ -80,8 +83,19 @@ func let_go(at point: CGPoint, _ event: UIEvent, of chat: MacHand, _ provider: N
     asked.textDroppableView(text, willPerformDrop: request)
     return "taken"
   }
-  return hit.interactions.contains { $0 is UIDropInteraction } ? "taken by \(type(of: hit))" : "nothing took it"
+  var at: UIView? = hit
+  while let view = at {
+    for case let one as UIDropInteraction in view.interactions where one.delegate!.dropInteraction(one, canHandle: session) {
+      if one.delegate!.dropInteraction(one, sessionDidUpdate: session).operation == .cancel { return "refused" }
+      one.delegate!.dropInteraction(one, performDrop: session)
+      one.delegate!.dropInteraction(one, sessionDidEnd: session)
+      return view === window ? "taken by the window" : "taken by \(type(of: view))"
+    }
+    at = view.superview
+  }
+  return "nothing took it"
 }
+var windows: [UIWindow] = []
 func chat(on: Bool) -> (MacHand, MacHand, UIView, UITextView) {
   let whole = MacHand(), box = MacHand(), row = UIView(frame: CGRect(x: 0, y: 0, width: 400, height: 60)), typed = UITextView(frame: CGRect(x: 10, y: 10, width: 300, height: 30))
   let wordsThere = UITextView(frame: CGRect(x: 0, y: 100, width: 400, height: 60))
@@ -93,24 +107,31 @@ func chat(on: Bool) -> (MacHand, MacHand, UIView, UITextView) {
   whole.drop = on
   box.drop = on
   box.box = true
+  // A window for each, kept as long as its chat is looked at.
+  let window = UIWindow(frame: whole.frame)
+  windows.append(window)
+  window.addSubview(whole)
   return (whole, box, row, typed)
 }
 func got(_ hand: MacHand) -> String {
   RunLoop.main.run(until: Date().addingTimeInterval(0.05))
   return hand.onFiles.said.flatMap { ($0["files"] as? [[String: Any]]) ?? [] }.compactMap { $0["name"] as? String }.joined(separator: ",")
 }
-let drag = UIEvent(.drag), touch = UIEvent(.touches)
+let touch = UIEvent(.touches)
 for (name, point) in [("a row", CGPoint(x: 50, y: 30)), ("read-only words", CGPoint(x: 50, y: 130)), ("between rows", CGPoint(x: 50, y: 300))] {
   let (whole, box, _, _) = chat(on: true)
-  print("file on \(name):", let_go(at: point, drag, of: whole, NSItemProvider(file: file)), got(whole), got(box))
+  print("file on \(name):", let_go(at: point, of: whole, NSItemProvider(file: file)), got(whole), got(box))
 }
 do {
   let (whole, box, row, typed) = chat(on: true)
-  print("file on the box:", let_go(at: CGPoint(x: 50, y: 560), drag, of: whole, NSItemProvider(file: file)), got(whole), got(box))
-  print("words on a row:", let_go(at: CGPoint(x: 50, y: 30), drag, of: whole, NSItemProvider(file: nil)), got(whole))
-  print("words on the box:", let_go(at: CGPoint(x: 50, y: 560), drag, of: whole, NSItemProvider(file: nil)))
+  print("file on the box:", let_go(at: CGPoint(x: 50, y: 560), of: whole, NSItemProvider(file: file)), got(whole), got(box))
+  print("words on a row:", let_go(at: CGPoint(x: 50, y: 30), of: whole, NSItemProvider(file: nil)), got(whole))
+  print("words on the box:", let_go(at: CGPoint(x: 50, y: 560), of: whole, NSItemProvider(file: nil)))
   print("a click on a row:", whole.hitTest(CGPoint(x: 50, y: 30), with: touch) === row)
   print("a click on the box:", whole.hitTest(CGPoint(x: 50, y: 560), with: touch) === typed)
+  // A right-click may be asked with no event: what is on the words is to be found all the same (ov-2352).
+  let (other, _, _, _) = chat(on: true)
+  print("a press that says no event on words:", (other.hitTest(CGPoint(x: 50, y: 130), with: nil) as? UITextView)?.isEditable == false)
   // A scroll view in a row, scrolled across: the swipe back has to find it under the chat's cover.
   let across = UIScrollView(frame: CGRect(x: 0, y: 0, width: 400, height: 60))
   across.contentSize = CGSize(width: 800, height: 60)
@@ -124,35 +145,27 @@ do {
   let swipe = Mirror(reflecting: back).children.compactMap { $0.value as? UIPanGestureRecognizer }.first!
   print("swipe over what scrolls:", back.gestureRecognizerShouldBegin(swipe))
 }
-// Some of the system's drags may say no event at all (ov-2336).
-do {
-  let (whole, box, _, _) = chat(on: true)
-  guard let hit = whole.hitTest(CGPoint(x: 50, y: 30), with: nil) as? UITextView else { fatalError("no cover") }
-  let session = UIDropSession([UIDragItem(NSItemProvider(file: file))])
-  hit.textDropDelegate!.textDroppableView(hit, willPerformDrop: UITextDropRequest(session))
-  print("file asked with no event:", got(whole), got(box))
-}
 // The chat is marked while a file is held over it or its box, and no longer.
 do {
   let (whole, _, _, typed) = chat(on: true)
-  let cover = whole.hitTest(CGPoint(x: 50, y: 30), with: drag) as! UITextView
-  _ = whole.hitTest(CGPoint(x: 50, y: 560), with: drag)
-  let files = UIDropSession([UIDragItem(NSItemProvider(file: file))]), words = UIDropSession([UIDragItem(NSItemProvider(file: nil))])
-  func marked() -> String { cover.layer.borderWidth > 0 ? "marked" : "plain" }
+  let window = whole.window!, over = window.interactions.compactMap { $0 as? UIDropInteraction }.first!
+  let files = UIDropSession([UIDragItem(NSItemProvider(file: file))])
+  func marked() -> String { whole.layer.borderWidth > 0 ? "marked" : "plain" }
   var seen = [marked()]
-  cover.textDropDelegate!.textDroppableView(cover, dropSessionDidEnter: files)
+  files.at = CGPoint(x: 50, y: 30)
+  _ = over.delegate!.dropInteraction(over, sessionDidUpdate: files)
   seen.append(marked())
   // On to the box: which is told first isn't said.
+  _ = window.hitTest(CGPoint(x: 50, y: 560), with: nil)
   typed.textDropDelegate!.textDroppableView(typed, dropSessionDidEnter: files)
-  cover.textDropDelegate!.textDroppableView(cover, dropSessionDidExit: files)
+  over.delegate!.dropInteraction(over, sessionDidExit: files)
   seen.append(marked())
   typed.textDropDelegate!.textDroppableView(typed, dropSessionDidEnd: files)
   seen.append(marked())
-  cover.textDropDelegate!.textDroppableView(cover, dropSessionDidEnter: words)
-  seen.append(marked())
   print("held over:", seen.joined(separator: " "))
+  print("windows' interactions:", window.interactions.count)
 }
 do {
   let (whole, _, _, _) = chat(on: false)
-  print("file where none is taken:", let_go(at: CGPoint(x: 50, y: 30), drag, of: whole, NSItemProvider(file: file)))
+  print("file where none is taken:", let_go(at: CGPoint(x: 50, y: 30), of: whole, NSItemProvider(file: file)))
 }

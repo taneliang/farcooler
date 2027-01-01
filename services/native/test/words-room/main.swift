@@ -13,7 +13,8 @@ let room = WordsRoom()
 room.frame = field.bounds
 field.addSubview(room)
 // The text view is made after the room.
-room.window = field
+let window = UIWindow(frame: field.bounds)
+window.addSubview(field)
 room.takes = true
 field.addSubview(line)
 line.addSubview(text)
@@ -57,6 +58,6 @@ print("taking none:", text.pasteDelegate == nil, text.pasteConfiguration === bef
 room.takes = true
 print("taking again:", text.pasteDelegate === room)
 // React Native keeps the text view for another field once this one is gone.
-room.window = nil
+field.removeFromSuperview()
 room.didMoveToWindow()
 print("gone:", text.pasteDelegate == nil, text.pasteConfiguration === before)

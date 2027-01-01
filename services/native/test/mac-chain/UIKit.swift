@@ -45,16 +45,18 @@ class UIView: UIResponder {
   var bounds: CGRect { CGRect(origin: .zero, size: frame.size) }
   var subviews: [UIView] = [], layer = CALayer(), backgroundColor: UIColor?, autoresizingMask: AutoresizingMask = [], accessibilityElementsHidden = false
   weak var superview: UIView?
-  var window: UIView?, isUserInteractionEnabled = true
-  func didMoveToWindow() {}
+  var isUserInteractionEnabled = true
   var interactions: [UIInteraction] = []
+  var window: UIWindow? { self as? UIWindow ?? superview?.window }
+  func didMoveToWindow() {}
   init(frame: CGRect) { self.frame = frame }
   override var next: UIResponder? { superview }
   var tintColor: UIColor = .label
-  func addSubview(_ view: UIView) { view.superview = self; subviews.append(view) }
+  func addSubview(_ view: UIView) { view.superview = self; subviews.append(view); view.moved() }
+  private func moved() { didMoveToWindow(); subviews.forEach { $0.moved() } }
   func bringSubviewToFront(_ view: UIView) { subviews.removeAll { $0 === view }; subviews.append(view) }
   func removeFromSuperview() { superview?.subviews.removeAll { $0 === self }; superview = nil }
-  func addInteraction(_ one: UIInteraction) { interactions.append(one) }
+  func addInteraction(_ one: UIInteraction) { interactions.append(one); (one as? UIDropInteraction)?.view = self }
   func removeInteraction(_ one: UIInteraction) { interactions.removeAll { $0 === one } }
   func addGestureRecognizer(_ one: UIGestureRecognizer) {}
   func setNeedsLayout() {}
@@ -68,6 +70,7 @@ class UIView: UIResponder {
     return self
   }
 }
+class UIWindow: UIView {}
 class ExpoView: UIView { required init(appContext: AppContext? = nil) { super.init(frame: .zero) } }
 class AppContext {}
 class EventDispatcher { var said: [[String: Any]] = []; func callAsFunction(_ what: [String: Any]) { said.append(what) } }
@@ -138,7 +141,7 @@ class UIApplication: UIResponder {
 // Dropping.
 enum UIDropOperation { case cancel, copy }
 class UIDragItem { let itemProvider: NSItemProvider; init(_ provider: NSItemProvider) { itemProvider = provider } }
-class UIDropSession { let items: [UIDragItem]; init(_ items: [UIDragItem]) { self.items = items } }
+class UIDropSession { let items: [UIDragItem]; var at = CGPoint.zero; init(_ items: [UIDragItem]) { self.items = items }; func location(in view: UIView) -> CGPoint { at } }
 class UIDropProposal { let operation: UIDropOperation; init(operation: UIDropOperation) { self.operation = operation } }
 class UITextDropProposal: UIDropProposal { enum Performer { case view, delegate }; var dropPerformer = Performer.view }
 class UITextDropRequest { let dropSession: UIDropSession, suggestedProposal = UITextDropProposal(operation: .copy); init(_ session: UIDropSession) { dropSession = session } }
@@ -151,8 +154,19 @@ protocol UITextDropDelegate: AnyObject {
   func textDroppableView(_ textDroppableView: UIView & UITextDroppable, dropSessionDidExit session: UIDropSession)
   func textDroppableView(_ textDroppableView: UIView & UITextDroppable, dropSessionDidEnd session: UIDropSession)
 }
-protocol UIDropInteractionDelegate: AnyObject {}
-class UIDropInteraction: UIInteraction { weak var delegate: UIDropInteractionDelegate?; init(delegate: UIDropInteractionDelegate) { self.delegate = delegate } }
+protocol UIDropInteractionDelegate: AnyObject {
+  func dropInteraction(_ interaction: UIDropInteraction, canHandle session: UIDropSession) -> Bool
+  func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal
+  func dropInteraction(_ interaction: UIDropInteraction, sessionDidEnter session: UIDropSession)
+  func dropInteraction(_ interaction: UIDropInteraction, sessionDidExit session: UIDropSession)
+  func dropInteraction(_ interaction: UIDropInteraction, sessionDidEnd session: UIDropSession)
+  func dropInteraction(_ interaction: UIDropInteraction, performDrop session: UIDropSession)
+}
+// Each of them is optional in UIKit.
+extension UIDropInteractionDelegate {
+  func dropInteraction(_ interaction: UIDropInteraction, sessionDidEnter session: UIDropSession) {}
+}
+class UIDropInteraction: UIInteraction { weak var delegate: UIDropInteractionDelegate?; weak var view: UIView?; init(delegate: UIDropInteractionDelegate) { self.delegate = delegate } }
 
 // Pasting.
 class UIPasteConfiguration { let acceptableTypeIdentifiers: [String]; init(acceptableTypeIdentifiers: [String]) { self.acceptableTypeIdentifiers = acceptableTypeIdentifiers } }

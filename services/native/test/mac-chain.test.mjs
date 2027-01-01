@@ -3,7 +3,7 @@
 // and ⌃⌘↑ before the app, whatever it did, so the app's are others (ov-2328); and a file let go over a row of the chat was taken by nothing.
 
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -25,18 +25,27 @@ test('the app\'s keys are none that the system has, and a file is taken anywhere
   const program = join(scratch, 'chain'), file = join(scratch, 'dropped.txt')
   writeFileSync(file, 'words')
   execFileSync(swiftc, ['-swift-version', '5', '-suppress-warnings', '-module-name', 'chain', '-o', program, join(scratch, 'Keys.swift'), join(scratch, 'MacHand.swift'), join(scratch, 'TakenFiles.swift'), join(import.meta.dirname, 'mac-chain/UIKit.swift'), join(import.meta.dirname, 'mac-chain/main.swift')], { stdio: 'inherit' })
-  const run = state => Object.fromEntries(execFileSync(program, [JSON.stringify(appKeys({ ...STATE, ...state }, WORDS)), file], { encoding: 'utf8' }).trim().split('\n').map(line => { const at = line.indexOf(': '); return [line.slice(0, at), line.slice(at + 2).trim()] }))
+  let asked = ''
+  const run = state => {
+    const done = spawnSync(program, [JSON.stringify(appKeys({ ...STATE, ...state }, WORDS)), file], { encoding: 'utf8' })
+    assert.equal(done.status, 0, done.stderr)
+    asked = done.stderr
+    return Object.fromEntries(done.stdout.trim().split('\n').map(line => { const at = line.indexOf(': '); return [line.slice(0, at), line.slice(at + 2).trim()] }))
+  }
   assert.deepEqual(run({}), {
     next: 'workspace:next', previous: 'workspace:previous', 'next, reading': 'workspace:next', 'next, writing': 'workspace:next',
     'down and up of the tab bar': 'the system’s own the system’s own',
     back: 'back', 'escape, reading': 'close', 'down, reading': 'down',
     'copy, reading': 'the system’s own', 'down, writing': 'nothing',
     sidebar: 'hidden, Show Sidebar then shown, Hide Sidebar', 'no sidebar': 'none, Show Sidebar',
-    'file on a row': 'taken dropped.txt', 'file on read-only words': 'taken dropped.txt', 'file on between rows': 'taken dropped.txt',
-    'file on the box': 'taken  dropped.txt', 'words on a row': 'refused', 'words on the box': 'the words',
-    'a click on a row': 'true', 'a click on the box': 'true', 'swipe over what scrolls': 'false', 'file asked with no event': 'dropped.txt',
-    'held over': 'plain marked marked plain plain', 'file where none is taken': 'nothing took it',
+    'file on a row': 'taken by the window dropped.txt', 'file on read-only words': 'taken by the window dropped.txt', 'file on between rows': 'taken by the window dropped.txt',
+    'file on the box': 'taken  dropped.txt', 'words on a row': 'nothing took it', 'words on the box': 'the words',
+    'a click on a row': 'true', 'a click on the box': 'true', 'swipe over what scrolls': 'false', 'a press that says no event on words': 'true',
+    'held over': 'plain marked marked plain', "windows' interactions": '1', 'file where none is taken': 'nothing took it',
   })
+  // A run that fails says which views were asked (ov-2352).
+  assert.match(asked, /^fc-drop: the window asked of a held file over UIView < MacHand < UIWindow\+drop: a chat's$/m)
+  assert.match(asked, /^fc-drop: UITextView asked of a held file$/m)
   // With one workspace there is none to go to, and what can't be done does nothing.
   const one = run({ workspaces: [{ id: 'a', label: 'alpha' }], canBack: false })
   assert.deepEqual([one.next, one.back], ['nothing', 'nothing'])

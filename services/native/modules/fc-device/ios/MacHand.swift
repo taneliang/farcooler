@@ -11,8 +11,8 @@ import WebKit
 /// - `hover`: it is shaded while the pointer is over it.
 /// - `drop`: files dropped on it are copied and said by `onFiles`.
 /// - `box`: with `drop`, it holds one message box: so are files pasted while the keyboard is inside it, and ones dropped on
-///   the box's own text view. A whole chat is without it, takes what is dropped anywhere on it but its box (ov-2311), and is
-///   marked while a file is held over it or its box (ov-2336).
+///   the box's own text view. A whole chat is without it, takes what is dropped anywhere on it but its box (ov-2311), through
+///   the window (`WindowDrop`, ov-2352), and is marked while a file is held over it or its box (ov-2336).
 /// - `back`: a two-finger swipe to the right says `onBack`.
 public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteractionDelegate, UIGestureRecognizerDelegate, UITextDropDelegate {
   let onPick = EventDispatcher()
@@ -21,19 +21,16 @@ public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteract
 
   var entries: [[String: String]] = [] { didSet { menuInteraction.map(removeInteraction); menuInteraction = nil; if !entries.isEmpty { let added = UIContextMenuInteraction(delegate: self); addInteraction(added); menuInteraction = added } } }
   var hover = false { didSet { hovering.isEnabled = hover } }
-  var drop = false { didSet { dropInteraction.map(removeInteraction); dropInteraction = nil; if drop { let added = UIDropInteraction(delegate: self); addInteraction(added); dropInteraction = added }; cover() } }
-  var box = false { didSet { cover(); setNeedsLayout() } }
+  var drop = false { didSet { wire() } }
+  var box = false { didSet { wire(); setNeedsLayout() } }
   var back = false { didSet { swipe.isEnabled = back } }
 
   private var menuInteraction: UIContextMenuInteraction?
   private var dropInteraction: UIDropInteraction?
   /// What answered for the message box's text view before this did: React Native's own.
   private weak var textsOwn: UITextDropDelegate?
-  private var catcher: Catcher?
   /// What in this chat a file is held over now: the chat is marked while there is any.
-  private var held = Set<ObjectIdentifier>() { didSet { mark() } }
-  /// The swipe looking for what scrolls under it, which the cover over a chat is not to answer.
-  private static var looking = false
+  private var held = Set<ObjectIdentifier>() { didSet { if held.isEmpty != oldValue.isEmpty { mark() } } }
   private lazy var hovering = UIHoverGestureRecognizer(target: self, action: #selector(hovered(_:)))
   private lazy var swipe = UIPanGestureRecognizer(target: self, action: #selector(swiped(_:)))
 
@@ -54,61 +51,38 @@ public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteract
   public override func layoutSubviews() {
     super.layoutSubviews()
     if drop, box { askFirst(in: self) }
-    cover()
   }
 
-  /// A whole chat has a text view of its own over it, there from the start, as a file let go over a row was taken by
-  /// nothing (ov-2323) and the message box's text view did take one. The box in the chat keeps its own.
-  private func cover() {
-    guard drop, !box else {
-      catcher?.removeFromSuperview()
-      catcher = nil
-      held = []
-      return
-    }
-    let catcher = self.catcher ?? Catcher(frame: bounds)
-    if self.catcher == nil {
-      catcher.textDropDelegate = self
-      self.catcher = catcher
-      addSubview(catcher)
-    }
-    catcher.frame = bounds
-    bringSubviewToFront(catcher)
+  public override func didMoveToWindow() {
+    super.didMoveToWindow()
+    wire()
   }
 
-  /// What is held over a whole chat is over that text view and not the row there. Asked for any other reason, it isn't there.
-  ///
+  /// A box takes drops itself. A whole chat's come through its window: run 53183716963 let a file go over a question row
+  /// of a chat that had an interaction and a text view of its own, and nothing took it.
+  private func wire() {
+    if drop, box {
+      if dropInteraction == nil { let added = UIDropInteraction(delegate: self); addInteraction(added); dropInteraction = added }
+    } else {
+      dropInteraction.map(removeInteraction)
+      dropInteraction = nil
+    }
+    if drop, let window { WindowDrop.shared.watch(window) }
+    if !drop || box { held = [] }
+  }
+
   /// And a text view made since, or a `drop` turned on since, in a box lays nothing out here.
   public override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
     if drop, box { askFirst(in: self) }
-    let hit = super.hitTest(point, with: event)
-    guard let catcher, let hit, !Self.looking, Self.drags(event), !inBox(hit) else { return hit }
-    return catcher
-  }
-
-  /// UIKit has no public name for a drag's event. It is one that is none of those with a name, or none is given: the
-  /// Mac's runs took no file over a row while an event had to be there (ov-2336). A click, a scroll and the pointer
-  /// each come with a named one.
-  private static func drags(_ event: UIEvent?) -> Bool {
-    guard let event else { return true }
-    return ![UIEvent.EventType.touches, .motion, .remoteControl, .presses, .scroll, .hover, .transform].contains(event.type)
-  }
-
-  private func inBox(_ view: UIView) -> Bool {
-    var at: UIView? = view
-    while let here = at, here !== self {
-      if let hand = here as? MacHand, hand.box { return true }
-      at = here.superview
-    }
-    return false
+    return super.hitTest(point, with: event)
   }
 
   /// A file is held over `view`, or no longer is. The chat it is in shows that it will be taken.
-  private func hold(_ view: UIView, _ session: UIDropSession, _ over: Bool) {
+  fileprivate func hold(_ view: AnyObject, _ session: UIDropSession, _ over: Bool) {
     var at: UIView? = self
     while let here = at {
       if let chat = here as? MacHand, chat.drop, !chat.box {
-        if !over { chat.held.remove(ObjectIdentifier(view)) } else if session.items.contains(where: { isFile($0.itemProvider) }) { chat.held.insert(ObjectIdentifier(view)) }
+        if !over { chat.held.remove(ObjectIdentifier(view)) } else if session.items.contains(where: { Self.isFile($0.itemProvider) }) { chat.held.insert(ObjectIdentifier(view)) }
         return
       }
       at = here.superview
@@ -116,24 +90,10 @@ public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteract
   }
 
   private func mark() {
-    guard let catcher else { return }
     let over = !held.isEmpty
-    catcher.layer.borderWidth = over ? 2 : 0
-    catcher.layer.borderColor = over ? tintColor.cgColor : nil
-    catcher.backgroundColor = over ? tintColor.withAlphaComponent(0.08) : .clear
-  }
-
-  /// Over the whole of a chat, and there for a drag alone: no click finds it, no screen reader hears it, and it never has the keyboard.
-  private final class Catcher: UITextView {
-    override init(frame: CGRect, textContainer: NSTextContainer?) {
-      super.init(frame: frame, textContainer: textContainer)
-      backgroundColor = .clear
-      isScrollEnabled = false
-      accessibilityElementsHidden = true
-    }
-    required init?(coder: NSCoder) { nil }
-    override var canBecomeFirstResponder: Bool { false }
-    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? { nil }
+    layer.borderWidth = over ? 2 : 0
+    layer.borderColor = over ? tintColor.cgColor : nil
+    layer.backgroundColor = over ? tintColor.withAlphaComponent(0.08).cgColor : nil
   }
 
   private func askFirst(in view: UIView) {
@@ -147,13 +107,13 @@ public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteract
   /// The files of a drop on a text view under this one. None: the drop is the text view's own.
   private func files(on view: UIView, _ request: UITextDropRequest) -> [NSItemProvider] {
     guard drop, view.isDescendant(of: self) else { return [] }
-    return request.dropSession.items.map(\.itemProvider).filter(isFile)
+    return request.dropSession.items.map(\.itemProvider).filter(Self.isFile)
   }
 
   public func textDroppableView(_ textDroppableView: UIView & UITextDroppable, proposalForDrop request: UITextDropRequest) -> UITextDropProposal {
-    if files(on: textDroppableView, request).isEmpty {
-      // Words are for the box.
-      if textDroppableView === catcher { return UITextDropProposal(operation: .cancel) }
+    let dropped = files(on: textDroppableView, request)
+    DropLog.say("\(type(of: textDroppableView)) asked of a held \(dropped.isEmpty ? "thing that is no file for it" : "file")")
+    if dropped.isEmpty {
       return textsOwn?.textDroppableView?(textDroppableView, proposalForDrop: request) ?? request.suggestedProposal
     }
     let proposal = UITextDropProposal(operation: .copy)
@@ -164,6 +124,7 @@ public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteract
 
   public func textDroppableView(_ textDroppableView: UIView & UITextDroppable, willPerformDrop request: UITextDropRequest) {
     let dropped = files(on: textDroppableView, request)
+    DropLog.say("\(type(of: textDroppableView)) was let go on, with \(dropped.count) files")
     if dropped.isEmpty { textsOwn?.textDroppableView?(textDroppableView, willPerformDrop: request) } else { take(dropped) }
   }
 
@@ -214,9 +175,7 @@ public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteract
     guard gestureRecognizer === swipe else { return super.gestureRecognizerShouldBegin(gestureRecognizer) }
     let speed = swipe.velocity(in: self)
     guard speed.x > 0, speed.x > 2 * abs(speed.y) else { return false }
-    Self.looking = true
     var under = hitTest(swipe.location(in: self), with: nil)
-    Self.looking = false
     while let view = under, view !== self {
       // A page's own scrolling parts can't be asked from here, so none of a page goes back.
       if view is WKWebView { return false }
@@ -233,7 +192,9 @@ public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteract
   // MARK: Files
 
   public func dropInteraction(_ interaction: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
-    session.items.contains { isFile($0.itemProvider) }
+    let takes = session.items.contains { Self.isFile($0.itemProvider) }
+    DropLog.say("a message box's view asked whether it can take it: \(takes)")
+    return takes
   }
 
   public func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {
@@ -245,7 +206,7 @@ public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteract
   public func dropInteraction(_ interaction: UIDropInteraction, sessionDidEnd session: UIDropSession) { hold(self, session, false) }
 
   public func dropInteraction(_ interaction: UIDropInteraction, performDrop session: UIDropSession) {
-    take(session.items.map(\.itemProvider).filter(isFile))
+    take(session.items.map(\.itemProvider).filter(Self.isFile))
   }
 
   /// A file, or a picture that isn't beside words: text copied from a page with pictures in it is pasted as text.
@@ -256,7 +217,7 @@ public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteract
     return board.hasStrings ? [] : board.itemProviders.filter { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }
   }
 
-  private func isFile(_ provider: NSItemProvider) -> Bool {
+  fileprivate static func isFile(_ provider: NSItemProvider) -> Bool {
     provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) || provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) || provider.suggestedName != nil
   }
 
@@ -278,11 +239,93 @@ public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteract
 
   @objc private func pasteFiles() { take(pasted()) }
 
-  private func take(_ providers: [NSItemProvider]) {
+  fileprivate func take(_ providers: [NSItemProvider]) {
     guard !providers.isEmpty else { return }
     let taken = TakenFiles()
     for provider in providers { taken.add(provider) }
     taken.tell { [weak self] in self?.onFiles($0) }
+  }
+}
+
+/// A file held over a chat, taken by the window and handed to the chat under it (ov-2352). The window is round every row,
+/// whatever the row is made of. A drop interaction is any view's to have, a window's too ("Any instance or subclass of
+/// UIView can act as a drop destination":
+/// https://developer.apple.com/documentation/uikit/making-a-view-into-a-drop-destination), and on Mac Catalyst a window's
+/// is how Shiny's controls take files (https://shinylib.net/controls/file-drop/). The same page says a deeper view that
+/// is willing has the drop first, as the message box's text view does here.
+private final class WindowDrop: NSObject, UIDropInteractionDelegate {
+  static let shared = WindowDrop()
+  /// The chat the file is over now.
+  private weak var over: MacHand?
+
+  func watch(_ window: UIWindow) {
+    guard !window.interactions.contains(where: { ($0 as? UIDropInteraction)?.delegate === self }) else { return }
+    window.addInteraction(UIDropInteraction(delegate: self))
+    DropLog.say("the window takes drops")
+  }
+
+  /// The chat on show under the file, found as a press there would be: one put away, or under something else, isn't hit.
+  private func chat(_ interaction: UIDropInteraction, _ session: UIDropSession) -> MacHand? {
+    guard let window = interaction.view else { return nil }
+    let point = session.location(in: window), hit = window.hitTest(point, with: nil)
+    var at = hit
+    while let view = at, (view as? MacHand)?.drop != true { at = view.superview }
+    DropLog.say("the window asked of a held file over \(DropLog.chain(hit)): \(at == nil ? "no chat there" : "a chat's")")
+    return at as? MacHand
+  }
+
+  private func mark(_ chat: MacHand?, _ session: UIDropSession) {
+    if over !== chat { over?.hold(self, session, false) }
+    over = chat
+    chat?.hold(self, session, true)
+  }
+
+  func dropInteraction(_ interaction: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
+    let takes = session.items.contains { MacHand.isFile($0.itemProvider) }
+    DropLog.say("the window asked whether it can take it: \(takes)")
+    return takes
+  }
+
+  func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {
+    let found = chat(interaction, session)
+    mark(found, session)
+    return UIDropProposal(operation: found == nil ? .cancel : .copy)
+  }
+
+  func dropInteraction(_ interaction: UIDropInteraction, sessionDidExit session: UIDropSession) { mark(nil, session) }
+  func dropInteraction(_ interaction: UIDropInteraction, sessionDidEnd session: UIDropSession) { mark(nil, session) }
+
+  func dropInteraction(_ interaction: UIDropInteraction, performDrop session: UIDropSession) {
+    guard let found = chat(interaction, session) else { return }
+    let files = session.items.map(\.itemProvider).filter(MacHand.isFile)
+    DropLog.say("the window handed \(files.count) files to the chat")
+    found.take(files)
+  }
+}
+
+/// Which views were asked about a held file, on standard error, where a launch says `-fcDrops 1`: the Mac's walk does, and
+/// says them of a drop that failed (scripts/mac-hands.mjs). Class names alone, and no file's.
+private enum DropLog {
+  static var last = ""
+
+  static func say(_ words: @autoclosure () -> String) {
+    guard UserDefaults.standard.bool(forKey: "fcDrops") else { return }
+    let line = words()
+    // A held file is asked of again at each move.
+    guard line != last else { return }
+    last = line
+    FileHandle.standardError.write(Data("fc-drop: \(line)\n".utf8))
+  }
+
+  /// A view and what is round it, and which of them take drops.
+  static func chain(_ view: UIView?) -> String {
+    var at = view, names = [String]()
+    while let here = at, names.count < 12 {
+      let takes = here.interactions.contains { $0 is UIDropInteraction }
+      names.append("\(type(of: here))\(takes ? "+drop" : "")\(here is UITextView ? "+text" : "")")
+      at = here.superview
+    }
+    return names.isEmpty ? "no view" : names.joined(separator: " < ")
   }
 }
 #endif
