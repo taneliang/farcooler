@@ -4,7 +4,7 @@
 /// Its message box, its terminal and the review's own fields stay above the keyboard by the box round
 /// the page (above-keyboard.tsx).
 
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type ReactElement, type ReactNode } from 'react'
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native'
 
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
@@ -51,7 +51,7 @@ export interface TicketScreenProps {
   /// The question the ticket was opened for, and what is over the tabs while its Activity shows: that question, or the
   /// landing it was opened from.
   asked?: string | null
-  over?: ReactNode
+  over?: ReactElement | false
 }
 
 /// New Terminal opens a worktree and Copy link needs an address and a clipboard: the app has none of them yet.
@@ -92,7 +92,7 @@ export function TicketScreen(props: TicketScreenProps): ReactNode {
   // The page is as tall as with no keyboard where UIKit moves the conversation in it, so what is over that gives up the height.
   const covers = useContext(Covers), most = tall - covers - REST
   const over = (props.tab === null || props.tab === 'activity') && props.over ? (
-    <Top room={most} most={covers ? most : undefined}>{props.over}</Top>
+    <Top key={props.over.key} part={props.over.key ?? ''} room={most} most={covers ? most : undefined}>{props.over}</Top>
   ) : null
   return (
     <Scrolled.Provider value={scrolled}><FilesOver style={styles.page}><View style={styles.page} onLayout={({ nativeEvent: { layout } }) => setTall(layout.height)}>{over}<View style={styles.rest}><Ticket kit={ticketKit} ticket={ticket} hidden={hidden} tab={props.tab} onTab={onTab} agent={props.agent} onTerminal={agent => onTab('terminal', agent)} words={words} thread={props.thread}
@@ -101,11 +101,12 @@ export function TicketScreen(props: TicketScreenProps): ReactNode {
   )
 }
 
-/// What is over the tabs. A reply written there grows to half of `room`, the most this has, and is scrolled to as it does.
-function Top({ room, most, children }: { room: number; most?: number; children: ReactNode }): ReactNode {
+/// What is over the tabs: one question of the ticket's or its landing, which `part` names. A reply written there grows to
+/// half of `room`, the most this has, and is scrolled to as it does.
+function Top({ part, room, most, children }: { part: string; room: number; most?: number; children: ReactNode }): ReactNode {
   const box = useRef<ComponentRef<typeof View>>(null), list = useRef<ComponentRef<typeof ScrollView>>(null)
   const { onScroll, reveals } = useReveals(y => list.current?.scrollTo({ y, animated: false }), box)
-  const left = useLeftScroll('ticket-top', list)
+  const left = useLeftScroll('ticket-top', list, part)
   return (
     <View ref={box} style={[styles.over, { maxHeight: most }]}>
       <ScrollView ref={list} testID="ticket-top" {...left} onScroll={event => { left.onScroll(event); onScroll(event) }} scrollEventThrottle={16} contentContainerStyle={styles.words} keyboardShouldPersistTaps="handled">

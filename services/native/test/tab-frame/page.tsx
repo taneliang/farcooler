@@ -48,8 +48,9 @@ interface Size { width: number; height: number; insets: Insets }
 /// `cutAt`: from there the thread goes on until its first long message in view is cut at this height, however tall the questions under it are.
 /// `stray`: what React Native does by itself in a turn, at a moment of its choosing (ov-2180, `strays`). `then`: turned on to another
 /// size `apart` ms later, before the list is still.
+/// `row`: the row with that title is chosen, in Needs you or Landings. `read`: what is open is scrolled there.
 /// `asks`: a question comes from a workspace made since the runner was dialed. `follows`: a notification of one there is tapped.
-type Step = { asks: string } | { follows: string } | { turn: Size; link?: string; stray?: Stray; then?: Size; apart?: number } | { pop: true } | { tap: string } | { type: string; into?: string } | { scroll: string; to: number } | { ticket: string; on?: 'terminal' } | { need: string } | { chat: true } | { work: true } | { pick: string } | { go: 'chat' | 'needs' } | { back: true } | { news: string } | { list: ListName; to: number; cutAt?: number } | { arrives: true | ListName[] } | { asked: number } | { moves: 'rank' | 'group'; under: number } | { press: 'needs' | 'landings'; under: number } | { grows: true }
+type Step = { asks: string } | { follows: string } | { turn: Size; link?: string; stray?: Stray; then?: Size; apart?: number } | { pop: true } | { tap: string } | { type: string; into?: string } | { scroll: string; to: number } | { ticket: string; on?: 'terminal' } | { need: string } | { chat: true } | { work: true } | { pick: string } | { go: 'chat' | 'needs' } | { back: true } | { news: string } | { list: ListName; to: number; cutAt?: number } | { arrives: true | ListName[] } | { asked: number } | { moves: 'rank' | 'group'; under: number } | { press: 'needs' | 'landings'; under: number } | { grows: true } | { row: string; in: 'needs' | 'landings' } | { read: number }
 
 /// A scroll that nobody made, to the list's start. `early`: with the size the list had, once its rows have the new one. `held`: while the
 /// list is held. `late`: once it has been let go, which is what an iPhone's list was lost by. `twice`: that, and again a moment later.
@@ -85,6 +86,17 @@ const question = (i: number): object => ({
   ...need(i), since: i + 1, who: `ov-${i}`, text: `Approve the draft for ticket ${i}?`, detail: 'The orchestrator drafted this ticket from the plan. Approve to put it in To Do.',
   answers: [{ id: 'yes', title: 'Approve', marked: true, press: { how: 'decide', task: `t-${i}`, body: 'Approve' } }],
 })
+/// Questions and landings too long for their page (ov-2285): two of each on a page of their own, then two questions of one
+/// ticket and one of another, and a landing of each of those tickets.
+const LONG = Array.from({ length: 60 }, (_, i) => `Line ${i + 1} of what it says`).join('\n\n')
+const CHOSEN = {
+  ...PLACES,
+  needs: JSON.stringify({ changes: { need: { put: [null, null, 't-1949', 't-1949', 't-1940'].map((task, i) => ({ ...question(i), body: LONG, ...(task && { task, ticket: task }) })) } } }),
+  landings: JSON.stringify({ changes: { landingRow: { put: [null, null, 't-1949', 't-1940'].map((task, i) => {
+    const row = landing(i) as { commits: object[] }
+    return { ...row, note: LONG, ...(task && { commits: [{ ...row.commits[0], task }] }) }
+  }) } } }),
+}
 const QUESTIONS = 28
 const ASKING = { ...PLACES, needs: JSON.stringify({ changes: { need: { put: many(question).slice(0, QUESTIONS) } } }) }
 /// More of them, each with a height of its own.
@@ -187,9 +199,9 @@ const dialed = (): RunnerSource => connectRunner({
 }) as unknown as RunnerSource
 const MADE = 'made-since'
 
-function Window({ first, asks, places, questions, dials }: { first: Size; asks: boolean; places: boolean; questions: boolean; dials: boolean }): ReactNode {
+function Window({ first, asks, places, questions, dials, chosen }: { first: Size; asks: boolean; places: boolean; questions: boolean; dials: boolean; chosen: boolean }): ReactNode {
   // One for each run: what is typed is in its store.
-  const [glacier] = useState(() => (embedded = terminalRunner(), nativeGlacier(runner = numbered(fixtureRunner(questions ? ASKING : places ? PLACES : { needs: asks ? asking : '{}', board: '{}', landings: '{}' })))))
+  const [glacier] = useState(() => (embedded = terminalRunner(), nativeGlacier(runner = numbered(fixtureRunner(chosen ? CHOSEN : questions ? ASKING : places ? PLACES : { needs: asks ? asking : '{}', board: '{}', landings: '{}' })))))
   const [{ width, height, insets }, setSize] = useState(first)
   turn = setSize
   const layout = appLayoutOf(width, height, insets)
@@ -246,8 +258,10 @@ async function settle(look: () => object, still: number, whole = (): boolean => 
 const SLOW_MS = 40_000
 
 /// The frame through `steps`, and what is on the screen after the first draw and after each.
-async function run({ first, steps, asks = false, places = false, questions = false, start = false, dials = false }: { first: Size; steps: Step[]; asks?: boolean; places?: boolean; questions?: boolean; start?: boolean; dials?: boolean }): Promise<object[]> {
+async function run({ first, steps, asks = false, places = false, questions = false, start = false, dials = false, chosen = false }: { first: Size; steps: Step[]; asks?: boolean; places?: boolean; questions?: boolean; start?: boolean; dials?: boolean; chosen?: boolean }): Promise<object[]> {
   const host = document.body.appendChild(document.createElement('div'))
+  // A scrollbar that takes room, as no device's here does, makes a page narrower than its view: its place is then not read.
+  if (chosen) document.head.appendChild(document.createElement('style')).textContent = '::-webkit-scrollbar { display: none }'
   /// On show to a person: the work under the chat, and the chat once it is away, are kept and are not.
   const onShow = (each: Element): boolean => !each.closest('[aria-hidden="true"]')
   const find = (id: string): HTMLElement | null => { const all = [...host.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`)]; return all.find(each => onShow(each) && each.getClientRects().length) ?? all[0] ?? null }
@@ -371,6 +385,12 @@ async function run({ first, steps, asks = false, places = false, questions = fal
     }
     return [[name, null]]
   }))
+  /// The page of what is open, or the top of its ticket's: how far it is scrolled.
+  const opened = (): HTMLElement | null => ['item-page', 'ticket-top'].map(find).find(each => each && onShow(each) && each.getClientRects().length) ?? null
+  const openAt = (): object | null => {
+    const page = opened()
+    return page && { page: page.dataset.testid, at: Math.round(page.scrollTop) }
+  }
   died = null
   made = 0
   arrived = 0
@@ -388,7 +408,7 @@ async function run({ first, steps, asks = false, places = false, questions = fal
     ...(asks && { asks: drawn(), read: runner.writes.flatMap(write => write.action === 'seen' ? [`${write.ticket} ${write.through === NEWS ? 'news' : 'opened'}`] : []) }),
     terminal: { ...embedded.terminal }, drew, sheets: [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].filter(each => each.checkVisibility()).map(each => { const field = each.querySelector('input'); return field ? `field: ${field.value}` : each.querySelector('[role="menuitem"]') ? 'menu' : 'question' }),
     ...(dials && { at: at.nav.at, spaces: at.nav.order, open: at.open?.item }),
-    ...(places && { held: held(), lists: lists(), pressed: pressedAt(), reading, boardAt: Math.round(listOf('board')?.scrollTop ?? -1) }), ...(questions && { said: said() }),
+    ...(places && { held: held(), lists: lists(), pressed: pressedAt(), reading, boardAt: Math.round(listOf('board')?.scrollTop ?? -1) }), ...(questions && { said: said() }), ...(chosen && { opened: openAt() }),
     // What is on the tab, its header's words, and what a page has kept.
     page: ['Needs', 'Board', 'Landings', 'Home', 'Ticket'].filter(name => shows(`page-${name}`)).join(),
     header: [...host.querySelectorAll<HTMLElement>('[role="heading"]')].filter(each => each.checkVisibility() && onShow(each)).map(each => plain(each.textContent!)),
@@ -405,7 +425,7 @@ async function run({ first, steps, asks = false, places = false, questions = fal
     return TURNS.every(({ text }) => [...list.querySelectorAll('[dir="auto"]')].some(each => plain(each.textContent!) === text))
   }
   const root = createRoot(host)
-  flushSync(() => root.render(<Died><Window first={first} asks={asks} places={places} questions={questions} dials={dials} /></Died>))
+  flushSync(() => root.render(<Died><Window first={first} asks={asks} places={places} questions={questions} dials={dials} chosen={chosen} /></Died>))
   // The app opens on the chat.
   for (const end = Date.now() + 10_000; !died && !shows('pane-box') && Date.now() < end;) await new Promise(done => setTimeout(done, 50))
   const seen = [await settle(look, places ? 7 : 3, whole, start ? SLOW_MS : undefined)]
@@ -458,6 +478,8 @@ async function run({ first, steps, asks = false, places = false, questions = fal
     }
     else if ('press' in step) press(step.press, step.under)
     else if ('grows' in step) grow()
+    else if ('row' in step) rowOf(listOf(step.in)!, step.row)!.querySelector<HTMLElement>('[role="button"]')!.click()
+    else if ('read' in step) opened()!.scrollTop = step.read
     else if ('pick' in step) {
       ;[...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(each => each.innerText.includes(step.pick))?.click()
       // iOS opens what was picked once the menu has faded out, and there is nothing on the screen between them.

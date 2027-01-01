@@ -11,6 +11,7 @@ runs are the manager's to bring.**
 | 3. Folding, turning and resizing keep the ticket, what is typed and the scroll position | Resizing on the Mac: the ticket and its scroll position are **seen** at 1280, 760, 700 and 600 wide. Folding, turning and the typed words: in Chrome only |
 | 4. The strip belongs to one column | **Seen** on the Mac |
 | 4. No row shows through it | **[Fixed in this round](#no-row-shows-through-the-strip).** Measured in Chrome, not yet on an Apple system |
+| 5. Another question or ticket chosen beside a scrolled one opens at its start | **[Fixed in this round](#another-one-chosen-opens-at-its-start).** Measured in Chrome, in Needs you and in Landings |
 | The iPad | Out of this ticket (ov-2310). It keeps our columns |
 
 **Next:** the manager runs the Mac again and swaps the Duo's run, both from this commit. See [The runs](#the-runs).
@@ -109,6 +110,18 @@ of memory, by name. To turn it on, change `isPad ? systemColumns` to `isPad` in 
 
 How a place is kept: a ticket's Activity goes by the row at its top, and its Brief, a question and a landing by the paragraph
 there. It also holds where the page isn't made again: an iPad turned, or a Mac's window resized.
+
+## Another one chosen opens at its start
+
+A place was kept by its page's route alone, and what is chosen beside the list takes the route of the one before it. So with two
+columns, a question scrolled 400 points down left the next one at 400. Now a place is its item's too, and a question's own where a ticket has
+several (`src/screens/left-at.ts`).
+
+Two more cases had the same fault by another way: their page wasn't made again, so it just stayed where it was. They are a question
+with no ticket after another one, and a second question of the same ticket. Both pages are now made anew with what they show.
+
+`test/tab-frame.test.mjs` chooses each kind after one read 400 points down. Before the fix, 5 opened part-way: 3 in Needs you and 2 in
+Landings. Now all open at 0. The same test folds and opens a question, a landing and a ticket of each, and they are still read within a line of where they were.
 
 ## What changed after the first review
 
@@ -231,14 +244,17 @@ fails on Linux when either app's lock is of another Podfile, and does with the o
 
 ## Checks here
 
-- The native tests on this commit, as GitHub runs them (`CI` and `GITHUB_ACTIONS` set) and with its Swift, 6.4.3: 865 pass, 4 are skipped and 19 fail, in `sign.test.mjs` and
+- After the fix above, without GitHub's variables or Swift: `tab-frame.test.mjs` passes. Of the other files' 887 tests, 855 pass, 12 are skipped and 20 fail. 19 are
+  the ones that need `bwrap`, as below. The other, in `ios-frame.test.mjs`, ran out of time with everything running at once, and passes alone. `nav-walk.mjs` passes at six sizes:
+  the Duo upright, on its side and folded on the stand-in for the system's columns (329 actions), and both iPads and the foldable on ours (308).
+- The native tests on the commit before it, as GitHub runs them (`CI` and `GITHUB_ACTIONS` set) and with its Swift, 6.4.3: 865 pass, 4 are skipped and 19 fail, in `sign.test.mjs` and
   `sign-proof.test.mjs`, where this machine refuses `bwrap`. They need `npm ci` in `services/native`, and the Swift ones `FC_SWIFTC`.
 - The Mac run's walk is tried on a stand-in for the app. On a good one every step passes. One where a person would be stuck fails by name for each, and a sidebar that stays hidden is one of them.
 - **No Apple compiler has built `MacSidebar.swift` or the change to `Keys.swift`.** As first committed (95f0026a0) they could not have been built: the tab bar's
   `sidebar` came with Mac Catalyst 18, the app is built for 16.4, and nothing asked which it was on. The check here compiled as Linux, where Swift doesn't look at that.
 - `mac-swift.test.mjs` now compiles both as far as their types for Mac Catalyst 16.4, on Linux, against stand-ins that say which version each name came with.
   It refuses 95f0026a0's, by both names, and passes these. The stand-ins are ours, so only the Mac's run shows that Apple's names and types are the same.
-- `nav-walk.mjs` on this commit, all 11 sizes: all 1173 actions on our columns, and all 1216 on the stand-in for the system's, are where the model says.
+- `nav-walk.mjs` on that commit, all 11 sizes: all 1173 actions on our columns, and all 1216 on the stand-in for the system's, are where the model says.
   With five of these walks at once, taps timed out on this machine. The numbers are of two at a time.
 - The guard on memory is tried on a stand-in: a process that says it has 3000 MB is ended and named, and the pictures before it are kept.
 - The types check passes. `duo-shots.mjs` passed before the color behind the strip, and was not run again. Nor were `slide-walk.mjs` and `split-walk.mjs`.

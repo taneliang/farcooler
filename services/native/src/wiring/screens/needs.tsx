@@ -56,6 +56,6 @@ export function Question({ app, id, replies }: { app: Wired; id: string; replies
 /// A question that has no ticket.
 export const needScreen = (app: Wired): ReactElement => (
   <Stack.Screen name="Need" options={{ title: app.loaded.words.needs.title }}>
-    {({ route: { params } }) => <ItemPage topic="needs" titled={state => needOf(params.id)(state)?.key} title={app.loaded.words.needs.title}><Question app={app} id={params.id} /></ItemPage>}
+    {({ route: { params } }) => <ItemPage key={params.id} topic="needs" titled={state => needOf(params.id)(state)?.key} title={app.loaded.words.needs.title}><Question app={app} id={params.id} /></ItemPage>}
   </Stack.Screen>
 )

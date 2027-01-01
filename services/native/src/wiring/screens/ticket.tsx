@@ -30,6 +30,6 @@ function Page({ app, id, tab, agent, ask, landing, onTitle }: Screens['Ticket'] 
   const landed = useSelector(state => !!landing && !!landingRowOf(landing)(state))
   return <TicketScreen ticket={id} tab={tab ?? null} agent={agent ?? null} onTab={part} onTitle={onTitle} words={ticketWords} thread={words.thread} rules={rules}
     runner={pages} runnerName={source ? originOf(source.address) ?? source.address : 'the stand-in runner'} narrow={narrow} notTaken={notTakenIn(words.needs)}
-    asked={asked} over={asked ? <Question key={asked} app={app} id={asked} replies={asked === replies} /> : landed && <Landing app={app} id={landing!} />}
+    asked={asked} over={asked ? <Question key={asked} app={app} id={asked} replies={asked === replies} /> : landed && <Landing key={landing} app={app} id={landing!} />}
     onReply={need => { actions.reply(need.id, store.read().ui.replies[need.id] ?? ''); setReplies(need.id) }} />
 }

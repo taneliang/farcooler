@@ -4,6 +4,9 @@
 /// same moment takes it.
 ///
 /// A place is a page's own, by its route: closed and opened again a ticket is another page, and starts as it always has.
+/// And it is the item's that the page shows: another chosen beside the list has the same route (wiring/routes.ts), and
+/// starts as it always has too. What is drawn of an item is made anew with the item, by its key, for a page that stays made
+/// stays where it is scrolled.
 
 import { NavigationRouteContext } from '@react-navigation/native'
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from 'react'
@@ -16,26 +19,29 @@ type Timer = ReturnType<typeof setTimeout>
 
 /// How long a place waits for the page that takes it. The two are one commit of React's, and a list may be made a layout later.
 const WAITS_MS = 1000
-const left = new Map<string, unknown>()
+const left = new Map<string, { item: string; place: unknown }>()
 
 /// `now` is the place as the page goes, null at rest. `take` is given it as the page is made again, before it is drawn.
-export function useLeft<T extends object>(name: string | undefined, now: () => T | null, take: (place: T) => void): void {
-  const route = useContext(NavigationRouteContext)?.key
-  const id = route && name ? `${route} ${name}` : null
+/// `part` is which part of the route's item this shows, where it may show another.
+export function useLeft<T extends object>(name: string | undefined, now: () => T | null, take: (place: T) => void, part = ''): void {
+  const route = useContext(NavigationRouteContext)
+  const id = route && name ? `${route.key} ${name}` : null
+  const item = `${(route?.params as { id?: string } | undefined)?.id ?? ''} ${part}`
   const latest = useRef({ now, take })
   latest.current = { now, take }
   useLayoutEffect(() => {
     if (!id) return
-    const was = left.get(id) as T | undefined
+    const was = left.get(id)
     left.delete(id)
-    if (was) latest.current.take(was)
+    if (was?.item === item) latest.current.take(was.place as T)
     return () => {
       const place = latest.current.now()
       if (!place) return
-      left.set(id, place)
-      setTimeout(() => { if (left.get(id) === place) left.delete(id) }, WAITS_MS)
+      const mine = { item, place }
+      left.set(id, mine)
+      setTimeout(() => { if (left.get(id) === mine) left.delete(id) }, WAITS_MS)
     }
-  }, [id])
+  }, [id, item])
 }
 
 /// How long after its words were last laid out a page is still put at its place.
@@ -49,7 +55,7 @@ interface Scrolls { onScroll(event: NativeSyntheticEvent<NativeScrollEvent>): vo
 /// The same for a page of words in a plain ScrollView: it is read on from the same paragraph (page-place.ts), as it is made
 /// again and as a window turned or resized wraps its words anew. Spread on the ScrollView whose ref is `page`. A list has
 /// its rows to go by (kept-list.tsx).
-export function useLeftScroll(name: string, page: RefObject<Page | null>): Scrolls {
+export function useLeftScroll(name: string, page: RefObject<Page | null>, part?: string): Scrolls {
   const covered = useCovered()
   const at = useRef({ covered, y: 0, width: 0, place: null as PagePlace | null, content: null as Seen | null, resting: null as Timer | null, holding: null as Timer | null }).current
   at.covered = covered
@@ -86,7 +92,7 @@ export function useLeftScroll(name: string, page: RefObject<Page | null>): Scrol
       },
     }
   }, [at, page])
-  useLeft<PagePlace>(name, () => { look(); return at.place }, place => { at.place = place; hold(WAITS_MS) })
+  useLeft<PagePlace>(name, () => { look(); return at.place }, place => { at.place = place; hold(WAITS_MS) }, part)
   useEffect(() => () => { for (const timer of [at.resting, at.holding]) if (timer) clearTimeout(timer) }, [at])
   return scrolls
 }
