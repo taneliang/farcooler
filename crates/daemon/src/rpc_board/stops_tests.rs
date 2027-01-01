@@ -10,7 +10,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::needs_you::run_tests::runner;
-use crate::needs_you::stops::{ACT_WITHIN_MS, NOBODY_ACTED};
+use crate::needs_you::stops::OWNERS_AFTER_MS;
 use crate::needs_you::stops_tests::{later, listed, orchestrator, stopped};
 use crate::service::Service;
 use crate::watch::Watcher;
@@ -48,8 +48,8 @@ async fn task_ask_passes_a_runs_stop_on() {
     assert!(items[0].question.starts_with("Drop the drill-in, or keep it?"), "{}", items[0].question);
 }
 
-/// A landing group has no card: its stop is held as a card's is, told on a member's card, and passed on by asking on
-/// a card that names it.
+/// A landing group has no card: its stop is held as a card's is and told on a member's card. A question the
+/// orchestrator asks about it is an item of its own, at once.
 #[tokio::test]
 async fn a_stopped_landing_is_the_orchestrators_first() {
     use farcooler_store::testing::{seed_landing_groups, seed_landing_uncertain};
@@ -69,17 +69,22 @@ async fn a_stopped_landing_is_the_orchestrators_first() {
     assert_eq!(told.len(), 1);
     assert!(told[0].contains("group-000") && told[0].contains(LOST), "{told:?}");
 
-    let items = listed(&svc, &watcher, later(ACT_WITHIN_MS + 60_000)).await;
+    let items = listed(&svc, &watcher, later(OWNERS_AFTER_MS + 60_000)).await;
     assert_eq!(items.len(), 1);
-    assert_eq!(items[0].question, format!("{NOBODY_ACTED}{LOST}"));
+    assert_eq!(items[0].question, format!("Waiting 2 hours. {LOST}"));
 
-    // Passed on: the owner has the orchestrator's words, and only those, however long it takes.
+    // A runner that restarts doesn't tell the orchestrator again.
+    let restarted = Watcher::new(svc.clone());
+    restarted.tell_landings_changed(workspace);
+    assert_eq!(svc.store.notes_for(members[0].id, None).unwrap().iter().filter(|n| n.extra["message"]["to"] == "the orchestrator").count(), 1);
     let card = svc.store.create_task(workspace, "A landing stopped", Actor::Manager).unwrap();
     ask(&svc, &watcher, card.id, "The landing group-000 may or may not have pushed. Push again?").await;
-    let items = listed(&svc, &watcher, later(ACT_WITHIN_MS + 60_000)).await;
+    let items = listed(&svc, &watcher, SystemTime::now()).await;
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].kind(), NeedsYouKind::Decision);
     assert!(items[0].question.starts_with("The landing group-000"), "{}", items[0].question);
+    // The landing itself still comes after its two hours.
+    assert_eq!(listed(&svc, &watcher, later(OWNERS_AFTER_MS + 60_000)).await.len(), 2);
 
     // With no orchestrator it is the owner's at once.
     svc.store.add_note(card.id, NoteKind::Answer, Actor::User, "Keep it", json!({})).unwrap();
@@ -108,33 +113,8 @@ async fn a_landing_held_for_the_checks_self_test_is_the_orchestrators_first() {
     assert_eq!(told.len(), 1);
     assert!(told[0].contains("`workflow retry group-000`"), "{told:?}");
 
-    let items = listed(&svc, &watcher, later(ACT_WITHIN_MS + 60_000)).await;
+    let items = listed(&svc, &watcher, later(OWNERS_AFTER_MS + 60_000)).await;
     assert_eq!(items.len(), 1);
-    let lead = format!("{NOBODY_ACTED}{}", farcooler_workflow::SELF_TEST_WAIT);
+    let lead = format!("Waiting 2 hours. {}", farcooler_workflow::SELF_TEST_WAIT);
     assert!(items[0].question.starts_with(&lead), "{}", items[0].question);
-
-    let card = svc.store.create_task(workspace, "A landing is held", Actor::Manager).unwrap();
-    ask(&svc, &watcher, card.id, "The check for group-000 fails its own test. Skip the landing?").await;
-    let items = listed(&svc, &watcher, later(ACT_WITHIN_MS + 60_000)).await;
-    assert_eq!(items.len(), 1);
-    assert_eq!(items[0].kind(), NeedsYouKind::Decision);
-    assert!(items[0].question.starts_with("The check for group-000"), "{}", items[0].question);
-}
-
-/// A finding takes an overdue stop back from the owner, so the list is said to have moved at once.
-#[tokio::test]
-async fn an_orchestrators_note_on_a_waiting_card_is_announced() {
-    let (_dir, svc, workspace) = runner().await;
-    orchestrator(&svc, workspace).await;
-    let watcher = Watcher::new(svc.clone());
-    let task = stopped(&svc, workspace);
-    // Past what stopping it announced.
-    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-    let mut events = watcher.subscribe();
-    let note = pb::TaskNoteAppend { task_id: task.id.as_bytes().to_vec().into(), kind: pb::TaskNoteKind::Finding as i32,
-        body: "Looking at it".into(), actor: "manager".into(), ..Default::default() };
-    call(&svc, &watcher, "task.note", pb::request::Payload::TaskNoteAppend(note)).await;
-    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-    assert!(std::iter::from_fn(|| events.try_recv().ok())
-        .any(|e| matches!(e.payload, Some(pb::event::Payload::NeedsYouChanged(_)))));
 }

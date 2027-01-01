@@ -11,7 +11,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::run_tests::{apply, run, runner};
-use super::stops::{ACT_WITHIN_MS, NOBODY_ACTED};
+use super::stops::OWNERS_AFTER_MS;
 use crate::service::Service;
 use crate::watch::{Tapped, Watcher};
 
@@ -144,26 +144,26 @@ async fn an_uncertain_stop_is_one_item_held_or_passed_on() {
     assert!(items[0].question.starts_with("Drop the drill-in"), "{}", items[0].question);
 }
 
+/// Held for two hours from when it began, whatever anyone did meanwhile, then the owner's with how long.
 #[tokio::test]
-async fn a_stop_nobody_acts_on_for_an_hour_reaches_the_owner_and_says_so() {
+async fn a_stop_reaches_the_owner_two_hours_after_it_began_and_says_how_long() {
     let (_dir, svc, workspace) = runner().await;
     orchestrator(&svc, workspace).await;
     let watcher = Watcher::new(svc.clone());
     let task = stopped(&svc, workspace);
-
-    assert_eq!(listed(&svc, &watcher, later(ACT_WITHIN_MS - 60_000)).await, []);
-    let items = listed(&svc, &watcher, later(ACT_WITHIN_MS + 60_000)).await;
-    assert_eq!(items.len(), 1);
-    assert!(items[0].question.starts_with(NOBODY_ACTED), "{}", items[0].question);
-    assert_eq!(items[0].task.as_ref().unwrap().key, task.key);
-
-    // The orchestrator acting starts the hour again.
+    let began = svc.store.questions_and_answers(task.id).unwrap().last().unwrap().at;
+    let at = |ms: i64| SystemTime::UNIX_EPOCH + std::time::Duration::from_millis(u64::try_from(began + ms).unwrap());
     tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
-    let note = svc.store.add_note(task.id, NoteKind::Finding, Actor::Manager, "Looking at it", json!({})).unwrap();
-    let notes = svc.store.questions_and_answers(task.id).unwrap();
-    assert!(note.at > notes.last().unwrap().at);
-    let inputs = super::gather(&svc, &watcher).await.unwrap();
-    assert_eq!(inputs.acted[&task.id], note.at);
+    svc.store.add_note(task.id, NoteKind::Finding, Actor::Manager, "Looking at it", json!({})).unwrap();
+
+    assert_eq!(listed(&svc, &watcher, at(OWNERS_AFTER_MS - 1)).await, []);
+    let items = listed(&svc, &watcher, at(OWNERS_AFTER_MS)).await;
+    assert_eq!(items.len(), 1);
+    assert!(items[0].question.starts_with("Waiting 2 hours. "), "{}", items[0].question);
+    assert_eq!(items[0].task.as_ref().unwrap().key, task.key);
+    assert_eq!(items[0].since.as_ref().unwrap().seconds, began / 1000, "it has waited since it began");
+    let items = listed(&svc, &watcher, at(3 * 24 * 60 * 60 * 1000)).await;
+    assert!(items[0].question.starts_with("Waiting 3 days. "), "{}", items[0].question);
 }
 
 #[tokio::test]
@@ -183,7 +183,7 @@ async fn the_list_is_told_when_a_stop_comes_due() {
     watcher.release_held_stops(now);
     tokio::time::sleep(std::time::Duration::from_secs(1)).await;
     assert!(!moved(&mut events));
-    watcher.release_held_stops(now + ACT_WITHIN_MS + 60_000);
+    watcher.release_held_stops(now + OWNERS_AFTER_MS + 60_000);
     tokio::time::sleep(std::time::Duration::from_secs(1)).await;
     assert!(moved(&mut events));
 }
@@ -196,7 +196,7 @@ async fn a_persons_gate_reaches_the_owner_at_once() {
     run(&svc, workspace, "gated", Definition::tracker("owner"));
     let items = listed(&svc, &watcher, SystemTime::now()).await;
     assert_eq!(items.len(), 1);
-    assert!(!items[0].question.starts_with(NOBODY_ACTED));
+    assert!(!items[0].question.starts_with("Waiting "));
 }
 
 #[tokio::test]
@@ -227,7 +227,7 @@ async fn with_no_orchestrator_a_stop_is_the_owners_at_once() {
     let task = stopped(&svc, workspace);
     let items = listed(&svc, &watcher, SystemTime::now()).await;
     assert_eq!(items.len(), 1);
-    assert!(!items[0].question.starts_with(NOBODY_ACTED));
+    assert!(!items[0].question.starts_with("Waiting "));
     assert_eq!(items[0].task.as_ref().unwrap().key, task.key);
     assert_eq!(watcher.needs_you_count().await, Some(1));
 }
@@ -255,7 +255,7 @@ async fn a_tmux_that_cant_be_read_keeps_the_stop_with_the_orchestrator() {
     stall_tmux(&svc).await;
     assert!(listed(&svc, &watcher, SystemTime::now()).await.is_empty(), "not the owner's");
     // The hour still hands it over.
-    assert_eq!(listed(&svc, &watcher, later(ACT_WITHIN_MS + 60_000)).await.len(), 1);
+    assert_eq!(listed(&svc, &watcher, later(OWNERS_AFTER_MS + 60_000)).await.len(), 1);
 }
 
 /// A run that took another ticket with it, stopped: its lead's card and its follower's.
@@ -287,24 +287,12 @@ async fn a_runs_stop_is_one_item_over_its_lead_and_followers() {
         }
         let watcher = Watcher::new(svc.clone());
         let (lead, follower) = stopped_together(&svc, workspace);
-        let at = later(ACT_WITHIN_MS + 60_000);
+        let at = later(OWNERS_AFTER_MS + 60_000);
         assert_eq!(about(&listed(&svc, &watcher, at).await), std::slice::from_ref(&lead.key), "orchestrated: {orchestrate}");
         let told = [lead.id, follower.id].iter().flat_map(|id| svc.store.notes_for(*id, None).unwrap())
             .filter(|n| n.extra["message"]["to"] == "the orchestrator").count();
         assert_eq!(told, usize::from(orchestrate));
     }
-}
-
-#[tokio::test]
-async fn a_note_on_a_followers_card_is_acting_on_the_runs_stop() {
-    let (_dir, svc, workspace) = runner().await;
-    orchestrator(&svc, workspace).await;
-    let watcher = Watcher::new(svc.clone());
-    let (lead, follower) = stopped_together(&svc, workspace);
-    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
-    let note = svc.store.add_note(follower.id, NoteKind::Comment, Actor::Manager, "Looking at it", json!({})).unwrap();
-    let inputs = super::gather(&svc, &watcher).await.unwrap();
-    assert_eq!(inputs.acted[&lead.id], note.at);
 }
 
 #[tokio::test]
@@ -316,7 +304,7 @@ async fn a_question_on_any_card_of_the_run_is_its_one_item() {
         let (lead, follower) = stopped_together(&svc, workspace);
         let card = if on_lead { &lead } else { &follower };
         pass_on(&svc, card.id);
-        for at in [SystemTime::now(), later(ACT_WITHIN_MS + 60_000)] {
+        for at in [SystemTime::now(), later(OWNERS_AFTER_MS + 60_000)] {
             let items = listed(&svc, &watcher, at).await;
             assert_eq!(about(&items), std::slice::from_ref(&card.key), "on the lead: {on_lead}");
             assert!(items[0].question.starts_with("Drop the drill-in"), "{}", items[0].question);
@@ -331,21 +319,22 @@ async fn moved(events: &mut tokio::sync::broadcast::Receiver<pb::Event>) -> bool
 }
 
 #[tokio::test]
-async fn a_stop_that_goes_back_to_the_orchestrator_is_announced_and_its_count_goes() {
+async fn an_overdue_stop_that_is_settled_is_announced_and_its_count_goes() {
     let (_dir, svc, workspace) = runner().await;
     orchestrator(&svc, workspace).await;
     let watcher = Watcher::new(svc.clone());
     watcher.with_timing(|t| t.count_notice_every = std::time::Duration::from_millis(1));
     let mut taps = watcher.tap_notices();
     let task = stopped(&svc, workspace);
-    // As though its hour had gone by.
-    farcooler_store::testing::age_card_for_tests(&svc.store, task.id, ACT_WITHIN_MS + 60_000);
+    // As though its two hours had gone by.
+    farcooler_store::testing::age_card_for_tests(&svc.store, task.id, OWNERS_AFTER_MS + 60_000);
     let now = || SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_millis() as i64;
     watcher.release_held_stops(now());
     let counts: Vec<u32> = quiet(&mut taps).await.into_iter().filter_map(|t| t.needs_you).collect();
     assert_eq!(counts, [1]);
 
-    svc.store.add_note(task.id, NoteKind::Finding, Actor::Manager, "Looking at it", json!({})).unwrap();
+    apply(&svc, workspace, "retry", Grant::Controller, Command::Retry { item: task.key.clone() });
+    assert_eq!(listed(&svc, &watcher, SystemTime::now()).await, []);
     let mut events = watcher.subscribe();
     watcher.release_held_stops(now());
     assert!(moved(&mut events).await);
@@ -355,14 +344,20 @@ async fn a_stop_that_goes_back_to_the_orchestrator_is_announced_and_its_count_go
     assert!(!moved(&mut events).await, "nothing has changed since");
 }
 
+/// The engine asks its stop again over somebody else's question; the two hours still count from the first time.
 #[tokio::test]
-async fn when_a_red_main_fix_was_marked_is_read_from_the_engines_events() {
+async fn asking_the_same_stop_again_doesnt_start_its_two_hours_over() {
     let (_dir, svc, workspace) = runner().await;
-    let fix = run(&svc, workspace, "fix", Definition::ticket());
-    let marked = |svc: &Service| svc.store.workflow_red_main_fix_marked_ms(&workspace.to_string(), &fix.key).unwrap();
-    assert_eq!(marked(&svc), None);
-    // `apply` stamps a command 1000 ms past the revision it expects.
-    let revision = svc.store.workflow_state(&workspace.to_string()).unwrap().unwrap().revision;
-    apply(&svc, workspace, "mark", Grant::Controller, Command::SetRedMainFix { item: fix.key.clone(), enabled: true });
-    assert_eq!(marked(&svc), Some(1000 + revision as i64));
+    orchestrator(&svc, workspace).await;
+    let watcher = Watcher::new(svc.clone());
+    let task = stopped(&svc, workspace);
+    farcooler_store::testing::age_card_for_tests(&svc.store, task.id, OWNERS_AFTER_MS + 60_000);
+    svc.store.add_note(task.id, NoteKind::Question, Actor::User, "What happened?", json!({})).unwrap();
+    run(&svc, workspace, "another", Definition::coding());
+    let stops = svc.store.questions_and_answers(task.id).unwrap().iter().filter(|n| n.actor == Actor::Runner).count();
+    assert_eq!(stops, 2, "asked again");
+
+    let items = listed(&svc, &watcher, SystemTime::now()).await;
+    assert_eq!(items.len(), 1);
+    assert!(items[0].question.starts_with("Waiting 2 hours. "), "{}", items[0].question);
 }

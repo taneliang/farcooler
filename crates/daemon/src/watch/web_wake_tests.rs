@@ -615,14 +615,15 @@ async fn resumes_settled(watcher: &Watcher) {
 #[path = "sealed_only_tests.rs"]
 mod sealed_only;
 
-/// A red main is the orchestrator's first (ov-2244): the owner hears nothing while it is fresh, and after an hour
-/// with nobody acting hears that too.
+/// A red main is the orchestrator's for two hours from when the spell began: a fix mark doesn't change that, and a
+/// later red push doesn't start it again. Then the owner hears how long it has been.
 #[tokio::test]
-async fn main_red_is_the_orchestrators_for_an_hour() {
+async fn main_red_is_the_orchestrators_for_two_hours() {
     use farcooler_store::testing::{seed_landing_groups, seed_landing_verdict};
     use farcooler_workflow::LandingCi;
+    let minutes = |m: i64| now_millis() - m * 60 * 1000;
     let (_dir, svc, watcher, workspace, _) = a_runner().await;
-    watcher.web_wakes.started_at(now_millis() - 3 * 60 * 60 * 1000);
+    watcher.web_wakes.started_at(minutes(180));
     watcher.with_timing(|t| t.count_notice_every = std::time::Duration::from_millis(1));
     let tasks = seed_landing_groups(&svc.store, workspace, 2);
     let mut taps = watcher.tap_notices();
@@ -631,46 +632,23 @@ async fn main_red_is_the_orchestrators_for_an_hour() {
         seed_landing_verdict(&svc.store, workspace, &format!("group-{group:03}"), &format!("{group}").repeat(40), red);
         watcher.tell_landings_changed(workspace);
     };
-    verdict(0, now_millis());
+    verdict(0, minutes(119));
     settled(&watcher).await;
     assert!(taps.try_recv().is_err(), "the orchestrator's first");
     let told = svc.store.notes_for(tasks[0].id, None).unwrap().into_iter()
         .filter(|n| n.extra["message"]["to"] == "the orchestrator").count();
     assert_eq!(told, 1);
 
-    verdict(0, now_millis() - 61 * 60 * 1000);
-    let sent = next(&mut taps).await.expect("nobody acted");
+    // The next push inherits the red, now two hours old.
+    verdict(0, minutes(121));
+    verdict(1, minutes(10));
+    let sent = next(&mut taps).await.expect("two hours");
     assert_eq!(sent.web, Some("main_red"));
-    assert!(sent.subtitle.ends_with("No one has acted on it for an hour."), "{}", sent.subtitle);
-}
-
-/// A fix marked to jump the queue is somebody acting on the red, as of when it was marked: it holds the owner's word
-/// of it for an hour and no longer, though the mark stays.
-#[tokio::test]
-async fn a_red_main_fix_mark_holds_the_red_for_an_hour_from_when_it_was_set() {
-    use farcooler_store::testing::{seed_landing_groups, seed_landing_verdict, seed_red_main_fix_mark};
-    use farcooler_workflow::LandingCi;
-    let minutes = |m: i64| now_millis() - m * 60 * 1000;
-    for (marked, told) in [(20, false), (61, true)] {
-        let (_dir, svc, _, workspace, _) = a_runner().await;
-        seed_landing_groups(&svc.store, workspace, 1);
-        seed_red_main_fix_mark(&svc.store, workspace, "the-fix", minutes(marked));
-        let red = LandingCi::Red { observed_ms: minutes(120), origin: None, inherited: vec![] };
-        seed_landing_verdict(&svc.store, workspace, "group-000", &"0".repeat(40), red);
-        assert!(svc.store.workflow_red_main_fix().unwrap().is_some(), "still marked");
-
-        let watcher = Watcher::new(svc.clone());
-        watcher.web_wakes.started_at(minutes(180));
-        let mut taps = watcher.tap_notices();
-        watcher.web_main();
-        settled(&watcher).await;
-        let sent: Vec<_> = std::iter::from_fn(|| taps.try_recv().ok()).filter_map(|t| t.web).collect();
-        assert_eq!(sent.contains(&"main_red"), told, "marked {marked} minutes ago: {sent:?}");
-    }
+    assert!(sent.subtitle.ends_with("It has been red for 2 hours."), "{}", sent.subtitle);
 }
 
 /// A red held for the orchestrator was told to nobody, so a restart doesn't make it old: it reaches the owner once
-/// nobody has it, whether the orchestrator is gone or the hour ran out while the runner was down. One the owner was
+/// nobody has it, whether the orchestrator is gone or the two hours ran out while the runner was down. One the owner was
 /// told of is not told again.
 #[tokio::test]
 async fn a_red_main_held_for_the_orchestrator_is_still_owed_after_a_restart() {
@@ -679,7 +657,7 @@ async fn a_red_main_held_for_the_orchestrator_is_still_owed_after_a_restart() {
     let minutes = |m: i64| now_millis() - m * 60 * 1000;
     for gone in [true, false] {
         let (_dir, svc, _, workspace, pane) = a_runner().await;
-        seed_landing_groups(&svc.store, workspace, 1);
+        let tasks = seed_landing_groups(&svc.store, workspace, 1);
         let red = |observed_ms| {
             let red = LandingCi::Red { observed_ms, origin: None, inherited: vec![] };
             seed_landing_verdict(&svc.store, workspace, "group-000", &"0".repeat(40), red);
@@ -695,11 +673,14 @@ async fn a_red_main_held_for_the_orchestrator_is_still_owed_after_a_restart() {
         before.web_main();
         settled(&before).await;
         assert!(taps.try_recv().is_err(), "the orchestrator's first");
+        let told = || svc.store.notes_for(tasks[0].id, None).unwrap().iter().filter(|n| n.extra["message"]["to"] == "the orchestrator").count();
+        start(minutes(180)).web_main();
+        assert_eq!(told(), 1, "a restart before the two hours tells the orchestrator once");
 
         if gone {
             unseat(&svc, pane);
         } else {
-            red(minutes(61));
+            red(minutes(120));
         }
         let after = start(now_millis());
         let mut taps = after.tap_notices();
@@ -716,7 +697,7 @@ async fn a_red_main_held_for_the_orchestrator_is_still_owed_after_a_restart() {
 }
 
 /// A stop held for the orchestrator was told to nobody, so a restart doesn't make it old (ov-2244): it wakes the
-/// owner once it is theirs, whether the orchestrator ends after the restart or the hour ran out while the runner was
+/// owner once it is theirs, whether the orchestrator ends after the restart or the two hours ran out while the runner was
 /// down. One they were woken for is not told again.
 #[tokio::test]
 async fn a_stop_held_for_the_orchestrator_is_still_owed_after_a_restart() {
@@ -749,11 +730,11 @@ async fn a_stop_held_for_the_orchestrator_is_still_owed_after_a_restart() {
         };
         assert_eq!(news(&before).await, NONE, "the orchestrator's first, {case}");
 
-        // The hour runs out while the runner is down, or the orchestrator ends after it is back.
+        // The two hours run out while the runner is down, or the orchestrator ends after it is back.
         if !gone {
             match &card {
-                Some(card) => age_card_for_tests(&svc.store, card.id, 61 * 60 * 1000),
-                None => stop(now_millis() - 61 * 60 * 1000),
+                Some(card) => age_card_for_tests(&svc.store, card.id, 121 * 60 * 1000),
+                None => stop(now_millis() - 121 * 60 * 1000),
             }
         }
         tokio::time::sleep(std::time::Duration::from_millis(5)).await;
@@ -775,103 +756,32 @@ async fn a_stop_held_for_the_orchestrator_is_still_owed_after_a_restart() {
     }
 }
 
-/// A red main has no card to ask on: the orchestrator passes it on by asking on a card of its own that names the
-/// commit, and then the owner has those words and no "nobody acted".
+/// A red main has no card to ask on: the orchestrator asks on a card of its own, and that question is the owner's at
+/// once while the red itself keeps its two hours.
 #[tokio::test]
-async fn a_red_main_passed_on_is_not_told_as_unacted() {
+async fn the_orchestrators_question_about_a_red_main_is_its_own_item_at_once() {
     use farcooler_store::testing::{seed_landing_groups, seed_landing_verdict};
     use farcooler_workflow::LandingCi;
     let (_dir, svc, watcher, workspace, _) = a_runner().await;
     watcher.web_wakes.started_at(now_millis() - 3 * 60 * 60 * 1000);
-    watcher.with_timing(|t| t.count_notice_every = std::time::Duration::from_millis(1));
     let tasks = seed_landing_groups(&svc.store, workspace, 1);
-    let red = |observed_ms| {
-        let red = LandingCi::Red { observed_ms, origin: None, inherited: vec![] };
-        seed_landing_verdict(&svc.store, workspace, "group-000", &"a".repeat(40), red);
-    };
-    red(now_millis() - 20 * 60 * 1000);
+    let red = LandingCi::Red { observed_ms: now_millis() - 20 * 60 * 1000, origin: None, inherited: vec![] };
+    seed_landing_verdict(&svc.store, workspace, "group-000", &"a".repeat(40), red);
+    let mut taps = watcher.tap_notices();
     watcher.web_main();
     let told = svc.store.notes_for(tasks[0].id, None).unwrap().into_iter()
         .find(|n| n.extra["message"]["to"] == "the orchestrator").expect("told").body;
-    for part in ["task create", "task ask", "--body", "--decider", "--option", "aaaaaaa"] {
+    for part in ["two hours", "task create", "task ask", "--body", "--decider", "--option", "aaaaaaa"] {
         assert!(told.contains(part), "{part}: {told}");
     }
 
     let card = svc.store.create_task(workspace, "Main is red", Actor::Manager).unwrap();
     let extra = serde_json::json!({ "decider": "owner", "options": ["Revert", "Fix forward"] });
-    svc.store.add_note(card.id, NoteKind::Question, Actor::Manager, "Main is red at aaaaaaa. Revert?", extra).unwrap();
+    svc.store.add_note(card.id, NoteKind::Question, Actor::Manager, "Revert?", extra).unwrap();
     svc.store.set_task_status(card.id, TaskStatus::NeedsDecision, Actor::Manager).unwrap();
     let said = watcher.web_lines().await;
     assert_eq!(said.len(), 1);
-    assert!(said[0].1.starts_with("Main is red at aaaaaaa. Revert?"), "{said:?}");
-
-    // Past the hour, with the question still open.
-    let mut taps = watcher.tap_notices();
-    red(now_millis() - 61 * 60 * 1000);
-    watcher.web_main();
-    while let Ok(Some(sent)) = tokio::time::timeout(std::time::Duration::from_secs(1), taps.recv()).await {
-        assert_ne!(sent.web, Some("main_red"), "nobody acted isn't so: {sent:?}");
-    }
-}
-
-/// The orchestrator's question about a stopped landing or a red main is what the owner has of it only while the card
-/// waits on that question. Once it is answered, or the card waits on something else (its run's stop, another question),
-/// the hour counts from the last act and the owner is told.
-#[tokio::test]
-async fn a_card_waiting_on_something_else_doesnt_hold_a_landing_or_a_red_main() {
-    use crate::needs_you::stops_tests::listed;
-    use farcooler_store::testing::{age_card_for_tests, own_by_engine, seed_landing_groups, seed_landing_uncertain,
-        seed_landing_verdict};
-    use farcooler_workflow::LandingCi;
-    use serde_json::json;
-    let minutes = |m: i64| now_millis() - m * 60 * 1000;
-    let sha = "a".repeat(40);
-    let cases = [("the run's stop", true), ("the run's stop, unanswered", false), ("another question", true)];
-    for (waits_on, answered) in cases {
-        for landing in [true, false] {
-            let case = format!("{waits_on}, landing: {landing}");
-            let (_dir, svc, watcher, workspace, _) = a_runner().await;
-            watcher.web_wakes.started_at(minutes(180));
-            seed_landing_groups(&svc.store, workspace, 1);
-            let name = if landing {
-                seed_landing_uncertain(&svc.store, workspace, "group-000", "The push was lost.", minutes(120));
-                "group-000"
-            } else {
-                let red = LandingCi::Red { observed_ms: minutes(120), origin: None, inherited: vec![] };
-                seed_landing_verdict(&svc.store, workspace, "group-000", &sha, red);
-                &sha[..7]
-            };
-            // A card with a run of its own, which the orchestrator asks its question on.
-            let card = svc.store.create_task(workspace, "The fix", Actor::Manager).unwrap();
-            svc.store.set_task_status(card.id, TaskStatus::NeedsDecision, Actor::Manager).unwrap();
-            own_by_engine(&svc.store, &card);
-            let ask = |actor: Actor, body: &str, extra| {
-                svc.store.add_note(card.id, NoteKind::Question, actor, body, extra).unwrap();
-            };
-            let asks = || json!({ "decider": "owner", "options": ["Revert"] });
-            ask(Actor::Manager, &format!("{name} stopped. Revert?"), asks());
-            if answered {
-                svc.store.add_note(card.id, NoteKind::Answer, Actor::User, "Fix forward", json!({})).unwrap();
-            }
-            if waits_on == "another question" {
-                ask(Actor::Manager, "Which colour?", asks());
-            } else {
-                ask(Actor::Runner, "The run failed at build", json!({ "stop": "build", "options": ["Retry"] }));
-            }
-            age_card_for_tests(&svc.store, card.id, 61 * 60 * 1000);
-
-            if landing {
-                let items = listed(&svc, &watcher, std::time::SystemTime::now()).await;
-                assert!(items.iter().any(|i| i.task.as_ref().is_none_or(|t| t.key != card.key)
-                    && i.question.starts_with(crate::needs_you::stops::NOBODY_ACTED)), "{case}: {items:?}");
-            } else {
-                let mut taps = watcher.tap_notices();
-                watcher.web_main();
-                let sent = next(&mut taps).await.expect(&case);
-                assert_eq!(sent.web, Some("main_red"), "{case}");
-                assert!(sent.subtitle.ends_with("No one has acted on it for an hour."), "{case}: {}", sent.subtitle);
-                settled(&watcher).await;
-            }
-        }
-    }
+    assert!(said[0].1.starts_with("Revert?"), "{said:?}");
+    settled(&watcher).await;
+    assert!(std::iter::from_fn(|| taps.try_recv().ok()).all(|t| t.web != Some("main_red")), "the red keeps its two hours");
 }

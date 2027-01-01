@@ -1,18 +1,15 @@
 //! An engine stop is the orchestrator's before it is the owner's (ov-2244). A re-scope, a retry, a failed landing:
-//! the orchestrator settles those, so while the workspace has one running, the stop is not on Needs you, is not
-//! counted and sends no notice. It reaches the owner when the orchestrator passes it on, by asking its own question
-//! on the card (which is then the card's question, not the stop), or after `ACT_WITHIN_MS` with nobody acting,
-//! and then says so.
+//! the orchestrator settles those, so while the workspace has one running, a stop is not on Needs you, is not counted
+//! and sends no notice until `OWNERS_AFTER_MS` after it began. Then it is the owner's, and says how long it has
+//! waited. Nothing here judges whether anyone did anything about it. A question of the orchestrator's own is an item
+//! like any other, at once.
 //!
 //! A gate a person must pass (Approve, a person's review) is the owner's at once, as are asks, sign-ins and an
 //! agent's question. So is everything in a workspace with no orchestrator running.
 //!
-//! A red main and a stopped landing have no card to ask on: the orchestrator passes one on by asking on a card of
-//! its own that names it (`acted_without_card`).
-//!
 //! A run that took other tickets with it asks its stop on every one of their cards (ov-970). That is one stop: one
-//! card shows it (the lead's, while it waits on it), a note by the orchestrator or a person on any of them is acting
-//! on it, and a question of theirs on any of them is what the owner has of it.
+//! card shows it (the lead's, while it waits on it), and while one of the cards waits on a question of the
+//! orchestrator's or a person's, that question is the run's one item.
 //!
 //! What was held back from the owner is recorded as owed (`Store::owe_stops`) until a notice tells them, so a restart
 //! doesn't take it for old news.
@@ -20,9 +17,8 @@
 use std::collections::HashSet;
 
 use farcooler_core::DomainError;
-use farcooler_protocol::v1::NeedsYouKind;
 use farcooler_store::TaskScope;
-use farcooler_store::models::{Actor, NoteKind, Task, TaskNote, TaskStatus};
+use farcooler_store::models::{Actor, Task, TaskNote, TaskStatus};
 use farcooler_store::wait_line::{self, waiting_question};
 use uuid::Uuid;
 
@@ -31,18 +27,26 @@ use crate::engine_stuck::Stuck;
 use crate::service::Service;
 use crate::watch::Watcher;
 
-/// How long the orchestrator has to act on a stop before the owner is told.
-pub(crate) const ACT_WITHIN_MS: i64 = 60 * 60 * 1000;
+/// How long after it began a stop is the orchestrator's alone.
+pub(crate) const OWNERS_AFTER_MS: i64 = 2 * 60 * 60 * 1000;
 
-/// What a stop says once it reaches the owner because nobody acted.
-pub(crate) const NOBODY_ACTED: &str = "No one has acted on this for an hour. ";
+/// How long `ms` is, as a stop that reaches the owner says it. Never less than `OWNERS_AFTER_MS` there.
+pub(crate) fn span(ms: i64) -> String {
+    let hours = ms / (60 * 60 * 1000);
+    if hours < 48 { format!("{hours} hours") } else { format!("{} days", hours / 24) }
+}
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What leads the words of a stop that has waited since `began_ms`.
+fn waiting(began_ms: i64, now_ms: i64) -> String {
+    format!("Waiting {}. ", span(now_ms.saturating_sub(began_ms)))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Hold {
     /// The orchestrator's: the owner hears nothing.
     Held,
-    /// Nobody acted in time: the owner's since then.
-    Overdue { since_ms: i64 },
+    /// The owner's now, with what it says of its wait.
+    Overdue(String),
     /// Said on another card of its run, so nothing of its own.
     Folded,
 }
@@ -51,11 +55,6 @@ pub(crate) enum Hold {
 pub(crate) fn is_orchestrators(question: &TaskNote) -> bool {
     wait_line::stop_of(question).is_some()
         && !wait_line::offered(question).iter().any(|(_, o)| o == wait_line::APPROVE || o == wait_line::ACCEPT)
-}
-
-/// Whether `note` is somebody acting: the orchestrator's or a person's, never the engine's or an agent's.
-fn acting(note: &TaskNote) -> bool {
-    note.actor == Actor::Manager || note.actor.is_person()
 }
 
 /// The cards of each run of `workspace` that took other tickets with it (ov-970), the lead's first.
@@ -71,49 +70,43 @@ pub(crate) fn shared_runs(svc: &Service, workspace: Uuid) -> Vec<Vec<Uuid>> {
     }).collect()
 }
 
-/// An engine stop, judged over every card of its run.
-pub(crate) struct Judged {
-    /// When somebody last acted on it: when it was asked, or the latest note since by the orchestrator or a person
-    /// on any card of the run.
-    pub(crate) acted_ms: i64,
-    /// Whether this card is the one that says it. Not when another does, or when a question of the orchestrator's or
-    /// a person's on one of the cards is what there is to say.
-    pub(crate) shows: bool,
-}
-
-/// `Judged` for the stop `task` waits on, or `None` when it waits on none. `runs` is `shared_runs` of its workspace.
-pub(crate) fn judge(svc: &Service, runs: &[Vec<Uuid>], task: &Task) -> Option<Judged> {
+/// The stop `task` waits on, over every card of its run: when it began, or `None` when this card says nothing of it
+/// (another does, or one of them waits on a question of the orchestrator's or a person's). `None` outside when `task`
+/// waits on no stop. `runs` is `shared_runs` of its workspace.
+pub(crate) fn of_run(svc: &Service, runs: &[Vec<Uuid>], task: &Task) -> Option<Option<i64>> {
     let alone = [task.id];
     let cards = runs.iter().find(|r| r.contains(&task.id)).map_or(&alone[..], Vec::as_slice);
-    let (mut first, mut mine, mut passed_on, mut acted_ms) = (None, false, false, i64::MIN);
+    let (mut first, mut mine, mut asked_of_owner, mut began) = (None, false, false, i64::MAX);
     for id in cards {
         let Ok(card) = svc.store.get_task(*id) else { continue };
-        let notes = svc.store.notes_for(*id, None).unwrap_or_default();
-        acted_ms = notes.iter().filter(|n| acting(n)).map(|n| n.at).fold(acted_ms, i64::max);
         if card.status != TaskStatus::NeedsDecision {
             continue;
         }
         let asked = svc.store.questions_and_answers(*id).unwrap_or_default();
         match waiting_question(card.status_since, &asked).flatten() {
             Some(q) if is_orchestrators(q) => {
-                acted_ms = acted_ms.max(q.at);
+                // The first time this stop was asked: the engine asks it again over somebody else's question.
+                let stop = wait_line::stop_of(q);
+                began = asked.iter().filter(|n| wait_line::stop_of(n) == stop).map(|n| n.at).fold(began, i64::min);
                 first.get_or_insert(*id);
                 mine |= *id == task.id;
             }
-            Some(q) if wait_line::stop_of(q).is_none() && acting(q) => passed_on = true,
+            Some(q) if wait_line::stop_of(q).is_none() && (q.actor == Actor::Manager || q.actor.is_person()) => {
+                asked_of_owner = true;
+            }
             _ => {}
         }
     }
-    mine.then(|| Judged { acted_ms, shows: !passed_on && first == Some(task.id) })
+    mine.then(|| (!asked_of_owner && first == Some(task.id)).then_some(began))
 }
 
-/// What becomes of a card's `question`, or `None` when it is the owner's as any other.
-pub(crate) fn hold(question: &TaskNote, acted_ms: i64, orchestrated: bool, now_ms: i64) -> Option<Hold> {
-    if !orchestrated || !is_orchestrators(question) {
-        return None;
-    }
-    let since_ms = acted_ms.saturating_add(ACT_WITHIN_MS);
-    Some(if now_ms < since_ms { Hold::Held } else { Hold::Overdue { since_ms } })
+/// What becomes of a stop that began at `began_ms`, or of one said elsewhere (`None`). `None` when it is the owner's
+/// as any other item is.
+pub(crate) fn hold(began_ms: Option<i64>, orchestrated: bool, now_ms: i64) -> Option<Hold> {
+    let Some(began_ms) = began_ms else { return Some(Hold::Folded) };
+    orchestrated.then(|| {
+        if now_ms < began_ms.saturating_add(OWNERS_AFTER_MS) { Hold::Held } else { Hold::Overdue(waiting(began_ms, now_ms)) }
+    })
 }
 
 /// Whether `workspace` has an orchestrator to take its stops: one running or starting, or one a tmux that isn't
@@ -124,16 +117,8 @@ pub(crate) fn orchestrated(svc: &Service, workspace: Uuid) -> bool {
 
 /// `hold` for the card `task`, as the store has it now.
 pub(crate) fn of_task(svc: &Service, task: &Task, now_ms: i64) -> Option<Hold> {
-    let asked = svc.store.questions_and_answers(task.id).ok()?;
-    let question = waiting_question(task.status_since, &asked).flatten()?;
-    if !is_orchestrators(question) {
-        return None;
-    }
-    let judged = judge(svc, &shared_runs(svc, task.workspace_id), task)?;
-    if !judged.shows {
-        return Some(Hold::Folded);
-    }
-    hold(question, judged.acted_ms, orchestrated(svc, task.workspace_id), now_ms)
+    let began = of_run(svc, &shared_runs(svc, task.workspace_id), task)?;
+    hold(began, orchestrated(svc, task.workspace_id), now_ms)
 }
 
 /// The Needs You id of `task`'s stop.
@@ -141,43 +126,14 @@ fn card_item(task: Uuid) -> String {
     format!("decision:{task}")
 }
 
-/// When somebody last acted on a stop that has no card, named `name` and made at `since_ms`: a note by the
-/// orchestrator or a person on one of `cards`, or on a card the orchestrator asked about it. `None` while such a card
-/// waits on the orchestrator's own question naming it, which is then what the owner has of it. Any other question
-/// there (the engine's stop of the card's run, a later one about something else) says nothing of it.
-pub(crate) fn acted_without_card(svc: &Service, workspace: &str, name: &str, since_ms: i64, cards: &[Uuid]) -> Option<i64> {
-    let workspace = Uuid::parse_str(workspace).ok()?;
-    let asked = svc.store.orchestrator_asks_naming(workspace, since_ms, name).unwrap_or_default();
-    for id in &asked {
-        let Ok(task) = svc.store.get_task(*id) else { continue };
-        let open = task.status == TaskStatus::NeedsDecision
-            && svc.store.questions_and_answers(*id).is_ok_and(|n| waiting_question(task.status_since, &n).flatten()
-                .is_some_and(|q| q.actor == Actor::Manager && q.body.contains(name)));
-        if open {
-            return None;
-        }
-    }
-    // What the engine writes on a card (made, moved) is nobody acting.
-    let acted = asked.iter().chain(cards)
-        .flat_map(|id| svc.store.notes_for(*id, None).unwrap_or_default())
-        .filter(|n| !matches!(n.kind, NoteKind::Created | NoteKind::StatusChange))
-        .filter(acting)
-        .map(|n| n.at)
-        .fold(since_ms, i64::max);
-    Some(acted)
-}
-
-/// A stuck build's `signal`, as a held landing leaves it: nothing while it is the orchestrator's or asked about, and
-/// the owner's since the hour ran out, saying so.
+/// A stuck build's `signal`, as a held landing leaves it: nothing while it is the orchestrator's, then the owner's,
+/// saying how long it has waited.
 pub(super) fn landing_signal(mut signal: Signal, stuck: &Stuck, inputs: &Inputs, now_ms: i64) -> Option<Signal> {
-    let key = (stuck.workspace.clone(), stuck.item.clone());
-    if signal.kind == NeedsYouKind::Blocked && let Some(acted) = inputs.landings.get(&key) {
-        let due = (*acted)?.saturating_add(ACT_WITHIN_MS);
-        if now_ms < due {
-            return None;
+    if inputs.landings.contains(&(stuck.workspace.clone(), stuck.item.clone())) {
+        match hold(Some(stuck.since_ms), true, now_ms) {
+            Some(Hold::Overdue(waited)) => signal.question = format!("{waited}{}", signal.question),
+            _ => return None,
         }
-        signal.since_ms = due;
-        signal.question = format!("{NOBODY_ACTED}{}", signal.question);
     }
     Some(signal)
 }
@@ -189,8 +145,8 @@ impl Watcher {
         self.owe(&[card_item(task.id)]);
         let key = &task.key;
         let body = format!("{key}'s run stopped, and it is yours to settle: the card says why and what it offers. The owner \
-            isn't told. If only they can decide, ask them in plain words with `task ask {key} --body \"…\" --decider owner \
-            --option \"…\"`; with nobody acting on it for an hour, it goes to them.");
+            isn't told until it has waited two hours, when it goes to them. If only they can decide, ask them now, in plain \
+            words, with `task ask {key} --body \"…\" --decider owner --option \"…\"`.");
         self.notify_orchestrator(task, &body);
     }
 
@@ -213,62 +169,61 @@ impl Watcher {
         }
     }
 
+    /// Whether `what` is yet to be told to an orchestrator, and record that it now has been.
+    pub(crate) fn first_telling(&self, what: &str) -> bool {
+        self.service.store.tell_orchestrator_once(what).unwrap_or_else(|error| {
+            tracing::warn!(%error, "couldn't record what the orchestrator was told");
+            false
+        })
+    }
+
     /// Tell the orchestrator of each stopped landing it takes, on one of the landing's cards, once.
     pub(crate) fn tell_orchestrator_of_landings(&self) {
         let now = crate::watch::now_millis();
         for (stuck, cards) in crate::engine_stuck::stopped_landings(&self.service.store) {
             let Ok(workspace) = Uuid::parse_str(&stuck.workspace) else { continue };
-            if !orchestrated(&self.service, workspace) { continue; }
-            let acted = acted_without_card(&self.service, &stuck.workspace, &stuck.item, stuck.since_ms, &cards);
-            if acted.is_some_and(|a| now >= a.saturating_add(ACT_WITHIN_MS)) { continue; }
+            if !orchestrated(&self.service, workspace) || hold(Some(stuck.since_ms), true, now) != Some(Hold::Held) {
+                continue;
+            }
             self.owe(&[format!("engine-stuck-{}-{}", stuck.workspace, stuck.item)]);
-            let told = format!("{}:{}:{}", stuck.workspace, stuck.item, stuck.since_ms);
-            if !self.told_landings.lock().unwrap_or_else(|e| e.into_inner()).insert(told) { continue; }
             let Some(task) = cards.first().and_then(|id| self.service.store.get_task(*id).ok()) else { continue };
             let item = &stuck.item;
-            let body = format!("The landing {item} stopped, and it is yours to settle: {} The owner isn't told. If only \
-                they can decide, `task create` a card for it, then `task ask <its key> --body \"… {item} …\" --decider owner \
-                --option \"…\"`, naming {item} in it. With nobody acting on it for an hour, it goes to them.", stuck.question);
+            if !self.first_telling(&format!("{workspace}:{item}:{}", stuck.since_ms)) { continue; }
+            let body = format!("The landing {item} stopped, and it is yours to settle: {} The owner isn't told until it \
+                has waited two hours, when it goes to them. If only they can decide, ask them now: `task create` a card \
+                for it, then `task ask <its key> --body \"…\" --decider owner --option \"…\"`.", stuck.question);
             self.notify_orchestrator(&task, &body);
         }
     }
 
-    /// Nothing moves when a held stop's hour runs out or its orchestrator ends, so this looks, and says the list
+    /// Nothing moves when a held stop's two hours run out or its orchestrator ends, so this looks, and says the list
     /// moved when which stops are the owner's has changed. Red main is looked at again for the same reason.
     pub(crate) fn release_held_stops(&self, now_ms: i64) {
         let store = &self.service.store;
         // The stops that are still there, those of them held back now, and those that are the owner's.
         let (mut there, mut held, mut owners) = (HashSet::new(), Vec::new(), HashSet::new());
-        for workspace in store.list_workspaces(None).unwrap_or_default() {
-            let waiting = store.list_tasks(TaskScope::Workspace(workspace.id), Some(TaskStatus::NeedsDecision)).unwrap_or_default();
+        let mut sort = |item: String, hold: Option<Hold>| {
+            there.insert(item.clone());
+            match hold {
+                Some(Hold::Held) => held.push(item),
+                _ => { owners.insert(item); }
+            }
+        };
+        // A failed read says nothing is over, so it forgets nothing.
+        let Ok(workspaces) = store.list_workspaces(None) else { return };
+        for workspace in workspaces {
+            let Ok(waiting) = store.list_tasks(TaskScope::Workspace(workspace.id), Some(TaskStatus::NeedsDecision)) else { return };
             if waiting.is_empty() { continue; }
             let orchestrated = orchestrated(&self.service, workspace.id);
             let runs = shared_runs(&self.service, workspace.id);
             for task in waiting {
-                let Ok(asked) = store.questions_and_answers(task.id) else { continue };
-                let Some(question) = waiting_question(task.status_since, &asked).flatten().filter(|q| is_orchestrators(q)) else { continue };
-                let Some(judged) = judge(&self.service, &runs, &task).filter(|j| j.shows) else { continue };
-                let item = card_item(task.id);
-                there.insert(item.clone());
-                match hold(question, judged.acted_ms, orchestrated, now_ms) {
-                    Some(Hold::Held) => held.push(item),
-                    _ => { owners.insert(item); }
-                }
+                let Some(Some(began)) = of_run(&self.service, &runs, &task) else { continue };
+                sort(card_item(task.id), hold(Some(began), orchestrated, now_ms));
             }
         }
-        for (stuck, cards) in crate::engine_stuck::stopped_landings(store) {
-            let item = format!("engine-stuck-{}-{}", stuck.workspace, stuck.item);
-            there.insert(item.clone());
+        for (stuck, _) in crate::engine_stuck::stopped_landings(store) {
             let orchestrated = Uuid::parse_str(&stuck.workspace).is_ok_and(|w| orchestrated(&self.service, w));
-            if !orchestrated {
-                owners.insert(item);
-                continue;
-            }
-            match acted_without_card(&self.service, &stuck.workspace, &stuck.item, stuck.since_ms, &cards) {
-                Some(acted) if now_ms >= acted.saturating_add(ACT_WITHIN_MS) => { owners.insert(item); }
-                Some(_) => held.push(item),
-                None => {}
-            }
+            sort(format!("engine-stuck-{}-{}", stuck.workspace, stuck.item), hold(Some(stuck.since_ms), orchestrated, now_ms));
         }
         self.owe(&held);
         let over: Vec<String> = store.owed_stops().unwrap_or_default().into_iter().filter(|i| !there.contains(i)).collect();

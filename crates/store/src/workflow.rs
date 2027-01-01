@@ -223,14 +223,6 @@ impl Store {
         red_main_fix(&self.read())
     }
 
-    /// When `item` of `workspace` was last marked as the red-main fix, by the events the engine accepted.
-    pub fn workflow_red_main_fix_marked_ms(&self, workspace: &str, item: &str) -> Result<Option<i64>> {
-        Ok(self.read().query_row("SELECT json_extract(payload, '$.now_ms') FROM workflow_events
-            WHERE workspace = ?1 AND json_extract(payload, '$.command.SetRedMainFix.item') = ?2
-            AND json_extract(payload, '$.command.SetRedMainFix.enabled') = 1
-            ORDER BY revision DESC LIMIT 1", [workspace, item], |r| r.get(0)).optional()?)
-    }
-
     pub fn workflow_state(&self, workspace: &str) -> Result<Option<State>> {
         Ok(self.workflow_state_shared(workspace)?.map(|state| State::clone(&state)))
     }

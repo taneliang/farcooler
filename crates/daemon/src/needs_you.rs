@@ -171,13 +171,11 @@ pub struct Inputs {
     pub notes: HashMap<Uuid, Vec<models::TaskNote>>,
     /// The workspaces with an orchestrator running: their engine stops are its before the owner's (`stops`).
     pub orchestrated: std::collections::HashSet<Uuid>,
-    /// When somebody last acted on each engine stop, by the card that says it (`stops::judge`).
-    pub acted: HashMap<Uuid, i64>,
-    /// The cards whose engine stop is said on another card of their run, so they say nothing of it.
-    pub folded: std::collections::HashSet<Uuid>,
-    /// The stopped landings with no card that an orchestrator takes, by (workspace, item): when somebody last acted,
-    /// or `None` while its question about one is the owner's (`stops::acted_without_card`).
-    pub landings: HashMap<(String, String), Option<i64>>,
+    /// Each card waiting on an engine stop: when it began, or `None` where another card of its run says it
+    /// (`stops::of_run`).
+    pub stops: HashMap<Uuid, Option<i64>>,
+    /// The stopped landings with no card that an orchestrator takes, by (workspace, item).
+    pub landings: std::collections::HashSet<(String, String)>,
     pub worktrees: HashMap<Uuid, WorktreeFacts>,
     /// Workspace names, by id.
     pub workspaces: HashMap<Uuid, String>,
@@ -294,11 +292,7 @@ async fn gather_with(
             }
             if stops::is_orchestrators(question) {
                 let runs = runs.entry(task.workspace_id).or_insert_with(|| stops::shared_runs(svc, task.workspace_id));
-                match stops::judge(svc, runs, task) {
-                    Some(judged) if judged.shows => { inputs.acted.insert(task.id, judged.acted_ms); }
-                    Some(_) => { inputs.folded.insert(task.id); }
-                    None => {}
-                }
+                inputs.stops.extend(stops::of_run(svc, runs, task).map(|began| (task.id, began)));
             }
         }
         inputs.notes.insert(task.id, notes);
@@ -315,10 +309,9 @@ async fn gather_with(
     inputs.engine_stuck = crate::engine_stuck::list();
     // An uncertain run is one stop, and its card says it: the orchestrator's, or in its words, never the raw block.
     inputs.engine_stuck.extend(crate::engine_stuck::persisted_blocks_but(&svc.store, &taken));
-    for (stuck, cards) in crate::engine_stuck::stopped_landings(&svc.store) {
+    for (stuck, _) in crate::engine_stuck::stopped_landings(&svc.store) {
         if Uuid::parse_str(&stuck.workspace).is_ok_and(|w| inputs.orchestrated.contains(&w)) {
-            let acted = stops::acted_without_card(svc, &stuck.workspace, &stuck.item, stuck.since_ms, &cards);
-            inputs.landings.insert((stuck.workspace, stuck.item), acted);
+            inputs.landings.insert((stuck.workspace, stuck.item));
         }
     }
     crate::engine_stuck::include_refusals(&svc.store, &mut inputs.engine_stuck);
@@ -526,15 +519,14 @@ fn task_signal(task: &models::Task, inputs: &Inputs, now_ms: i64) -> Option<Sign
             // The provider's one item speaks for a run at its limit, and so for the engine's own wait line on it.
             let engines = question.is_none_or(|q| farcooler_store::wait_line::stop_of(q).is_some());
             if engines && inputs.at_limit.contains(&task.id) { return None; }
-            if inputs.folded.contains(&task.id) && question.is_some_and(stops::is_orchestrators) { return None; }
-            // The orchestrator's stop until it passes it on or an hour goes by (`stops`).
-            let held = question.and_then(|q| {
-                let acted = inputs.acted.get(&task.id).copied().unwrap_or(q.at);
-                stops::hold(q, acted, inputs.orchestrated.contains(&task.workspace_id), now_ms)
+            // The orchestrator's stop for its first two hours (`stops`).
+            let held = question.filter(|q| stops::is_orchestrators(q)).and_then(|q| {
+                let began = inputs.stops.get(&task.id).copied().unwrap_or(Some(q.at));
+                stops::hold(began, inputs.orchestrated.contains(&task.workspace_id), now_ms)
             });
-            let overdue = match held {
+            let waited = match held {
                 Some(stops::Hold::Held | stops::Hold::Folded) => return None,
-                Some(stops::Hold::Overdue { since_ms }) => Some(since_ms),
+                Some(stops::Hold::Overdue(waited)) => Some(waited),
                 None => None,
             };
             let hosts = inputs.remote_hosts.get(&task.repository_id).map(Vec::as_slice).unwrap_or_default();
@@ -544,14 +536,15 @@ fn task_signal(task: &models::Task, inputs: &Inputs, now_ms: i64) -> Option<Sign
             Some(Signal {
                 kind: NeedsYouKind::Decision,
                 id: format!("decision:{}", task.id),
-                since_ms: overdue.unwrap_or_else(|| question.map_or(task.status_since, |q| q.at)),
+                since_ms: question.map_or(task.status_since, |q| inputs.stops.get(&task.id).copied().flatten().unwrap_or(q.at)),
                 subject: Subject::Task(task.id),
                 terminal: None,
                 // The wait line is the row's text (ov-1977): why, who decides, and between what.
                 question: question
                     .map(|q| farcooler_store::wait_line::of_note(q).map_or_else(|| q.body.clone(), |line| line.row_text()))
                     .filter(|b| !b.trim().is_empty())
-                    .map(|said| if overdue.is_some() { format!("{}{said}", stops::NOBODY_ACTED) } else { said })
+                    .map(|said| format!("{}{said}", waited.unwrap_or_default()))
+                    .filter(|b| !b.is_empty())
                     .unwrap_or_else(|| UNASKED.to_string()),
                 detail: None,
                 ask_id: None,

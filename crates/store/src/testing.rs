@@ -155,21 +155,6 @@ pub fn break_revoked_marks(store: &crate::Store) {
 /// Fixture-only: run one statement on the store's connection (no params).
 pub fn exec_for_tests(store: &crate::Store, sql: &str) { store.conn().execute(sql, []).unwrap(); }
 
-/// Mark `item` of a seeded board as the red-main fix, as the engine records one marked at `at_ms`.
-pub fn seed_red_main_fix_mark(store: &crate::Store, workspace: Uuid, item: &str, at_ms: i64) {
-    use farcooler_workflow::{Command, Grant, Input};
-    let mut state = store.workflow_state(&workspace.to_string()).unwrap().unwrap();
-    state.red_main_fix = Some(item.into());
-    store.workflow_state_for_tests(&state).unwrap();
-    let revision = state.revision + 1;
-    let input = Input { schema: 1, id: format!("mark-{revision}"), workspace: workspace.to_string(), expected_revision: state.revision,
-        epoch: state.epoch, source: "controller".into(), source_sequence: revision, now_ms: at_ms, grant: Grant::Controller,
-        landing_holds: Default::default(), busy_resources: Default::default(),
-        command: Command::SetRedMainFix { item: item.into(), enabled: true } };
-    store.conn().execute("INSERT INTO workflow_events(workspace,revision,id,payload,payload_hash,notices) VALUES(?1,?2,?3,?4,'h','[]')",
-        params![input.workspace, revision, input.id, serde_json::to_string(&input).unwrap()]).unwrap();
-}
-
 /// Leave a seeded landing group unsure what its push did, since `since_ms`.
 pub fn seed_landing_uncertain(store: &crate::Store, workspace: Uuid, group: &str, reason: &str, since_ms: i64) {
     let mut state = store.workflow_state(&workspace.to_string()).unwrap().unwrap();

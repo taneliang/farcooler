@@ -60,7 +60,7 @@ pub struct RedMain {
     pub resource: String,
     pub group: String,
     pub sha: String,
-    /// When its CI was seen red (Unix ms).
+    /// When this red spell began: the earliest red verdict with no green push since (Unix ms).
     pub since: i64,
 }
 
@@ -74,8 +74,13 @@ fn latest(conn: &Connection, resource: Option<&str>) -> Result<BTreeMap<String, 
 }
 
 pub(super) fn red_mains(conn: &Connection) -> Result<Vec<RedMain>> {
-    Ok(latest(conn, None)?.into_values().filter(|v| matches!(v.ci, LandingCi::Red { .. }))
-        .map(|v| RedMain { since: v.ci.observed_ms(), workspace: v.workspace, resource: v.resource, group: v.group, sha: v.sha }).collect())
+    let all = verdicts(conn, None, None)?;
+    Ok(latest(conn, None)?.into_values().filter(|v| matches!(v.ci, LandingCi::Red { .. })).map(|v| {
+        // Newest first, so this walks back to the last green.
+        let since = all.iter().filter(|o| o.resource == v.resource).take_while(|o| !matches!(o.ci, LandingCi::Green { .. }))
+            .filter(|o| matches!(o.ci, LandingCi::Red { .. })).map(|o| o.ci.observed_ms()).fold(v.ci.observed_ms(), i64::min);
+        RedMain { since, workspace: v.workspace, resource: v.resource, group: v.group, sha: v.sha }
+    }).collect())
 }
 
 /// Whether a main CI that includes `sha`, pushed from `workspace`, has passed (ov-1958): the push's own verdict

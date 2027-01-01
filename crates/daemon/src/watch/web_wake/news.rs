@@ -70,10 +70,8 @@ struct Main {
     held: bool,
     /// A sender is on it.
     sending: bool,
-    /// The red targets an orchestrator has yet to act on: not the owner's to hear of (ov-2244).
+    /// The red targets still an orchestrator's: not the owner's to hear of (ov-2244).
     waiting: BTreeSet<String>,
-    /// The red commits an orchestrator was told of.
-    handed: BTreeSet<String>,
     /// Each red target and whether it was told, as the store has it.
     kept: BTreeMap<String, bool>,
 }
@@ -232,16 +230,16 @@ impl Watcher {
             let mut main = locked(&self.web_wakes.untold.main);
             let Ok(reds) = self.service.store.workflow_red_mains() else { return };
             let now = now_millis();
-            // When each would be the owner's: at once, or an hour on where an orchestrator takes it first.
+            // When each would be the owner's: at once, or two hours on where an orchestrator takes it first.
             let mut due = BTreeMap::new();
             main.waiting.clear();
             for red in &reds {
                 let held = Uuid::parse_str(&red.workspace).is_ok_and(|w| stops::orchestrated(&self.service, w));
-                let at = if held { self.red_due(red) } else { Some(red.since) };
-                due.insert(red.resource.clone(), at.unwrap_or(i64::MAX));
-                if held && at.is_none_or(|at| now < at) {
+                let at = red.since.saturating_add(if held { stops::OWNERS_AFTER_MS } else { 0 });
+                due.insert(red.resource.clone(), at);
+                if now < at {
                     main.waiting.insert(red.resource.clone());
-                    if main.handed.insert(red.sha.clone()) {
+                    if self.first_telling(&format!("{}:main_red:{}", red.workspace, red.sha)) {
                         self.tell_orchestrator_of_red(red);
                     }
                 }
@@ -322,24 +320,15 @@ impl Watcher {
             .unwrap_or_default()
     }
 
-    /// When a red main an orchestrator takes is the owner's to hear of, or `None` while the orchestrator's question
-    /// about it is what they have. Marking a fix to jump the queue is somebody acting on it, as of when it was marked.
-    fn red_due(&self, red: &RedMain) -> Option<i64> {
-        let store = &self.service.store;
-        let marked = store.workflow_red_main_fix().ok().flatten().filter(|(workspace, _)| *workspace == red.workspace)
-            .and_then(|(workspace, item)| store.workflow_red_main_fix_marked_ms(&workspace, &item).ok().flatten());
-        stops::acted_without_card(&self.service, &red.workspace, short(&red.sha), red.since, &[])
-            .map(|acted| acted.max(marked.unwrap_or(acted)).saturating_add(stops::ACT_WITHIN_MS))
-    }
-
     /// Main went red where an orchestrator takes it first: told on one of the landing's cards (ov-2244).
     fn tell_orchestrator_of_red(&self, red: &RedMain) {
         let store = &self.service.store;
         let card = self.red_tickets(red).iter().find_map(|t| store.workflow_item_task(&red.workspace, t).ok().flatten());
         let Some(task) = card.and_then(|id| store.get_task(id).ok()) else { return };
-        let body = format!("Main is red at {}, and it is yours to settle. The owner isn't told unless nobody acts for an hour: \
-            mark the fix with `workflow red-main-fix`. If only they can decide, `task create` a card for it, then `task ask \
-            <its key> --body \"… {sha} …\" --decider owner --option \"…\"`, naming {sha} in it.", short(&red.sha), sha = short(&red.sha));
+        let body = format!("Main is red at {}, and it is yours to settle. The owner isn't told until it has been red \
+            for two hours, when it goes to them. Mark the fix with `workflow red-main-fix`. If only they can decide, ask \
+            them now: `task create` a card for it, then `task ask <its key> --body \"…\" --decider owner --option \
+            \"…\"`.", short(&red.sha));
         let extra = serde_json::json!({ "message": { "to": "the orchestrator" } });
         match store.send_runner_notice(task.id, &body, extra) {
             Ok(_) => {
@@ -354,9 +343,12 @@ impl Watcher {
     /// "Main is red", and which commit and tickets it went red at.
     fn red_line(&self, red: &RedMain) -> Line {
         let tickets = self.red_tickets(red);
-        let overdue = Uuid::parse_str(&red.workspace).is_ok_and(|w| stops::orchestrated(&self.service, w))
-            && self.red_due(red).is_some_and(|due| now_millis() >= due);
-        let unacted = if overdue { " No one has acted on it for an hour." } else { "" };
+        let orchestrated = Uuid::parse_str(&red.workspace).is_ok_and(|w| stops::orchestrated(&self.service, w));
+        let red_for = now_millis().saturating_sub(red.since);
+        let waited = match orchestrated && red_for >= stops::OWNERS_AFTER_MS {
+            true => format!(" It has been red for {}.", stops::span(red_for)),
+            false => String::new(),
+        };
         let after = match tickets.len() {
             0 => String::new(),
             1..=3 => format!(", after {} landed", tickets.join(", ")),
@@ -365,7 +357,7 @@ impl Watcher {
         Line {
             id: format!("main_red:{}", red.sha),
             line: farcooler_core::MAIN_IS_RED.to_string(),
-            about: format!("CI failed at {}{after}.{unacted}", short(&red.sha)),
+            about: format!("CI failed at {}{after}.{waited}", short(&red.sha)),
             ticket: None,
             terminal: None,
             workspace: Uuid::parse_str(&red.workspace).ok().map(|w| w.to_string()),
