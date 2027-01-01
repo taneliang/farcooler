@@ -7,6 +7,8 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import { FRAMES_SAY } from './parts-walk.mjs'
+
 const dir = process.argv[2]
 const read = path => existsSync(path) ? readFileSync(path, 'utf8') : null
 const json = path => { try { return JSON.parse(read(path)) } catch { return null } }
@@ -37,6 +39,8 @@ const lines = ['### Android emulator walk', '',
     const parts = json(join(dir, 'parts', `parts-${form}.json`))
     return `- **Native parts, ${form}** (ov-2088): ${parts ? parts.failures.length ? `**failed**: ${parts.failures.map(f => f.split('\n')[0]).join('; ')}` : 'ok' : 'not reached'}${Object.entries(parts?.results ?? {}).map(([name, r]) => `; ${name} \`${JSON.stringify(r)}\``).join('')}`
   }),
+  ...['phone', 'tablet'].flatMap(form => (json(join(dir, 'parts', `parts-${form}.json`))?.lost ?? []).map(each => `- **Lost to the emulator, ${form}**, and no fault of the app: ${each}`)),
+  `- ${FRAMES_SAY}`,
   `- ${read(join(dir, 'pane', 'runner.txt'))?.trim() ?? 'The pane\'s runner did not start.'}`,
   '', 'Still a phone\'s to show: Google\'s own passkey, the site\'s real assetlinks.json entry, and a hardware-backed key.', '']
 const timing = process.env.RUNNER_TEMP && json(join(process.env.RUNNER_TEMP, 'timing.json'))

@@ -75,6 +75,7 @@ int main(int argc, char** argv) {
       else if (name == "left") YGNodeStyleSetPosition(box, YGEdgeLeft, n);
       else if (name == "padding") YGNodeStyleSetPadding(box, YGEdgeAll, n);
       else if (name == "paddingVertical") YGNodeStyleSetPadding(box, YGEdgeVertical, n);
+      else if (name == "marginBottom") YGNodeStyleSetMargin(box, YGEdgeBottom, n);
       else if (name == "marginVertical") YGNodeStyleSetMargin(box, YGEdgeVertical, n);
       else if (name == "borderWidth") YGNodeStyleSetBorder(box, YGEdgeAll, n);
       else return std::fprintf(stderr, "no such style: %s\n", name.c_str()), 1;

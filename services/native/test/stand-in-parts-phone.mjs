@@ -20,13 +20,17 @@
 //     slow            nothing wrong, but a turn takes longer than the log's server keeps a connection
 //     covered         as the first, but another app comes to the front and this one runs on
 //     jerks           a row of the conversation is drawn each time the chat slides (ov-2271)
+//     low             the strip is behind the tab bar, where a press is Android's Home button's (ov-2327)
+//     instant         a tap has the chat there at once, whatever the phone's animations are
+//     gone, lost      adb can't reach the phone as it is turned: once, or each time
+//     end             nor at the very end
 //     many, redraws   Compose's list makes every row, or a change draws them all
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 
 const asked = process.argv.slice(2).join(' ')
 const file = process.env.PHONE_STATE
 const { tablet = false, duo = false, fault } = JSON.parse(process.env.PHONE_IS)
-const s = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { screen: null, tab: 'Orchestrator', typed: '', focus: false, top: 0, made: 0, turned: false, swipes: 0, changes: 0 }
+const s = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { screen: null, tab: 'Orchestrator', typed: '', focus: false, top: 0, made: 0, turned: false, swipes: 0, changes: 0, moves: false }
 const note = (what, detail) => fetch(`http://127.0.0.1:${process.env.LOCAL_PORT}/note`, { method: 'POST', body: JSON.stringify({ what, ...detail }) })
 
 const [w, h] = duo ? [669, 951] : tablet !== s.turned ? [800, 1280].sort((a, b) => tablet && !s.turned ? a - b : b - a) : s.turned ? [914, 411] : [411, 914]
@@ -44,7 +48,7 @@ const rows = async () => {
   })
 }
 /// The chat went, or came.
-const slid = by => note('parts: slide', { n: 1, by, up: s.tab === 'Orchestrator', drawn: fault === 'jerks' ? 2 : 0, frames: 24, missed: 1, longestMs: 33.4, hz: 60, writing: s.screen === 'slide-writing' })
+const slid = by => note('parts: slide', { n: 1, by, up: s.tab === 'Orchestrator', drawn: fault === 'jerks' ? 2 : 0, ...by === 'drag' || (s.moves && fault !== 'instant') ? { frames: 24, missed: 1, longestMs: 33.4, hz: 60 } : { frames: 0, missed: 0, longestMs: 0, hz: 0 }, writing: s.screen === 'slide-writing' })
 const pane = () => [0, 0, w, h]
 const BAR = 48
 const MOVES = { moved: 7, pixel: 1, two: 2 }
@@ -52,17 +56,24 @@ const box = () => { const [a, , c, e] = pane(), d = fault === 'under' ? e : e - 
 const work = () => s.screen === 'tabs' || s.screen?.startsWith('slide')
 const shown = () => work() && (s.tab === 'Orchestrator' || fault === 'over')
 /// What can be pressed: the chat's way to the work, or the strip's to the chat, and the Board's tab. Each by its id, or by its words where the system's bar has it.
-const labels = () => !work() ? {} : s.tab === 'Orchestrator' ? { 'to-work': [w - 90, 10, w - 10, 50], 'chat-title': [10, 10, w - 100, 50] } : { 'strip-chat': [80, h - 200, w - 80, h - 150], Board: side() ? [4, 80, 68, 130] : [160, h - 30, 240, h - 10] }
+const labels = () => !work() ? {} : s.tab === 'Orchestrator' ? { 'to-work': [w - 90, 10, w - 10, 50], 'chat-title': [10, 10, w - 100, 50] } : { 'strip-chat': fault === 'low' ? [80, h - 45, w - 80, h - 5] : [80, h - 200, w - 80, h - 150], Board: side() ? [4, 80, 68, 130] : [160, h - 30, 240, h - 10] }
 /// How far down the thread's line `i` is.
 const down = i => i * 40 + s.top % 90 + (i === 1 && s.uneven ? 1 : 0)
-const node = (id, text, [a, b, c, d], focused = false) => `<node text="${text}" resource-id="${id}" package="dev.farcooler.spike.test" focused="${focused}" bounds="[${a},${b}][${c},${d}]" />`
+const node = (id, text, [a, b, c, d], focused = false, inside = '') => `<node text="${text}" resource-id="${id}" package="dev.farcooler.spike.test" focused="${focused}" bounds="[${a},${b}][${c},${d}]" ${inside ? `>${inside}</node>` : '/>'}`
 
 const [, link, running] = /am start .*:\/\/([\w-]+)(\?run=1)?'/.exec(asked) ?? []
 const tap = /input tap (\d+) (\d+)$/.exec(asked)?.slice(1).map(Number)
 const swipe = /input swipe (\d+) (\d+) \d+ (\d+) /.exec(asked)?.slice(1).map(Number)
 const turn = /user_rotation (\d)$/.exec(asked)?.[1]
+const scale = /settings put global animator_duration_scale (\d)$/.exec(asked)?.[1]
 const hit = ([a, b, c, d]) => tap[0] >= a && tap[0] <= c && tap[1] >= b && tap[1] <= d
-if (link) {
+if (((fault === 'gone' && !s.gone) || fault === 'lost') && turn === '1' || fault === 'end' && asked.includes('accelerometer_rotation') && s.screen === 'rows-native') {
+  writeFileSync(file, JSON.stringify({ ...s, gone: true }))
+  console.error("adb: device 'emulator-5560' not found")
+  process.exit(1)
+}
+if (scale) s.moves = scale === '1'
+else if (link) {
   Object.assign(s, { screen: link, tab: 'Orchestrator', typed: '', focus: false, top: 0, made: 1, swipes: 0, changes: 0, away: false, dead: false, running: !!running })
   if (link === 'tabs') await tabs()
   else if (link === 'slide-writing') await note('parts: writing', {})
@@ -80,13 +91,15 @@ if (link) {
   }
 } else if (tap) {
   s.focus = shown() && hit(box()) && tap[1] < h - BAR
-  const to = Object.entries(labels()).find(([, at]) => hit(at))?.[0]
+  // The system's bar is over the page, so it is asked first.
+  const to = Object.entries(labels()).reverse().find(([, at]) => hit(at))?.[0]
   if (to) {
     if (to === 'strip-chat') {
       if (MOVES[fault]) s.top += MOVES[fault]
       if (fault === 'uneven') s.uneven = 1
       if (fault === 'forgot') s.typed = ''
     }
+    if (to === 'Board') s.behind = 'Board'
     s.tab = { 'to-work': 'Needs', 'strip-chat': 'Orchestrator' }[to] ?? to
     if (s.screen === 'tabs') await tabs()
     else await slid('tap')
@@ -116,7 +129,8 @@ else if (asked.includes('cat /sdcard/fc-ui.xml') && s.screen?.startsWith('rows-'
 } else if (asked.includes('cat /sdcard/fc-ui.xml')) {
   const at = pane()
   if (s.away) { process.stdout.write(`<hierarchy><node text="Clock" resource-id="" package="com.android.launcher3" bounds="[0,0][90,90]" /></hierarchy>`); process.exit() }
-  process.stdout.write(`<hierarchy>${shown() ? node('chat', '', at) + node('pane-box', s.typed || 'Message the orchestrator', box(), s.focus) + node('pane-thread', '', [at[0], 50, at[2], box()[1]]) + [0, 1, 2].map(i => node('', `line &amp; ${i}`, [at[0] + 5, 100 + down(i), at[2] - 5, 130 + down(i)])).join('') : ''}${
+  // The page behind the chat is in a dump too, and is the last tab's.
+  process.stdout.write(`<hierarchy>${node('work', '', at, false, node('', `behind, ${s.behind ?? 'Needs'}`, [20, 60, 200, 90]))}${shown() ? node('chat', '', at, false, node('pane-box', s.typed || 'Message the orchestrator', box(), s.focus) + node('pane-thread', '', [at[0], 50, at[2], box()[1]]) + [0, 1, 2].map(i => node('', `line &amp; ${i}`, [at[0] + 5, 100 + down(i), at[2] - 5, 130 + down(i)])).join('')) : ''}${
     node('', 'Board', [10, 10, 100, 40])}${Object.entries(labels()).map(([text, box]) => text !== 'Board' ? node(text, '', box) : side() ? node('nav-Board', '', box) : node('', text, box)).join('')}</hierarchy>`)
 } else if (asked.includes('screencap')) process.stdout.write('a picture')
 writeFileSync(file, JSON.stringify(s))

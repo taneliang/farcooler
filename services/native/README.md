@@ -19,7 +19,8 @@ system's own bar and Back did.
 
 `src/wiring/shell.tsx` puts it together: the work, and the chat with the orchestrator over all of
 it (`chat.tsx`), as wide as is comfortable to read. `strip.tsx` joins them, in the system's own
-accessory over the tab bar from iOS 26 and drawn at the list's foot elsewhere. `slide.tsx` has the
+accessory over the tab bar from iOS 26 and drawn at the list's foot elsewhere. The system's tab bar is over the page on
+Android too, so what is at a page's foot must leave it room ([ov-2327](../../reports/ov-2327/README.md)). `slide.tsx` has the
 finger, which on a phone the system's own views follow (`modules/fc-device`'s `ChatSlide`, ov-2271; [the report](../../reports/ov-2271/README.md)). The chat is made once and never moved, so it keeps its place and what is typed.
 Down, or on its way, its conversation is hidden or still: it stays laid out and draws none of the words that come until it is up
 (`still-words.tsx`). A Native run says what each opening and closing was like, and fails an iPhone's that draws a row

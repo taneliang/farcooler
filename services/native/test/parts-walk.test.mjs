@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after, describe, test } from 'node:test'
 
-import { crashOf, MOST_ROWS, rowProblems, samePlace } from '../scripts/parts-walk.mjs'
+import { crashOf, FRAMES_SAY, lostBy, MOST_ROWS, paneOf, rowProblems, samePlace, slideProblems, stripAt } from '../scripts/parts-walk.mjs'
 import { manyTickets, RowCounts } from '../src/test-setup/rows-board.ts'
 
 const app = resolve(import.meta.dirname, '..')
@@ -94,6 +94,39 @@ test('a line one pixel off is rounding, and two, or other lines, are not', () =>
   assert.equal(samePlace(was, seen([...was.spots, { text: 'made 1', box: [0, 0, 80, 33] }])), false, 'a line that is new')
 })
 
+test('what adb can\'t reach is the emulator\'s, and nothing else is (ov-2327)', () => {
+  // As run 53095801718 had it.
+  assert.equal(lostBy({ status: 1, stderr: "adb: device 'emulator-5560' not found\n" }), "device 'emulator-5560' not found")
+  assert.equal(lostBy({ status: 1, stderr: 'error: closed\n' }), 'closed')
+  assert.equal(lostBy({ code: 'ETIMEDOUT', path: 'adb', spawnargs: ['shell', 'input tap 1 2'] }), 'no answer to "adb shell input tap 1 2" in time')
+  for (const error of [new Error("the strip: no such 'parts: tabs' in 120 s"), { status: 1, stderr: 'the app isn\'t responding: Android says so of dev.farcooler.spike.test\n' }, { status: 1, stderr: 'Error: Activity class not found\n' }]) assert.equal(lostBy(error), null)
+})
+
+const view = (id, text, [a, b, c, d], inside = '') => `<node text="${text}" resource-id="${id}" bounds="[${a},${b}][${c},${d}]" ${inside ? `>${inside}</node>` : '/>'}`
+
+test('the page behind the chat is none of the chat\'s (ov-2327)', () => {
+  const screen = (behind, over = '') => `<hierarchy>${view('work', '', [0, 0, 400, 900], view('', behind, [10, 10, 90, 40]))}${view('chat', '', [0, 0, 400, 900], view('', '', [0, 0, 400, 800], view('', 'a line', [5, 100, 90, 130])) + view('pane-box', 'Message', [5, 850, 300, 890]))}${over}</hierarchy>`
+  const was = paneOf(screen('Needs you')), now = paneOf(screen('Board', view('', 'made 1', [0, 0, 80, 33])))
+  assert.deepEqual(was.lines, ['a line @ 5,100,90,130'])
+  assert.deepEqual(now.lines, was.lines)
+})
+
+test('a strip under the system\'s tab bar is not pressed (ov-2327)', () => {
+  const screen = (strip, bar) => view('strip-chat', '', strip) + bar + view('', 'Board', [168, 80, 306, 180])
+  const system = view('', 'Board', [362, 2190, 448, 2230])
+  assert.deepEqual(stripAt(screen([42, 1900, 840, 2026], system), 'Board'), [441, 1963])
+  assert.throws(() => stripAt(screen([42, 2253, 840, 2379], system), 'Board'), /behind the tab bar: it ends at 2379, and the bar's "Board" starts at 2190/)
+  // Ours is beside it, as on a tablet.
+  assert.deepEqual(stripAt(screen([210, 2340, 640, 2420], view('nav-Board', '', [0, 188, 160, 268], view('', 'Board', [39, 236, 103, 268]))), 'Board'), [425, 2380])
+  assert.equal(stripAt(system, 'Board'), null)
+})
+
+test('a slide with no frame is none, and its missed frames judge nothing', () => {
+  const ways = frames => ({ 'open by tap': [{ drawn: 0, frames: 9, missed: 40 }, { drawn: 0, frames, missed: 0 }] })
+  assert.deepEqual(slideProblems(ways(4)), [])
+  assert.deepEqual(slideProblems(ways(0)), ['open by tap: it was there at once, with no frame of its way'])
+})
+
 const bin = join(scratch, 'bin')
 mkdirSync(bin)
 writeFileSync(join(bin, 'adb'), `#!/bin/sh\nexec "${process.execPath}" --no-warnings "${join(app, 'test/stand-in-parts-phone.mjs')}" "$@"\n`)
@@ -127,6 +160,8 @@ describe('Android\'s walk', { concurrency: 3 }, () => {
       assert.deepEqual(failures, [])
       assert.deepEqual(Object.keys(results), ['tabs', 'slide', 'slide-writing', 'rows-list', 'rows-native'])
       assert.equal(results['slide-writing']['open by drag'], '24 frames at 60, 1 missed, longest 33.4 ms')
+      assert.equal(results.slide['open by tap'], '24 frames at 60, 1 missed, longest 33.4 ms')
+      assert.ok(said.includes(FRAMES_SAY), said)
       assert.equal(results.tabs.made, 1)
       assert.equal(results['rows-native'].jankyPercent, 2)
     })
@@ -151,6 +186,37 @@ describe('Android\'s walk', { concurrency: 3 }, () => {
     const { failures, said } = await walk({ fault: 'jerks' })
     assert.equal(failures.length, 2, said)
     for (const failure of failures) assert.match(failure, /^slide(-writing)?: close by tap: 2 rows of the conversation drawn as it moved; open by tap: .*; close by drag: .*; open by drag: /)
+  })
+
+  test('fails a tap that has the chat there at once, with the phone\'s animations on (ov-2327)', async () => {
+    const { failures, said } = await walk({ fault: 'instant' })
+    assert.equal(failures.length, 2, said)
+    for (const failure of failures) assert.match(failure, /^slide(-writing)?: close by tap: it was there at once, with no frame of its way; open by tap: it was/)
+  })
+
+  test('fails a strip that is behind the tab bar, and says so at once (ov-2327)', async () => {
+    const { failures, said, lost } = await walk({ fault: 'low' })
+    assert.deepEqual(failures.map(failure => failure.split(': it ends')[0]), ['tabs', 'slide', 'slide-writing'].map(name => `${name}: the strip is behind the tab bar`), said)
+    assert.deepEqual(lost, [])
+  })
+
+  const GONE = "device 'emulator-5560' not found"
+  test('tries once more what the emulator lost, and names it (ov-2327)', async () => {
+    const { code, said, failures, lost } = await walk({ fault: 'gone' })
+    assert.equal(code, 0, said)
+    assert.deepEqual([failures, lost], [[], [`tabs: ${GONE}`]])
+    assert.ok(said.includes(`lost to the emulator, tried once more: tabs: ${GONE}`), said)
+  })
+  test('fails what it lost twice, and says that it was the emulator', async () => {
+    const { code, failures, results } = await walk({ fault: 'lost' })
+    assert.equal(code, 1)
+    assert.deepEqual(failures, [`tabs: lost to the emulator twice, which says nothing of the app: ${GONE}`])
+    assert.ok(results.slide && results['rows-native'])
+  })
+  test('keeps what it found when the emulator goes at the very end', async () => {
+    const { code, said, results, lost } = await walk({ fault: 'end' })
+    assert.equal(code, 0, said)
+    assert.deepEqual([Object.keys(results).length, lost], [5, [`the phone upright again: ${GONE}`]])
   })
 
   test('fails lists that take no swipe', async () => {

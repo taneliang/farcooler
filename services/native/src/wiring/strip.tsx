@@ -2,7 +2,8 @@
 /// the work, and Ask does with the ticket on show.
 ///
 /// From iOS 26 it is the system's own bar accessory, over the tab bar and in it as that shrinks (tabs.tsx). Elsewhere there
-/// is no such part, and it is ours, at the foot of the list, over the system's bar.
+/// is no such part, and it is ours, at the foot of the list, over the system's bar. On both systems that bar is drawn over
+/// the page, so the strip must leave it its room: without, an Android phone had it behind the bar and its Home button (ov-2327).
 
 import { useMemo, useContext, type ReactNode } from 'react'
 import { Platform, Pressable, StyleSheet, View } from 'react-native'
@@ -51,13 +52,18 @@ export function Strip({ loaded: { words }, workspace, place: { toChat, ask }, sm
   )
 }
 
-/// Ours: a card under the list. Before iOS 26 the system's tab bar is over the page, and this keeps clear of it, and of the window's sides that its
-/// column reaches.
+/// Ours: a card under the list, clear of the system's tab bar, which is over the page. Before iOS 26 it is clear of the window's
+/// sides that its column reaches too. Android's page has left those already (shell.tsx), and its foot where the bar is hidden
+/// and ours is at the side: there only the bar itself counts (`interface`), which is as tall as what the system has under it.
 export function DrawnStrip(props: StripProps): ReactNode {
   const t = useTheme(), sides = useContext(ColumnSides)
   const strip = <View style={[styles.card, { marginHorizontal: t.edge, backgroundColor: t.bgCard, borderColor: t.border }]}><Strip {...props} /></View>
-  return Platform.OS === 'ios' ? <SafeAreaView edges={{ bottom: true, left: !sides || sides.left, right: !sides || sides.right }} style={styles.own}>{strip}</SafeAreaView> : strip
+  if (Platform.OS === 'web') return strip
+  return Platform.OS === 'ios' ? <SafeAreaView edges={{ bottom: true, left: !sides || sides.left, right: !sides || sides.right }} style={styles.own}>{strip}</SafeAreaView>
+    : <SafeAreaView edges={FOOT} insetType="interface" style={styles.own}>{strip}</SafeAreaView>
 }
+
+const FOOT = { bottom: true }
 
 const styles = StyleSheet.create({
   // As tall as the strip. A 0 is that natively, and nothing on the web.

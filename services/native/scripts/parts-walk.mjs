@@ -13,14 +13,20 @@
 //       with its words. On a tablet the bar is our own, at the side (ov-2120).
 // slide the chat put away and brought back, by tap and by drag, at rest and while
 //       the orchestrator writes (src/test-setup/SlideCheck.tsx, ov-2271). No row
-//       of the conversation may be drawn as it moves. Its frames are reported and
-//       judge nothing: an emulator draws them with a processor, and a computer in
-//       CI has no display to be on time for. scripts/ios-frame judges an iPhone's.
+//       of the conversation may be drawn as it moves, and by a tap it must move:
+//       the phone's animations, which android-emulator.sh turns off, are on for
+//       this check alone (ov-2327). With them off the app has the chat simply
+//       there, as the person asked, which is 0 frames. How many frames were missed
+//       is reported and judges nothing (FRAMES_SAY).
 // rows  the Board's 600 live rows, by our FlatList and by Compose's LazyColumn
 //       (src/test-setup/Rows.tsx): scrolled hard while tickets change, each
 //       keeps ov-1754's counts. Times are reported and judge nothing (ov-1773).
 //       The swipes are in the list's own box, asked of the screen: with two
 //       columns it is in the second (ov-2222).
+//
+// A check that the emulator loses, as when adb can't reach it, is tried once more
+// from its start and named, in the log and in `lost`. Lost again it fails, and
+// says that it was the emulator (ov-2327). A tap that did nothing is never that.
 //
 // Each wait is on the app's own log lines. What it found goes to
 // <out dir>/parts-<form>.json; every check is tried, then it fails if one did.
@@ -50,11 +56,23 @@ export function rowProblems(said) {
   return out
 }
 
+/// What the frames of a slide are worth here, said with them.
+export const FRAMES_SAY = 'The slide\'s missed frames judge nothing: an emulator draws with the computer\'s processor, for no display. They can\'t show what a phone drops; only a phone can.'
+
+/// What of the emulator's own stopped `error`, or null: adb didn't reach it, or had no answer. Never what the app did.
+export function lostBy(error) {
+  if (error?.code === 'ETIMEDOUT') return `no answer to "${[error.path, ...error.spawnargs ?? []].filter(Boolean).join(' ')}" in time`
+  return /^(?:adb: |error: )?(device '[^'\n]*' not found|device offline|device still [a-z]+|no devices\/emulators found|closed)\s*$/m.exec(error?.stderr ?? '')?.[1] ?? null
+}
+
 /// What is wrong with how the chat slid, of each way's three moves (src/test-setup/slides.ts).
 export function slideProblems(ways) {
   return Object.entries(ways).flatMap(([way, slid]) => {
     const least = Math.min(...slid.map(each => each.drawn))
-    return least ? [`${way}: ${least} rows of the conversation drawn as it moved`] : []
+    return [
+      ...least ? [`${way}: ${least} rows of the conversation drawn as it moved`] : [],
+      ...slid.some(each => !each.frames) ? [`${way}: it was there at once, with no frame of its way`] : [],
+    ]
   })
 }
 /// Each way's move with the shortest longest frame, in a few words.
@@ -63,27 +81,36 @@ export const slidesSaid = ways => Object.fromEntries(Object.entries(ways).map(([
   return [way, `${frames} frames at ${hz}, ${missed} missed, longest ${longestMs.toFixed(1)} ms`]
 }))
 
-/// Every node of a `uiautomator dump`, its attributes and its box.
+/// Every node of a `uiautomator dump`, its attributes, its box and how deep it is.
 export function nodesOf(xml) {
   const plain = text => text.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(n)).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&')
-  return [...xml.matchAll(/<node\s([^>]*)>/g)].flatMap(([, body]) => {
+  let open = 0
+  return [...xml.matchAll(/<node\s([^>]*)>|<\/node>/g)].flatMap(([, body]) => {
+    if (body === undefined) { open--; return [] }
+    const depth = open
+    if (!body.endsWith('/')) open++
     const node = Object.fromEntries([...body.matchAll(/([\w-]+)="([^"]*)"/g)].map(m => [m[1], plain(m[2])]))
     const at = /^\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]$/.exec(node.bounds ?? '')
-    return at ? [{ id: node['resource-id'], text: node.text, app: node.package, focused: node.focused === 'true', box: at.slice(1).map(Number) }] : []
+    return at ? [{ id: node['resource-id'], text: node.text, app: node.package, focused: node.focused === 'true', depth, box: at.slice(1).map(Number) }] : []
   })
 }
 
 /// What the chat shows: its box, what is typed, and each piece of text with where it is. Null while it isn't up.
+/// Only what is in the chat: a dump has the page behind it too, which is another one after the Board (ov-2327).
 export function paneOf(xml) {
-  const nodes = nodesOf(xml).filter(({ box: [a, b, c, d] }) => c > a && d > b)
-  const pane = nodes.find(node => node.id === 'chat')
+  const all = nodesOf(xml), at = all.findIndex(node => node.id === 'chat' && sized(node)), pane = all[at]
+  if (!pane) return null
+  const after = all.slice(at + 1), end = after.findIndex(node => node.depth <= pane.depth)
+  const nodes = (end < 0 ? after : after.slice(0, end)).filter(sized)
   const box = nodes.find(node => node.id === 'pane-box')
-  if (!pane || !box) return null
+  if (!box) return null
   const [x1, y1, x2, y2] = pane.box
   const within = ([a, b, c, d]) => a >= x1 && b >= y1 && c <= x2 && d <= y2
   const spots = nodes.filter(node => node.text && node !== box && within(node.box)).map(({ text, box }) => ({ text, box }))
   return { box: pane.box, typed: box.text, focused: box.focused, thread: nodes.find(node => node.id === 'pane-thread')?.box ?? null, spots, lines: spots.map(({ text, box }) => `${text} @ ${box}`) }
 }
+
+const sized = ({ box: [a, b, c, d] }) => c > a && d > b
 
 /// Whether two looks at the chat have the same lines in the same places: the same words in the same order, and no edge more
 /// than one pixel off, as a place in points is rounded to pixels (ov-2176, ov-2192). Every comparison of place is this one.
@@ -105,6 +132,17 @@ export function tabAt(xml, name, label) {
   const ours = nodesOf(xml).find(node => node.id === `nav-${name}` && node.box[3] > node.box[1])
   return ours ? [(ours.box[0] + ours.box[2]) >> 1, (ours.box[1] + ours.box[3]) >> 1] : lowest(xml, label)
 }
+
+/// Where to press the strip, or null while there is none. It fails where the system's tab bar is over it: there the press is
+/// the bar's, or Android's own Home button's, and the app is gone (ov-2327). `label` is a tab's. Our own bar is beside it.
+export function stripAt(xml, label) {
+  const nodes = nodesOf(xml).filter(sized), strip = nodes.find(node => node.id === 'strip-chat')
+  if (!strip) return null
+  const bar = nodes.some(node => node.id?.startsWith('nav-')) ? null : nodes.filter(node => node.text === label).sort((a, b) => b.box[3] - a.box[3])[0]
+  if (bar && strip.box[3] > bar.box[1]) throw new Behind(`the strip is behind the tab bar: it ends at ${strip.box[3]}, and the bar's "${label}" starts at ${bar.box[1]}`)
+  return [(strip.box[0] + strip.box[2]) >> 1, (strip.box[1] + strip.box[3]) >> 1]
+}
+export class Behind extends Error {}
 
 /// The words on the screen, and whose they are.
 export function wordsOf(xml) {
@@ -176,9 +214,9 @@ async function main(out, form) {
     const end = Date.now() + wait * 1000
     for (;;) {
       let last = ''
-      try { const found = read(dump()); if (found) return found } catch (e) { last = `, and the last look failed: ${e.message.split('\n')[0]}` }
+      try { const found = read(dump()); if (found) return found } catch (e) { if (e instanceof Behind || lostBy(e)) throw e; last = `, and the last look failed: ${e.message.split('\n')[0]}` }
       let now = started
-      try { now = running() } catch { /* adb's own trouble says nothing of the app */ }
+      try { now = running() } catch (e) { if (lostBy(e)) throw e }
       if (started && now !== started) throw new Error(`${why}: the app stopped${now ? ' and was started again' : ''}`)
       if (Date.now() > end) throw new Error(`${why}: not on the screen in ${wait} s${last}`)
       await sleep(500)
@@ -188,13 +226,33 @@ async function main(out, form) {
   const shot = name => { clear(); picture(name) }
   const open = (path, run = true) => { shell(`am force-stop ${pkg}`); shell(`am start -a android.intent.action.VIEW -d 'farcooler-spike-test://${path}${run ? '?run=1' : ''}' ${pkg}`) }
   const tap = ([x, y]) => shell(`input tap ${x} ${y}`)
+  /// The phone's animations. The app looks as it starts, so before `open`.
+  const motion = on => { for (const of of ['transition_animation_scale', 'animator_duration_scale']) shell(`settings put global ${of} ${on ? 1 : 0}`) }
   const turn = side => { shell('settings put system accelerometer_rotation 0'); shell(`settings put system user_rotation ${side}`) }
 
-  const results = {}, failures = []
-  const check = async (name, run) => {
+  const results = {}, failures = [], lost = []
+  /// What the emulator lost is named, and is waited for a while, with its way to the log, which goes with it.
+  const again = (name, by) => {
+    lost.push(`${name}: ${by}`)
+    console.log(`lost to the emulator, tried once more: ${name}: ${by}`)
+    try {
+      execFileSync('adb', ['wait-for-device'], { timeout: wait * 1000 })
+      adb('reverse', 'tcp:8787', `tcp:${process.env.LOCAL_PORT ?? 8787}`)
+    } catch { /* the next try says so */ }
+  }
+  const check = async (name, run, tries = 2) => {
     started = null
     try { adb('logcat', '-b', 'crash', '-c') } catch { /* an old crash is then still there to be read */ }
     try { results[name] = await run() } catch (e) {
+      const by = lostBy(e)
+      if (by && tries > 1) {
+        again(name, by)
+        return check(name, run, tries - 1)
+      }
+      if (by) {
+        lost.push(`${name}: ${by}`)
+        return void failures.push(`${name}: lost to the emulator twice, which says nothing of the app: ${by}`)
+      }
       // Each by itself, and nothing on the screen touched first: whatever is there is what happened.
       const say = found => { try { return found() } catch (no) { return `not known: ${no.message.split('\n')[0]}` } }
       const crash = say(() => crashOf(adb('logcat', '-b', 'crash', '-d', '-v', 'raw'), pkg))
@@ -245,7 +303,7 @@ async function main(out, form) {
     await sleep(settle)
     shot('tabs-board')
     if (paneOf(dump())) throw new Error('the chat is still over the Board')
-    await press('the strip', button('strip-chat'), e => e.selected === 'Orchestrator')
+    await press('the strip', xml => stripAt(xml, first.board), e => e.selected === 'Orchestrator')
     await same('back from the Board', true)
     for (const side of [1, 0]) {
       turn(side)
@@ -262,6 +320,7 @@ async function main(out, form) {
     const name = writing ? 'slide-writing' : 'slide'
     await check(name, async () => {
       turn(0)
+      motion(true)
       const button = id => xml => { const box = nodesOf(xml).find(node => node.id === id && node.box[3] > node.box[1])?.box; return box && [(box[0] + box[2]) >> 1, (box[1] + box[3]) >> 1] }
       // Where to press, looked for once and at rest: uiautomator gives no screen that never comes to rest, as while words arrive.
       open('slide')
@@ -274,7 +333,7 @@ async function main(out, form) {
         return want(`the chat, ${up ? 'opened' : 'closed'} by ${by}`, 'parts: slide', e => e.by === by && e.up === up, from)
       }
       await slid('tap', false, () => tap([awayX, awayY]))
-      const [stripX, stripY] = await look('the strip', button('strip-chat'))
+      const [stripX, stripY] = await look('the strip', xml => stripAt(xml, 'Board'))
       if (writing) {
         // Its conversation is there once it says that it writes.
         const from = (await log('parts: writing')).length
@@ -298,6 +357,15 @@ async function main(out, form) {
     })
   }
 
+  // The rest is walked as the other walks are, with nothing moving by itself.
+  const last = (name, run) => {
+    try { run() } catch (e) {
+      again(name, lostBy(e) ?? e.message.split('\n')[0])
+      try { run() } catch { /* named above, and every check is done */ }
+    }
+  }
+  last('the animations off again', () => motion(false))
+
   for (const kit of ['list', 'native']) {
     await check(`rows-${kit}`, async () => {
       turn(0)
@@ -320,9 +388,11 @@ async function main(out, form) {
       return results[`rows-${kit}`]
     })
   }
-  turn(0)
-  writeFileSync(join(out, `parts-${form}.json`), JSON.stringify({ results, failures }, null, 2))
+  // It threw here once, and took every result with it (run 53095801718).
+  last('the phone upright again', () => turn(0))
+  writeFileSync(join(out, `parts-${form}.json`), JSON.stringify({ results, failures, lost }, null, 2))
   for (const [name, result] of Object.entries(results)) console.log(`${name}: ${JSON.stringify(result)}`)
+  console.log(FRAMES_SAY)
   for (const failure of failures) console.error(`failed: ${failure}`)
   if (failures.length) process.exit(1)
 }
