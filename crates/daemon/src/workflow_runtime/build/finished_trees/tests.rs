@@ -72,8 +72,17 @@ impl Done {
         let trees = self.runtime.finished_trees(now_ms).await.unwrap();
         assert!(!self.runtime.remove_finished_trees(trees, now_ms, self.runtime.clock.now()).await);
     }
+    /// What Plan says of this tree now.
     fn why(&self) -> String {
-        self.runtime.finished_trees.0.lock().unwrap().kept.get(&self.tree).map(|hold| hold.why.clone()).unwrap_or_default()
+        let holds = self.runtime.finished_tree_holds(&self.workspace, crate::workflow_runtime::now());
+        holds.iter().find(|hold| hold["path"] == self.path()).and_then(|hold| hold["why"].as_str()).unwrap_or_default().to_string()
+    }
+    fn plan(&self) -> serde_json::Value {
+        self.runtime.read_plan_get(&self.workspace).unwrap()["finished_tree_holds"].clone()
+    }
+    fn reopen(&self) {
+        rerun_command(&self.runtime, &self.workspace, Command::Reopen { item: self.key.clone(), definition: Definition::ticket(),
+            policy_pin: "p".into(), resource: Exec::item_resource(&self.workspace, &self.key) });
     }
     /// Sweep a day later, and find everything still there, with this reason.
     async fn is_kept(&self, reason: &str) {
@@ -105,6 +114,24 @@ async fn a_done_tickets_worktree_goes_after_a_day_and_its_branch_and_commits_sta
     assert!(done.runtime.read_plan_get(&done.workspace).unwrap()["finished_tree_holds"].is_null());
     assert_eq!(std::fs::read_dir(done.tree.parent().unwrap()).unwrap().count(), 0, "nothing is left beside it");
     assert_eq!(adapters::git(&done.runtime.repository(), &["rev-parse", "refs/heads/work"]).await.unwrap(), commit);
+}
+
+#[tokio::test]
+async fn plan_lists_a_worktree_that_landed_since_the_last_sweep() {
+    let done = done().await;
+    assert_eq!(done.plan(), serde_json::json!([{"path": done.tree, "tickets": [done.key], "why": YOUNG}]));
+    let holds = done.runtime.finished_tree_holds(&done.workspace, done.a_day_later(0));
+    assert_eq!(holds[0]["why"], NOT_LOOKED, "a day on, before any sweep");
+}
+
+#[tokio::test]
+async fn plan_drops_a_reopened_tickets_worktree_at_once() {
+    let done = done().await;
+    std::fs::write(done.tree.join("notes.txt"), "mine").unwrap();
+    done.is_kept("changes that aren't committed").await;
+    assert!(!done.plan().is_null());
+    done.reopen();
+    assert!(done.plan().is_null(), "{}", done.plan());
 }
 
 #[tokio::test]
@@ -168,8 +195,7 @@ async fn a_ticket_reopened_before_the_day_is_up_keeps_its_worktree() {
     let done = done().await;
     let due = done.a_day_later(0);
     let listed = done.runtime.finished_trees(due).await.unwrap().remove(0);
-    rerun_command(&done.runtime, &done.workspace, Command::Reopen { item: done.key.clone(), definition: Definition::ticket(),
-        policy_pin: "p".into(), resource: Exec::item_resource(&done.workspace, &done.key) });
+    done.reopen();
     assert_ne!(done.runtime.store.get_task(done.card).unwrap().status, TaskStatus::Done);
     done.sweep(due + KEPT_FOR_MS).await;
     assert!(done.tree.join("web/node_modules/dep/index.js").exists() && done.is_listed().await);

@@ -25,8 +25,8 @@ use tokio::time::Instant;
 
 /// How long a ticket stays done before its worktree goes. The engine itself reads nothing there once the card is closed:
 /// a landing takes the ticket's commits, and a red main is read from the remote. People do. The apps read a ticket's
-/// changes and files from its worktree, which is where someone looks at what has just landed, and a ticket sent back
-/// soon after finds its build output still there.
+/// changes and files from its worktree, which is where someone looks at what has just landed. Its build output is no
+/// reason: `build_cleanup` has freed that by then.
 const KEPT_FOR_MS: i64 = 24 * 60 * 60 * 1000;
 /// Looking at a tree can take seconds. A round stops starting on more after this, so build cleanup isn't held up.
 const ROUND: Duration = Duration::from_secs(60);
@@ -35,6 +35,7 @@ const RESTORE_WAIT: Duration = Duration::from_secs(300);
 /// How long to wait for a worktree being made in the same repository.
 const REPOSITORY_WAIT: Duration = Duration::from_secs(30);
 const YOUNG: &str = "its ticket ended less than a day ago, and its changes and files can still be opened";
+const NOT_LOOKED: &str = "it is due to go, and has not been looked at yet";
 
 /// Folders that tools make and make again, which git is told to ignore.
 const MADE_AGAIN: &[&str] = &["node_modules", "target", "dist", "build", ".build", "DerivedData", ".gradle", ".kotlin",
@@ -49,13 +50,12 @@ struct Looked {
     kept: BTreeMap<PathBuf, Hold>,
 }
 
-/// Why a finished worktree is still there.
+/// Why a look kept a finished worktree.
 struct Hold {
     why: String,
-    /// When it was last looked at; `None` for one not due yet, so it is looked at as soon as it is.
-    looked: Option<Instant>,
-    workspace: String,
-    tickets: Vec<String>,
+    looked: Instant,
+    /// When its tickets had ended, at that look: a reason holds for that ending only.
+    ended: i64,
 }
 
 /// A worktree whose tickets have all ended.
@@ -192,11 +192,8 @@ impl Exec {
             let at = self.clock.now();
             // One kept in an earlier round of this sweep. Half the interval, as rounds don't start on the dot.
             if self.finished_trees.0.lock().unwrap().kept.get(&tree.path)
-                .and_then(|hold| hold.looked).is_some_and(|looked| at < looked + CLEANUP_MAINTENANCE_INTERVAL / 2) { continue; }
-            if tree.ended.saturating_add(KEPT_FOR_MS) > now_ms {
-                self.note_kept(&tree, YOUNG.into(), None);
-                continue;
-            }
+                .is_some_and(|hold| at < hold.looked + CLEANUP_MAINTENANCE_INTERVAL / 2) { continue; }
+            if tree.ended.saturating_add(KEPT_FOR_MS) > now_ms { continue; }
             if at >= started + ROUND { return true; }
             let tickets = tree.items.iter().cloned().collect::<Vec<_>>().join(", ");
             match self.remove_finished_tree(&tree, now_ms).await {
@@ -205,7 +202,7 @@ impl Exec {
                     tracing::info!(path = %tree.path.display(), %tickets, bytes, "removed a finished ticket's worktree; its branch stays");
                 }
                 Err(why) => {
-                    let said = self.note_kept(&tree, why.clone(), Some(self.clock.now()));
+                    let said = self.note_kept(&tree, why.clone());
                     if !said { tracing::info!(path = %tree.path.display(), %tickets, %why, "kept a finished ticket's worktree"); }
                 }
             }
@@ -214,44 +211,60 @@ impl Exec {
     }
 
     /// Note why `tree` is kept. Whether that reason was already noted.
-    fn note_kept(&self, tree: &Finished, why: String, looked: Option<Instant>) -> bool {
-        let hold = Hold { why: why.clone(), looked, workspace: tree.workspace.clone(), tickets: tree.items.iter().cloned().collect() };
+    fn note_kept(&self, tree: &Finished, why: String) -> bool {
+        let hold = Hold { why: why.clone(), looked: self.clock.now(), ended: tree.ended };
         self.finished_trees.0.lock().unwrap().kept.insert(tree.path.clone(), hold).is_some_and(|before| before.why == why)
     }
 
-    /// The board's finished worktrees still on disk and why each is, as the last sweep found them. None before the
-    /// first sweep after a restart.
-    pub(in crate::workflow_runtime) fn finished_tree_holds(&self, workspace: &str) -> Vec<serde_json::Value> {
-        self.finished_trees.0.lock().unwrap().kept.iter()
-            .filter(|(path, hold)| hold.workspace == workspace && path.is_dir())
-            .map(|(path, hold)| serde_json::json!({"path": path, "tickets": hold.tickets, "why": hold.why}))
-            .collect()
+    /// The board's finished worktrees still on disk and why each is. Which they are is asked of the store now, as a
+    /// ticket can land or be reopened between sweeps; only a reason a look found comes from the sweep.
+    pub(in crate::workflow_runtime) fn finished_tree_holds(&self, workspace: &str, now_ms: i64) -> Vec<serde_json::Value> {
+        if self.host.is_none() { return Vec::new(); }
+        let trees = match self.listed_finished_trees(now_ms) {
+            Ok(trees) => trees,
+            Err(error) => {
+                tracing::warn!(%error, "could not list finished tickets' worktrees");
+                return Vec::new();
+            }
+        };
+        let looked = self.finished_trees.0.lock().unwrap();
+        trees.into_iter().filter(|tree| tree.workspace == workspace && tree.path.is_dir()).map(|tree| {
+            let why = match looked.kept.get(&tree.path).filter(|hold| hold.ended == tree.ended) {
+                Some(hold) => hold.why.as_str(),
+                None if tree.ended.saturating_add(KEPT_FOR_MS) > now_ms => YOUNG,
+                None => NOT_LOOKED,
+            };
+            serde_json::json!({"path": tree.path, "tickets": tree.items, "why": why})
+        }).collect()
     }
 
     /// The worktrees that every ticket whose run used them is done with, those still on disk.
     async fn finished_trees(&self, now_ms: i64) -> Result<Vec<Finished>> {
         let exec = self.clone();
-        tokio::task::spawn_blocking(move || {
-            let mut paths: BTreeMap<PathBuf, Vec<_>> = BTreeMap::new();
-            for run in exec.store.workflow_provisioned_trees()? {
-                let path = run.tree.as_ref().map_or_else(|| exec.item_tree_for(&run.workspace, &run.item, run.restart.as_deref()),
-                    |tree| PathBuf::from(&tree.path));
-                paths.entry(path).or_default().push(run);
-            }
-            Ok(paths.into_iter().filter_map(|(path, runs)| {
-                let ended = runs.iter().all(|run| run.status.as_ref().is_some_and(|(status, since)|
-                    matches!(status.as_str(), "done" | "cancelled") && *since <= now_ms));
-                let done = runs.iter().any(|run| run.status.as_ref().is_some_and(|(status, _)| status == "done"));
-                if !ended || !done || path.symlink_metadata().is_err() { return None; }
-                // One that can't be read is as good as none: the folder is kept.
-                let made = runs.iter().filter_map(|run| std::fs::read(exec.made_record(&run.workspace, &run.effect)).ok())
-                    .filter_map(|text| serde_json::from_slice(&text).ok()).collect();
-                let ended = runs.iter().filter_map(|run| run.status.as_ref().map(|(_, since)| *since)).max()?;
-                Some(Finished { path, made, ended, workspace: runs[0].workspace.clone(), named: runs.iter().any(|run| run.tree.is_some()),
-                    items: runs.iter().map(|run| run.item.clone()).collect(),
-                    branches: runs.iter().filter_map(|run| Some(run.tree.as_ref()?.branch.clone())).collect() })
-            }).collect())
-        }).await.map_err(|_| Error::Refused("finished worktree lookup failed"))?
+        tokio::task::spawn_blocking(move || exec.listed_finished_trees(now_ms))
+            .await.map_err(|_| Error::Refused("finished worktree lookup failed"))?
+    }
+
+    fn listed_finished_trees(&self, now_ms: i64) -> Result<Vec<Finished>> {
+        let mut paths: BTreeMap<PathBuf, Vec<_>> = BTreeMap::new();
+        for run in self.store.workflow_provisioned_trees()? {
+            let path = run.tree.as_ref().map_or_else(|| self.item_tree_for(&run.workspace, &run.item, run.restart.as_deref()),
+                |tree| PathBuf::from(&tree.path));
+            paths.entry(path).or_default().push(run);
+        }
+        Ok(paths.into_iter().filter_map(|(path, runs)| {
+            let ended = runs.iter().all(|run| run.status.as_ref().is_some_and(|(status, since)|
+                matches!(status.as_str(), "done" | "cancelled") && *since <= now_ms));
+            let done = runs.iter().any(|run| run.status.as_ref().is_some_and(|(status, _)| status == "done"));
+            if !ended || !done || path.symlink_metadata().is_err() { return None; }
+            // One that can't be read is as good as none: the folder is kept.
+            let made = runs.iter().filter_map(|run| std::fs::read(self.made_record(&run.workspace, &run.effect)).ok())
+                .filter_map(|text| serde_json::from_slice(&text).ok()).collect();
+            let ended = runs.iter().filter_map(|run| run.status.as_ref().map(|(_, since)| *since)).max()?;
+            Some(Finished { path, made, ended, workspace: runs[0].workspace.clone(), named: runs.iter().any(|run| run.tree.is_some()),
+                items: runs.iter().map(|run| run.item.clone()).collect(),
+                branches: runs.iter().filter_map(|run| Some(run.tree.as_ref()?.branch.clone())).collect() })
+        }).collect())
     }
 
     /// Look, then look again once nothing else can take the tree, then remove it. Returns its size.

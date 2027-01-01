@@ -21,18 +21,38 @@ Build folders as they stood:
 | A step with `target` and `basetarget` | 16 + 6 GB |
 | Other steps | 12, 11, 8.5, 2.3 GB |
 
-The runner trims a folder as it nears `target_cap_gb` (25 here). The logs hold 16 such trims, at 20 to 21.7 GB,
-and no build stopped for going over. So a large Rust build reaches about 20 to 22 GB with trimming, and many take
-well under half that.
+The runner looks at a running build folder every 30 seconds. Past 4/5 of `target_cap_gb` (20 GB at the cap of 25
+here) it removes the finished incremental caches. The logs from Dec 26 to 31 hold 16 such trims:
+
+| Ticket | Reached, then after the trim (GB) |
+| --- | --- |
+| ov-2167 | 20 → 10.1 |
+| ov-2162 | 20 → 11, 20.7 → 12.5 |
+| ov-1652 | 20.5 → 11.4 |
+| ov-2143 | 20.2 → 14.1 |
+| ov-2206 | 20 → 11.6 |
+| ov-2235 | 20.3 → 9.9, 20.3 → 11.8, 20.5 → 9.6, 20.4 → 12.4, 21.1 → 10.6, 21.7 → 12.4 |
+| ov-2239 | 20.3 → 12.1, 21.6 → 12.2, 20.4 → 12 |
+| ov-2245 | 21.2 → 10.4 |
+
+The first number is only where the trim caught the folder, not what the build would have grown to. The second is
+what stayed: 9.6 to 14.1 GB. The logs show no folder cleared, no wait over the cap and no step stopped for size.
+
+So, as far as this shows, a large build holds about 10 to 14 GB that a trim can't remove, and its incremental
+caches take it past 20 GB. One finished step folder stood at 22 GB (16 GB of `target`, 6 GB of `basetarget`). Not
+known: how big a build gets with no trim, and the peak between two looks, as the runner records no peak.
 
 Each running build has 31 GB set aside (25 × 5/4) whatever it builds. Four builds and a landing set aside up to
 156 GB, less what their folders already hold, on top of the disk floor.
 
 ## Recommendations
 
-**Keep `target_cap_gb` at 25.** At 20, the builds measured above would be over it. What wastes disk is reserving
-the most any build may reach for every build. A better follow-up is to reserve by what the ticket's last builds
-reached (a floor of about 10 GB, the cap as before), so the cap still stops a runaway.
+**Keep `target_cap_gb` at 25 for now.** At 25, nothing in these logs was cleared or stopped. At 20, trims would
+start at 16 GB, and the 22 GB folder would have been over the cap: the runner then clears the target if nothing
+uses it, and stops the step if cargo is building. Every size left after a trim is under 20, so 20 might well work,
+but these numbers don't show it, and it would give back about 6 GB per running build. A better follow-up is to
+record each build's peak, then set aside by what a ticket's last builds reached, with the cap still there to stop a
+runaway.
 
 **Share `node_modules`, by reflink clone, as a follow-up.** It is most of a worktree's size:
 
