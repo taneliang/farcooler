@@ -23,6 +23,7 @@ import { KitButton } from './kit-button'
 import { inView, offsetFor, type Place } from './list-window'
 import { Menu as SystemMenu } from './menu'
 import { EmptyMark, Glyph, LineGlyph, Loading } from './needs-kit'
+import { Over } from './over'
 import { Sheet } from './sheet'
 
 /// The line of what is over the rows: the workspace's name, which scrolls with them.
@@ -77,7 +78,7 @@ function List(props: LandingsListProps): ReactNode {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeKey, shown])
   return (
-    <KeptList ref={list} testID="landings-list" style={fixed.list} contentContainerStyle={fixed.rows} before={ABOVE} lines={lines} row={useCallback((index: number) => above && !index ? above : row(index - first, lines[index] === cursor), [row, above, lines, cursor])}
+    <KeptList ref={list} testID="landings-list" style={fixed.list} contentContainerStyle={[fixed.rows, !above && fixed.clear]} before={above ? 0 : ABOVE} lines={lines} row={useCallback((index: number) => above && !index ? <Over head={!!lines[1]?.startsWith('head:')}>{above}</Over> : row(index - first, lines[index] === cursor), [row, above, lines, cursor])}
       onRow={(line, place) => {
         places.set(line, place)
         if (places.size === 1) known()
@@ -118,10 +119,11 @@ export const landingsKit: LandingsKit = {
   Loading: ({ label }) => <View style={[fixed.over, fixed.front]}><Loading label={label} /></View>,
 }
 
-/// The gate's card has no head over it, and is clear of the header by this.
+/// The gate's card has no head over it, and with no name there either is clear of the header by this.
 const ABOVE = space['2']
 const fixed = StyleSheet.create({
-  rows: { paddingTop: ABOVE, paddingBottom: space['6'] },
+  rows: { paddingBottom: space['6'] },
+  clear: { paddingTop: ABOVE },
   list: { flex: 1 },
   over: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   front: { zIndex: 1 },

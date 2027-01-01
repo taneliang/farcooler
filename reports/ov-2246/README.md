@@ -95,6 +95,20 @@ A row swiped:
 
 ![The name under the title, on Android's look](shots/name-column.png)
 
+## After the review of the name's place
+
+- **The workspace's name is at one height on all four lists, and what follows it 12 px under.** It had been 8 px lower on Needs
+  you and Landings, and the gap under it was 4, 12 or 24 px. A group's words right under the name are drawn up to the same 12 px:
+  their usual space, 20 px, is for parting two groups.
+- **In large text, from 1.3 times, a narrow chat's head has a second line for the name,** of up to two lines of words, in both
+  looks. It is a phone's head, and the chat's own column's. With the keyboard up on a short window the head is one row again, with
+  less room at the name's sides, as the conversation needs the rest: a name longer than about ten letters can be cut there.
+
+The folded, iPhone, Android and open pictures further up are from before this, and have the name at its old heights.
+
+![The four lists on a phone](shots/name-phone.png)
+![The chat's head at the largest text](shots/head-largest.png)
+
 ## What isn't instant
 
 - **A workspace never opened on this device** needs one read.
@@ -112,4 +126,8 @@ A row swiped:
 - After the rebase onto 3162c7ab2, `npm test`, both `nav-walk.mjs` looks and `shell-shots.mjs` were run again, with the same results, and the
   last one's three failing cases on that commit's own build too. "The conversation" fails at other sizes from run to run on both.
   Ten switches took 9 to 87 ms. A list that ov-2335 hides until it is at its place after a fold isn't hidden after a switch: its first row shows at once.
+- After the name's place was changed: both `nav-walk.mjs` looks and both `duo-shots.mjs` looks pass, and so do `every-screen.mjs`'s
+  lists, chat, Workspaces and menus in both looks and at both text sizes. It now measures the name's place at 390, 768, 1024 and 1280, and that the
+  chat's name is whole. Those checks fail on the build before. `shell-shots.mjs` fails in the same three cases, and in Android's look
+  in "turning the window" too, all of them on the build before as well.
 - `npm test`: the 19 tests of `sign.test.mjs` and `sign-proof.test.mjs` fail on this computer, whose kernel gives `bwrap` no namespace. They fail the same on main. The rest pass.

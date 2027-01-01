@@ -19,6 +19,7 @@ import { BelowHeader } from './header'
 import { KeptList, type KeptListHandle } from './kept-list'
 import { useListKeys } from './keys-here'
 import { MessageField } from './message-field'
+import { Over } from './over'
 import { Revealed, useReveals } from './reveal'
 import { Spinner } from './spinner'
 
@@ -38,8 +39,8 @@ function List(props: NeedsListProps): ReactNode {
   const open = (index: number): void => keyOf(index - first) === reading ? props.onOpen(index - first) : show(index)
   const cursor = useListKeys({ keys: lines, selectable: key => key !== 'above:', open, pass: show, reveal: key => list.current?.reveal(key) })
   return (
-    <KeptList ref={list} onScroll={onScroll} automaticallyAdjustKeyboardInsets lines={lines} row={useCallback((index: number) => above && !index ? above : reveals(row(index - first, lines[index] === cursor)), [row, reveals, above, lines, cursor])}
-      accessibilityLabel={props.label} before={ABOVE} contentContainerStyle={styles.list} contentInsetAdjustmentBehavior="automatic" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" />
+    <KeptList ref={list} onScroll={onScroll} automaticallyAdjustKeyboardInsets lines={lines} row={useCallback((index: number) => above && !index ? <Over head>{above}</Over> : reveals(row(index - first, lines[index] === cursor)), [row, reveals, above, lines, cursor])}
+      accessibilityLabel={props.label} before={above ? 0 : ABOVE} contentContainerStyle={[styles.list, !above && styles.clear]} contentInsetAdjustmentBehavior="automatic" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" />
   )
 }
 
@@ -81,7 +82,8 @@ export const needsKit: NeedsKit = { List, Reply, Glyph: LineGlyph, Loading, Note
 
 const ABOVE = space['2']
 const styles = StyleSheet.create({
-  list: { paddingTop: ABOVE, paddingBottom: space['6'] },
+  list: { paddingBottom: space['6'] },
+  clear: { paddingTop: ABOVE },
   glyph: { width: MARK - 2 * DOT_IN, height: 10, marginHorizontal: DOT_IN, borderRadius: 5, borderWidth: 1.5, overflow: 'hidden', justifyContent: 'flex-end' },
   // At the top of its row, even where the row's words go on one baseline.
   line: { width: LINE_MARK, alignSelf: 'flex-start', alignItems: 'center', justifyContent: 'center' },

@@ -5,7 +5,8 @@
 /// It has a head of its own, since no page of the navigator's is over the system's tab bar: whose chat it is, by the
 /// workspace's name, and the button to its lists (ov-2269). Before those is the way to the others (ov-2246): back to
 /// Workspaces, or beside it the button that gives the chat the whole display. Over the lists there is neither, but a grabber,
-/// and a drag down puts the chat away (slide.tsx). On a wide window it is as wide as is comfortable to read, in the middle.
+/// and a drag down puts the chat away (slide.tsx). In large text a narrow head has a line under its buttons for the name,
+/// which was cut between them to a few letters. On a wide window it is as wide as is comfortable to read, in the middle.
 ///
 /// In a large window it has a column of its own at the right (`aside`, ov-2273, front.tsx): the same conversation, with no
 /// grabber and no button to the lists, as both are on show. Its head has what the strip has elsewhere, as there is none: the
@@ -43,6 +44,8 @@ import { note } from './test-log'
 /// With less than this of the window over the keyboard, the head is one row, as tall as what is pressed in it (ov-2255):
 /// the conversation needs the rest.
 const SHORT = 600
+/// A head this wide has room for the name between its buttons, in the largest text too.
+const ROOMY = 480
 
 /// The conversation, held; with the offer to renew a key about to end, as the app opens on it.
 export function conversationOf({ loaded: { words }, runner, address, connection: { at, source }, workspace, place }: Wired): ReactNode {
@@ -79,7 +82,11 @@ export function Chat({ app, slide, part: { insets, width }, onBeside, onAsk, chi
   const { height: windowHeight, fontScale } = useWindowDimensions()
   const keyboard = useKeyboard()
   const compact = keyboard > 0 && windowHeight - keyboard < SHORT
-  const head = insets.top + (compact ? Math.min(HEAD, t.touch) : HEAD)
+  const across = Math.min(width, READING) - 2 * t.edge
+  // The name has a line of its own, or two, as tall as it says it is.
+  const own = fontScale >= GROWS && across < ROOMY && !compact
+  const [tall, setTall] = useState(0)
+  const head = insets.top + (compact ? Math.min(HEAD, t.touch) : HEAD) + (own ? space['2'] + Math.max(t.touch, tall) : 0)
   const [thread, setThread] = useState(0)
   const shown = useCallback(() => setThread(n => n + 1), [])
   const behind = useMemo((): Behind => ({ over: head, under: insets.bottom, status: insets.top, slim: compact, thread, shown }), [head, insets.top, insets.bottom, compact, thread, shown])
@@ -87,6 +94,13 @@ export function Chat({ app, slide, part: { insets, width }, onBeside, onAsk, chi
   const row = rows.find(each => each.id === workspace), name = row?.name ?? words.orchestrator
   // Two lines that fit in one row of the head, where a second says which of two it is.
   const two = !!row?.detail && !compact && fontScale <= 1.15
+  // On a fill of its own, as the conversation's words pass behind.
+  const whom = (
+    <View style={own ? undefined : styles.whom} onLayout={own ? e => setTall(e.nativeEvent.layout.height) : undefined}><Plate testID="chat-whom" style={[styles.plate, { minHeight: t.touch }]}>
+      <Text style={[t.type.bar, styles.title, fontScale >= GROWS && !own && styles.near, { color: t.text }]} numberOfLines={own ? 2 : 1} maxFontSizeMultiplier={GROWS} accessibilityRole="header" accessibilityLabel={row?.detail ? `${name}, ${row.detail}` : undefined}>{name}{row?.detail && !two ? ` · ${row.detail}` : ''}</Text>
+      {two && <Text style={[t.type.meta, styles.title, { color: t.textMuted }]} numberOfLines={1} maxFontSizeMultiplier={GROWS}>{row.detail}</Text>}
+    </Plate></View>
+  )
   return (
     <>
       {/* As wide as the window, past the conversation's own column: a file dropped beside it is meant for it too (ov-2323). */}
@@ -98,19 +112,15 @@ export function Chat({ app, slide, part: { insets, width }, onBeside, onAsk, chi
         <Behind.Provider value={behind}><Bar end="top" style={[styles.bared, { paddingTop: insets.top, paddingLeft: insets.left + t.edge, paddingRight: insets.right + t.edge }]}>
         {over && <View testID="chat-grabber" pointerEvents="none" style={[styles.grabber, { top: insets.top + space['1'], left: insets.left, right: insets.right }]}><View style={[styles.bar, { backgroundColor: t.controlEdge }]} /></View>}
         {/* Over the words, however wide the window is. */}
-        <View testID="chat-title" style={[styles.titled, { maxWidth: Math.min(width, READING) - 2 * t.edge }]}>
+        <View testID="chat-title" style={[styles.titled, { maxWidth: across }]}><View style={styles.buttons}>
           {over ? null : aside ? rows.length > 1 && <HeadMark id="chat-spaces" icon="chevrons-up-down" count={elsewhere(rows, workspace)} label={said(words.switchWorkspace, rows, workspace, words.chats)} onPress={place.hold} />
             : front === 'both' ? <HeadMark id="chat-full" icon="maximize" label={words.chats.full} onPress={place.full} />
             : <ToWorkspaces rows={rows} here={workspace} words={words.chats} onPress={place.back} />}
-          {/* On a fill of its own, as the conversation's words pass behind. */}
-          <View style={styles.whom}><Plate testID="chat-whom" style={[styles.plate, { minHeight: t.touch }]}>
-            <Text style={[t.type.bar, styles.title, { color: t.text }]} numberOfLines={1} maxFontSizeMultiplier={GROWS} accessibilityRole="header" accessibilityLabel={row?.detail ? `${name}, ${row.detail}` : undefined}>{name}{row?.detail && !two ? ` · ${row.detail}` : ''}</Text>
-            {two && <Text style={[t.type.meta, styles.title, { color: t.textMuted }]} numberOfLines={1} maxFontSizeMultiplier={GROWS}>{row.detail}</Text>}
-          </Plate></View>
+          {own ? <View style={styles.whom} /> : whom}
           {onAsk && <Plate testID="chat-ask"><KitButton id="beside-ask" variant="ghost" grows={GROWS} label="Ask" name={`Ask ${words.orchestrator} about this ticket`} onPress={onAsk} /></Plate>}
           {onBeside && <HeadMark id={aside ? 'hide-beside' : 'show-beside'} icon="panel-right" label={aside ? 'Hide the chat\'s column' : 'Keep the chat beside the lists'} onPress={onBeside} />}
           {!aside && <HeadButton needing={needing} place={place.place} words={words} onPress={() => place.work(needing > 0)} />}
-        </View>
+        </View>{own && whom}</View>
         </Bar></Behind.Provider>
       </Gripped>
     </>
@@ -133,11 +143,14 @@ const styles = StyleSheet.create({
   column: { flex: 1, width: '100%', maxWidth: READING },
   head: { position: 'absolute', top: 0, left: 0, right: 0 },
   bared: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  titled: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: space['2'] },
+  titled: { width: '100%', gap: space['2'] },
+  buttons: { flexDirection: 'row', alignItems: 'center', gap: space['2'] },
   whom: { flex: 1, minWidth: 0 },
   // As wide as what it says.
   plate: { alignSelf: 'flex-start', maxWidth: '100%', justifyContent: 'center' },
   title: { maxWidth: '100%', paddingHorizontal: space['4'] },
+  // Between the buttons in large text, it has as much room as there is.
+  near: { paddingHorizontal: space['3'] },
   grabber: { position: 'absolute', alignItems: 'center' },
   bar: { width: 36, height: 5, borderRadius: 3 },
 })

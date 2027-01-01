@@ -22,6 +22,7 @@ import { space, useTheme } from '../shared/theme'
 import { useSpins } from './Connection'
 import { KeptList, type KeptListHandle } from './kept-list'
 import { useListKeys } from './keys-here'
+import { Over } from './over'
 import { Apart, Head, Quiet, Row } from './rows'
 
 /// The core's words (`glacier_shell::home_words`).
@@ -89,7 +90,7 @@ export function Home({ workspace, words, ways, above, onTicket }: HomeProps): Re
     const line = lines[index], id = idOf(line)
     const place = { first: kindOf(lines[index - 1]) === 'head', last: index === lines.length - 1 || kindOf(lines[index + 1]) === 'head' }
     switch (kindOf(line)) {
-      case 'above': return above
+      case 'above': return <Over head>{above}</Over>
       case 'head': return id === 'agents' ? <Head title={words.atWork} note={agents.length} /> : <Apart />
       case 'reading': return <Quiet>{words.reading}</Quiet>
       case 'none': return <Quiet>{words.idle}</Quiet>

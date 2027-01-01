@@ -88,6 +88,29 @@ const nameFaults = page => page.evaluate(() => {
   })
 })
 
+/// The name is as far under the title in every list, and what is first under it as far under the name: tabs, a card, or a
+/// group's words. In the usual text, whose lines are as tall as they say.
+const overFaults = (page, at) => page.evaluate(at => {
+  const seen = selector => [...document.querySelectorAll(selector)].filter(n => n.getClientRects().length && n.checkVisibility({ visibilityProperty: true })).map(n => n.getBoundingClientRect())
+  const [name] = seen(`[data-testid="${at}-workspace"] [dir="auto"]`)
+  if (!name) return ['no workspace\'s name over the list']
+  const column = seen('[data-testid="column-list"]')[0] ?? { left: 0, right: innerWidth, top: 0 }
+  const title = seen('[role="heading"]').filter(r => r.bottom <= name.top + 1 && r.left >= column.left - 1 && r.left < column.right).at(-1)
+  // Each is the first thing with words or a fill of its own under it.
+  const filled = [...document.querySelectorAll('[dir="auto"], [role="tablist"], [role="radiogroup"]')].filter(n => n.getClientRects().length && n.checkVisibility({ visibilityProperty: true })).map(n => {
+    let up = n, box = n.getBoundingClientRect()
+    for (; up && up !== document.body; up = up.parentElement) { const its = getComputedStyle(up); if (parseFloat(its.borderTopLeftRadius) >= 8 && !/, 0\)$|transparent/.test(its.backgroundColor)) box = up.getBoundingClientRect() }
+    return box
+  }).filter(r => r.top >= name.bottom - 1 && r.left >= column.left - 1 && r.left < column.right)
+  const under = Math.min(...filled.map(r => r.top)) - name.bottom, found = []
+  if (Math.abs(under - 12) > 1) found.push(`${under} px under the workspace's name, not 12`)
+  // The title is in the middle of a bar that is 64 tall here.
+  if (title && Math.abs(name.top - (title.top + title.bottom) / 2 - 36) > 1) found.push(`the workspace's name is ${name.top - (title.top + title.bottom) / 2} px under its title's middle, not 36`)
+  return found
+}, at)
+/// The chat's name is whole, whatever its buttons leave (ov-2246).
+const headFaults = page => page.evaluate(() => [...document.querySelectorAll('[data-testid="chat-whom"] [dir="auto"]')].filter(n => n.checkVisibility({ visibilityProperty: true }) && (n.scrollWidth > n.clientWidth || n.scrollHeight > n.clientHeight + 2)).map(n => `the chat's name is cut: ${n.textContent}`))
+
 /// The words of each that say it is drawn, and what to press first.
 const SCREENS = {
   home: { at: 'home', has: 'home-list' }, plan: { at: 'plan', has: 'plan-list' }, needs: { at: 'needs' }, board: { at: 'board', has: 'board-list' }, landings: { at: 'landings', has: 'landings-list' },
@@ -107,6 +130,8 @@ const SCREENS = {
   // The same where the chat has its own column (ov-2273), from the button in its head, and the lists beside it.
   'menu-column': { at: 'board', has: 'chat-spaces', size: [1280, 800], press: page => page.getByTestId('chat-spaces').tap(), names: 'menu-name-' },
   ...Object.fromEntries(['needs', 'board', 'landings', 'home'].map(at => [`${at}-column`, { at, has: `${at}-workspace`, size: [1280, 800] }])),
+  ...Object.fromEntries(['needs', 'board', 'landings', 'home'].flatMap(at => [['phone', [390, 844]], ['upright', [768, 1024]], ['side', [1024, 768]]].map(([name, size]) => [`${at}-name-${name}`, { at, has: `${at}-workspace`, size }]))),
+  'chat-phone': { at: 'orchestrator', has: 'pane-box', size: [390, 844] }, 'chat-column': { at: 'ticket/t-1951', has: 'beside-ask', size: [1280, 800] },
   'workspaces-wide': { at: 'orchestrator', has: 'workspaces-list', size: [1024, 768], names: 'name-' },
   runner: { at: 'runner' }, account: { at: 'account' }, device: { at: 'home', has: 'home-list', press: page => page.getByTestId('home-Device').tap() },
 }
@@ -207,7 +232,8 @@ async function screens(colorScheme) {
       if (press) { await press(page); await page.waitForTimeout(500) }
       const file = `${look}-${text}-${name}-${colorScheme}`
       await page.screenshot({ path: join(out, `${file}.png`) })
-      const found = [...await faults(page), ...await nameFaults(page)]
+      const found = [...await faults(page), ...await nameFaults(page), ...await headFaults(page)]
+      if (has === `${at}-workspace` && scale === 1) found.push(...await overFaults(page, at))
       if (names) found.push(...await namesFaults(page, names))
       if (name === 'ticket-changes' || name === 'ticket-file') found.push(...await changesFaults(page))
       if (await toEnd(page)) {
