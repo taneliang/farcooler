@@ -137,7 +137,7 @@ test('the chat\'s head has each button that the model says, with one workspace t
   const native = { StyleSheet: { create: of => of }, View: 'View', useWindowDimensions: () => ({ height: 900, fontScale: 1 }) }
   const { Chat } = load('src/wiring/chat.tsx', {
     react: { createContext: () => ({ Provider: 'Provider' }), useRef: current => ({ current }), useState: value => [value, () => {}], useMemo: make => make(), useCallback: made => made }, 'react-native': native,
-    '@farcooler/glacier-core/select/layout': { READING: 672 }, '@farcooler/glacier-core/select/chats': { elsewhere: () => 0 }, '../screens/Connection': { SaidBeside: {} }, '../shared/shows': { PaneShows: {} },
+    '@farcooler/glacier-core/select/layout': { READING: 672 }, '@farcooler/glacier-core/select/chats': { elsewhere: () => 0 }, '../screens/Connection': { SaidBeside: {}, MarkAt: { Provider: 'Provider' } }, '../shared/shows': { PaneShows: {} },
     '../screens/head-button-drawn': { GROWS: 2, HeadMark: 'HeadMark' }, '../screens/head-button': { HeadButton: 'HeadButton' }, '../screens/keyboard': { useKeyboard: () => 0 }, '../screens/header': { HEAD: 60 }, '../screens/behind': { Behind: {} },
     '../shared/theme': { space: {}, useTheme: () => ({ type: {} }) }, './strip': { useCount: () => 0 }, './ways': ways,
   })
