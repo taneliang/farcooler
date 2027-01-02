@@ -39,6 +39,7 @@ import { unlessLate } from '@farcooler/web-client/passkey-prompt'
 import { dial, type RunnerConn } from '@farcooler/web-client/tunnel'
 import type { Answer, CoreCall, Fault } from '../core/bridge'
 import { readRules } from '../core/terminal-rules'
+import { comeBack } from '../runner/back'
 import { Downloads, type Take, type Wanted } from '../runner/downloads'
 import type { Space } from '../runner/link'
 import { linkReads } from '../runner/link-reads'
@@ -345,6 +346,12 @@ function sessions(props: { current: Props }) {
     async linkLook(arg) {
       const { link } = JSON.parse(arg) as { link: number }
       links.get(link)?.runner.look()
+      return null
+    },
+    async linkBack(arg) {
+      const { link } = JSON.parse(arg) as { link: number }
+      const { runner, conn } = heldAt(link)
+      await comeBack(runner, conn ?? null)
       return null
     },
     async linkClose(arg) {

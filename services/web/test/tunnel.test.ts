@@ -7,13 +7,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { LEAVE_HOPS } from '../src/client/page-leave'
-import { ANSWER_WAIT_MS, CHUNK, dial, OPEN_WAIT_MS, PATH_QUIET_MS, pathCount, pathOf, QUIET_MS, reach, RESTART_WAIT_MS, UPGRADE_MS } from '../src/client/tunnel'
+import { ANSWER_WAIT_MS, CHUNK, dial, GATHER_MS, OPEN_WAIT_MS, PATH_QUIET_MS, pathCount, pathOf, QUIET_MS, reach, RESTART_WAIT_MS, UPGRADE_MS } from '../src/client/tunnel'
 
 const SESSION = '0123456789abcdef0123456789abcdef'
 /// A restart's session (ov-1653).
 const SESSION2 = 'fedcba9876543210fedcba9876543210'
 const TARGET = { runner: 'runner-a', device: 'device-a' }
 const ICE = { session: SESSION, type: 'ice_servers', urls: ['stun:stun.cloudflare.com:3478', 'turns:turn.cloudflare.com:443?transport=tcp'], username: 'u', credential: 'c', ttl: 3600 }
+
+/// What a browser finds at once: a relayed address, which the offer waits a moment for (ov-2365).
+const EARLY = 'candidate:1 1 udp 41885439 192.0.2.1 50000 typ relay raddr 0.0.0.0 rport 0'
 
 class FakeChannel {
   readyState = 'connecting'
@@ -71,9 +74,10 @@ class FakePeer {
   localDescription: { type: string; sdp: string } | null = null
   async setLocalDescription(d: { type: string; sdp: string }) {
     this.localDescription = d
-    // A browser starts gathering here, before the offer has left.
-    this.gather('candidate:early')
+    // A browser starts gathering here, before the offer has left, and writes what it finds in the description.
+    for (const found of this.finds) this.gather(found)
   }
+  finds: string[] = [EARLY]
   async setRemoteDescription(d: { type: string; sdp: string }) {
     this.remote = d
   }
@@ -212,12 +216,62 @@ describe('dialing a runner', () => {
     await settle()
     expect(relay.sent()).toEqual([
       { session: SESSION, type: 'offer', sdp: 'v=0 offer' },
-      { session: SESSION, type: 'candidate', candidate: 'candidate:early', sdpMid: '0', sdpMLineIndex: 0 },
+      { session: SESSION, type: 'candidate', candidate: EARLY, sdpMid: '0', sdpMLineIndex: 0 },
     ])
     t.peer().gather(null)
     await settle()
     expect(relay.sent().at(-1)).toEqual({ session: SESSION, type: 'candidate', candidate: '', sdpMid: null, sdpMLineIndex: null })
     for (const sent of relay.calls.filter(c => c.route === 'rtc/send')) expect(sent.body).toMatchObject(TARGET)
+  })
+
+  /// A dial whose peer finds nothing by itself: the test says what it finds, and whether the description has it.
+  async function gathering(relay = fakeRelay()) {
+    let pc!: FakePeer
+    const dialing = dial({ call: relay.call, peer: config => ((pc = new FakePeer(config)).finds = [], pc as unknown as RTCPeerConnection) }, TARGET)
+    dialing.catch(() => {})
+    await settle()
+    const find = (candidate: string) => {
+      pc.localDescription!.sdp += `\r\na=${candidate}`
+      pc.gather(candidate)
+    }
+    return { relay, find }
+  }
+
+  it('puts what gathering found in the offer, so no candidate waits for the relay to answer it (ov-2365)', async () => {
+    const { relay, find } = await gathering()
+    const host = 'candidate:2 1 udp 2122260223 192.0.2.9 50001 typ host'
+    find(host)
+    await settle()
+    expect(relay.sent()).toEqual([])
+    find(EARLY)
+    await settle()
+    expect(relay.sent()).toEqual([{ session: SESSION, type: 'offer', sdp: `v=0 offer\r\na=${host}\r\na=${EARLY}` }])
+  })
+
+  it('waits no longer than GATHER_MS for a relayed address, and sends a later one by itself', async () => {
+    const { relay, find } = await gathering()
+    await vi.advanceTimersByTimeAsync(GATHER_MS - 1)
+    expect(relay.sent()).toEqual([])
+    await vi.advanceTimersByTimeAsync(1)
+    expect(relay.sent().map(m => m.type)).toEqual(['offer'])
+    find(EARLY)
+    await settle()
+    expect(relay.sent().at(-1)).toMatchObject({ type: 'candidate', candidate: EARLY })
+  })
+
+  it('asks for the answer without waiting for the relay to say the offer went (ov-2365)', async () => {
+    const relay = fakeRelay()
+    const plain = relay.call
+    relay.call = async (route, body) => {
+      const answer = plain(route, body)
+      if (route === 'rtc/send') await new Promise(() => {})
+      return answer
+    }
+    const t = start(relay)
+    await settle()
+    relay.say({ type: 'answer', sdp: 'v=0 answer' })
+    await settle()
+    expect(t.peer().remote).toEqual({ type: 'answer', sdp: 'v=0 answer' })
   })
 
   it('holds a runner candidate that beats the answer until the answer is set', async () => {

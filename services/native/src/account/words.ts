@@ -72,6 +72,8 @@ export const saysBriefly = (status: SourceStatus | null): string =>
 /// Beside that line, over a list read before (ov-2111); and once connected again, until it has been read anew.
 export const STALE = 'What’s shown here may be out of date.'
 export const UPDATING = 'Connected. Updating…'
+/// The name, to a screen reader, of the mark over a list from before the app came to the front (ov-2365).
+export const SIGN = 'Updating'
 /// Over a list drawn from what the app kept (ov-2207): when it was read, and once the runner's has taken its place.
 export const saysRead = (at: number, now: number): string => {
   const then = new Date(at)

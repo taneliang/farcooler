@@ -15,6 +15,7 @@ import * as words from '../src/account/words.ts'
 import * as connection from '../src/connection.ts'
 import { lateLine, QUIET_MS } from '../src/connection.ts'
 import { LOOK_MS, lookWhileFront } from '../src/runner/link.ts'
+import { lineOn } from './line.mjs'
 import { load } from './load.mjs'
 
 const settle = () => new Promise(done => setImmediate(done))
@@ -118,44 +119,6 @@ test('a loss that mends within three seconds is never said, and a longer one is'
   late.say(null)
   assert.equal(late.due(), false)
 })
-
-/// screens/Connection.tsx's line on one screen, over the real `lateLine`: `draw` is given the source's status, and
-/// the screen's topic once its list was read, and answers what the line says after that draw and its effects, or null.
-function lineOn({ beside = false } = {}) {
-  let status, topics = {}, at = 0
-  const slots = [], effects = []
-  const react = {
-    createContext: value => ({ Provider: 'Provider', value }),
-    // `SaidBeside` starts false; the other is the connection's.
-    useContext: of => of.value === false ? beside : { ...connection.saidOf(status) },
-    useRef: current => slots[at++] ??= { current },
-    useState: make => slots[at++] ??= [make(), () => {}],
-    useReducer: () => slots[at++] ??= [0, () => {}],
-    useEffect: (run, deps) => {
-      const held = slots[at++] ??= {}
-      if (!held.deps || deps.some((dep, i) => dep !== held.deps[i])) effects.push(() => { held.deps = deps; held.stop?.(); held.stop = run() })
-    },
-  }
-  const { Connected } = load('src/screens/Connection.tsx', {
-    react, '@react-navigation/native': { useIsFocused: () => true }, 'react-native': { StyleSheet: { create: of => of }, View: 'View' },
-    '@farcooler/glacier-core/select/hooks': { useSelector: select => select({ topics }) },
-    '@farcooler/glacier-core/select/kept': { keptAt: () => null, writesHeld: () => false },
-    '../account/words': words, '../connection': connection, '../shared/text': { Text: 'Text' }, '../shared/theme': { space: {} },
-    './header': { BelowHeader: 'BelowHeader', Clear: 'Clear', useClearOfHeader: () => false },
-  })
-  const render = () => {
-    at = 0
-    const below = Connected({ topic: 'needs', children: null }).props.children[0]
-    return below ? below.props.children.props.says : null
-  }
-  return (next, list) => {
-    status = next
-    topics = list ? { needs: list } : {}
-    render()
-    for (const effect of effects.splice(0)) effect()
-    return render()
-  }
-}
 
 const locked = { state: 'lost', why: 'key_locked', retryMs: 1000 }
 

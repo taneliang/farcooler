@@ -383,18 +383,26 @@ export function remoteSource(id: string, ask: boolean, deps: RemoteDeps & { host
   deps.host.remote = remote
   let asked = ask
   let renews = deps.renews === true
+  let asking = 0
   const connection = connectRunner({
     core: deps.core, connect: link => transport.connect(deps.notices ? needsHeard(link, id, deps.notices) : link), after: deps.after, presence: deps.presence, log: deps.log,
     async dial() {
       const may = asked
       asked = false
-      if (!renews) return await remote.dial(may)
-      renews = false
-      const dialed = await remote.renew()
-      // One that isn't enrolled is still on offer.
-      void dialed.kept().catch(() => {})
-      return dialed
+      if (!renews && !may) return await remote.dial(false)
+      asking += 1
+      try {
+        if (!renews) return await remote.dial(true)
+        renews = false
+        const dialed = await remote.renew()
+        // One that isn't enrolled is still on offer.
+        void dialed.kept().catch(() => {})
+        return dialed
+      } finally {
+        asking -= 1
+      }
     },
+    asking: () => asking > 0,
     // With no session key, the next dial by itself could only answer that the passkey is needed: it would put that over the reason
     // this one failed, and never reach the runner. So it stops here, on the reason, and Connect tries again.
     stops: why => STOPS.has(why) || !deps.phone.session(id),

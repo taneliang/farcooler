@@ -13,17 +13,25 @@ export const presence: Presence = {
   away: () => AppState.currentState === 'background',
   onBack(listener) {
     let left = AppState.currentState === 'background'
+    // The wall clock, which goes on while iOS has the app frozen.
+    let at = Date.now()
     const app = AppState.addEventListener('change', state => {
-      if (state === 'background') left = true
-      else if (state === 'active' && left) {
+      if (state === 'background') {
+        if (!left) at = Date.now()
+        left = true
+      } else if (state === 'active' && left) {
         left = false
-        listener()
+        listener(Math.max(0, Date.now() - at))
       }
     })
-    const network = FcDevice.addListener?.('onNetwork', listener)
+    const network = FcDevice.addListener?.('onNetwork', () => listener())
     return () => {
       app.remove()
       network?.remove()
     }
+  },
+  onAway(listener) {
+    const app = AppState.addEventListener('change', state => { if (state === 'background') listener() })
+    return () => app.remove()
   },
 }

@@ -89,6 +89,12 @@ export const ANSWER_WAIT_MS = 10_000
 /// How long ICE has after the answer to open the channel. Long enough for a
 /// TURN-over-TLS allocation after every UDP check has been left unanswered.
 export const OPEN_WAIT_MS = 20_000
+/// The most an offer waits for this side's first relayed address, which then
+/// goes in the offer itself (ov-2365). Each candidate sent after the offer
+/// waits for the relay to answer the offer and then crosses by itself: 0.5 s
+/// to 2.1 s, by the runner's log of a phone coming back. A TURN server near
+/// the device gives an address in a fraction of that.
+export const GATHER_MS = 200
 /// How long after the channel opens candidates are still exchanged, so a
 /// connection that opened through the relay can move to a direct path.
 export const UPGRADE_MS = 5_000
@@ -331,13 +337,21 @@ export async function dial(deps: DialDeps, target: Target, protocol?: string): P
     done: boolean
     offered: Promise<void>
     offerSent: () => void
+    /// What gathering found before the offer was written down, null once it
+    /// has been (`offerOf`).
+    found: RTCIceCandidate[] | null
+    /// Gathering has found a relayed address, or everything.
+    enough: () => void
+    gathered: Promise<void>
     fail: (word: string) => void
     settle: () => void
   }
   const round = (on: string): Round => {
     let offerSent!: () => void
     const offered = new Promise<void>(done => (offerSent = done))
-    return { session: on, settledAt: null, answered: false, done: false, offered, offerSent, fail: () => {}, settle: () => {} }
+    let enough!: () => void
+    const gathered = new Promise<void>(done => (enough = done))
+    return { session: on, settledAt: null, answered: false, done: false, offered, offerSent, found: [], enough, gathered, fail: () => {}, settle: () => {} }
   }
   let current = round(first)
   /// Whether `r`'s candidates still matter: while it negotiates, and a while
@@ -464,14 +478,42 @@ export async function dial(deps: DialDeps, target: Target, protocol?: string): P
   }
 
   // The offer goes first: the runner has nowhere to put a candidate for a
-  // session whose offer it hasn't had. Gathering starts before it leaves.
-  pc.onicecandidate = e => {
-    const found = e.candidate
-    const r = current
+  // session whose offer it hasn't had. Gathering starts before it leaves, and
+  // what it finds in time is in the offer.
+  const trickle = (r: Round, found: RTCIceCandidate | null) =>
     void r.offered.then(() => {
       if (!signaling(r)) return
       void sendOn(r.session, { type: 'candidate', candidate: found?.candidate ?? '', sdpMid: found?.sdpMid ?? null, sdpMLineIndex: found?.sdpMLineIndex ?? null })
     })
+  pc.onicecandidate = e => {
+    const found = e.candidate
+    const r = current
+    if (r.found && found) r.found.push(found)
+    else trickle(r, found)
+    if (!found || relayAddress(found.candidate)) r.enough()
+  }
+  /// `r`'s offer as it leaves, after at most `GATHER_MS` of gathering. What was
+  /// found and isn't written in it follows by itself.
+  const offerOf = async (r: Round): Promise<string> => {
+    let late: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([r.gathered, new Promise<void>(done => (late = setTimeout(done, GATHER_MS)))])
+    clearTimeout(late)
+    const sdp = pc.localDescription?.sdp ?? ''
+    for (const found of r.found ?? []) if (!sdp.includes(found.candidate)) trickle(r, found)
+    r.found = null
+    return sdp
+  }
+  /// Send `r`'s offer and hear its answer. The session is there to be read as
+  /// soon as the relay opened it, so the first poll doesn't wait for the relay
+  /// to say that it passed the offer on.
+  const negotiate = async (r: Round, more: Record<string, unknown> = {}): Promise<void> => {
+    const sdp = await offerOf(r)
+    if (!signaling(r)) return
+    const sent = sendOn(r.session, { type: 'offer', sdp, ...more }).then(offer => {
+      if (offer.status !== 200) return r.fail(refused(offer.status))
+      r.offerSent()
+    })
+    await Promise.all([sent, listen(r)])
   }
 
   /// Null while dialing, then when the channel opened.
@@ -541,10 +583,7 @@ export async function dial(deps: DialDeps, target: Target, protocol?: string): P
       void (async () => {
         pc.restartIce?.()
         await pc.setLocalDescription(await pc.createOffer({ iceRestart: true }))
-        const sent = await sendOn(next, { type: 'offer', sdp: pc.localDescription?.sdp ?? '', restart: first })
-        if (sent.status !== 200) return r.fail(refused(sent.status))
-        r.offerSent()
-        await listen(r)
+        await negotiate(r, { restart: first })
       })().catch(() => r.fail('no_path'))
     })
   }
@@ -585,10 +624,7 @@ export async function dial(deps: DialDeps, target: Target, protocol?: string): P
     void (async () => {
       wait(ANSWER_WAIT_MS, () => 'no_answer')
       await pc.setLocalDescription(await pc.createOffer())
-      const offer = await sendOn(first, { type: 'offer', sdp: pc.localDescription?.sdp ?? '' })
-      if (offer.status !== 200) return first0.fail(refused(offer.status))
-      first0.offerSent()
-      await listen(first0)
+      await negotiate(first0)
     })().catch(() => first0.fail('no_path'))
   })
 }

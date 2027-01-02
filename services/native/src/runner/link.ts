@@ -12,6 +12,11 @@
 /// Coming back to the app, and the network returning, cut that wait short, and
 /// nothing is dialed while the app is in the background (ov-2116, `Presence`).
 ///
+/// Coming back is the usual way in, and no fault (ov-2365). The session from before is asked for first (`linkBack`,
+/// back.ts), since the runner holds it for 15 minutes; one that can't be had back is dialed anew at once, and one that
+/// takes `MOVE_MS` is dialed beside. Until a try made since has failed, the status says when the app came back
+/// (`since`) and gives no reason, and a loss that iOS made in the background is never one.
+///
 /// The Node tests load this file as it is.
 
 import type { Changes, Outcome, Page, Repair, Topic } from '@farcooler/glacier-core/protocol/messages'
@@ -22,7 +27,7 @@ import { sendWithFiles } from './uploads'
 
 /// The bridge's calls the link makes.
 export interface LinkCalls {
-  call(call: 'linkDial' | 'linkSpaces' | 'linkRead' | 'linkMoves' | 'linkFollow' | 'linkOlder' | 'linkWrite' | 'linkPiece' | 'linkSend' | 'linkFile' | 'linkFilePiece' | 'linkBoxDraft' | 'linkRepairs' | 'linkRepair' | 'linkClose' | 'linkLook' | 'tunnelOpen' | 'tunnelClose' | 'linkLogin' | 'linkEnroll' | 'linkKeep' | 'linkForget' | 'linkDevices' | 'linkRevoke' | 'linkRemove' | 'sessionKeyNames', arg?: string): Promise<string>
+  call(call: 'linkDial' | 'linkSpaces' | 'linkRead' | 'linkMoves' | 'linkFollow' | 'linkOlder' | 'linkWrite' | 'linkPiece' | 'linkSend' | 'linkFile' | 'linkFilePiece' | 'linkBoxDraft' | 'linkRepairs' | 'linkRepair' | 'linkClose' | 'linkLook' | 'linkBack' | 'tunnelOpen' | 'tunnelClose' | 'linkLogin' | 'linkEnroll' | 'linkKeep' | 'linkForget' | 'linkDevices' | 'linkRevoke' | 'linkRemove' | 'sessionKeyNames', arg?: string): Promise<string>
 }
 
 /// A runner's workspace. `label` is the core's name for it in a list: "Main · farcooler", never a second "Main".
@@ -79,7 +84,8 @@ export function bridgedLink(core: LinkCalls, link: number, limits: Limits | null
 /// How the connection stands, for the screens.
 export type Status =
   /// `why` the last try failed, or the runner was lost, when this dial follows by itself; none on the first and on one the person asked for.
-  | { state: 'dialing'; tries: number; why?: string }
+  /// `since`: the app came to the front then (ms), and no try has failed since; null while it is still in the background.
+  | { state: 'dialing'; tries: number; why?: string; since?: number | null }
   | { state: 'live'; workspaces: readonly Space[] }
   | { state: 'lost'; why: string; retryMs: number }
   /// Not tried again until the person asks (`again`).
@@ -116,8 +122,11 @@ export interface Connection {
 export interface Presence {
   /// In the background: nothing is dialed.
   away(): boolean
-  /// `listener` hears the app come back from the background, and the network return. Returns the function that stops it.
-  onBack(listener: () => void): () => void
+  /// `listener` hears the app come back from the background, after `away` ms there, and the network return, which has
+  /// none. Returns the function that stops it.
+  onBack(listener: (away?: number) => void): () => void
+  /// `listener` hears the app go to the background.
+  onAway?(listener: () => void): () => void
 }
 
 export interface ConnectionDeps {
@@ -134,6 +143,9 @@ export interface ConnectionDeps {
   before?: { workspace: string; workspaces: readonly Space[] }
   /// The app's place and the network's return; always in front, and told of neither, when not said.
   presence?: Presence
+  /// Whether the dial under way waits for the person (the passkey's sheet), so that coming back doesn't begin another.
+  asking?(): boolean
+  now?(): number
   /// What happened to the connection, for the local test setup's log.
   log?(what: string, detail: object): void
 }
@@ -152,11 +164,25 @@ export function lookWhileFront(core: LinkCalls, link: () => number | null, away:
 
 const RETRY_MS = 1000
 const RETRY_MAX_MS = 30_000
+/// Away for this long, what the app shows is read again before it is vouched for: the runner's end was most likely gone
+/// (back.ts's `ASLEEP_MS`). Away for less, the session is asked with nothing said, unless it doesn't answer.
+const ASLEEP_MS = 20_000
+/// Away for this long, iOS has frozen a dial under way, and whatever it was waiting for has gone by.
+const FROZEN_MS = 5000
+/// How long a session from before may take to answer until a new one is dialed beside it. Whichever is first is used.
+export const MOVE_MS = 4000
+/// A dial that ends with one of these never had a connection to lose.
+const UNANSWERED = new Set(['lost', 'closed'])
 
 /// Dial now, and again whenever the runner is lost. `hear` is the component's
 /// `event` prop: an event of a session, by its id.
 export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: number, json: string): void } {
-  let status: Status = { state: 'dialing', tries: 0 }
+  const now = deps.now ?? Date.now
+  /// When the app came to the front (ms), until a try made since has failed or the runner is connected; null while it is
+  /// in the background. Opening the app is coming to the front too.
+  let front: number | null | undefined = deps.presence?.away() ? null : now()
+  const since = (): { since?: number | null } => front === undefined ? {} : { since: front }
+  let status: Status = { state: 'dialing', tries: 0, ...since() }
   const listeners = new Set<() => void>()
   const set = (next: Status): void => {
     status = next
@@ -175,24 +201,46 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
   /// A dial came due in the background, and waits for the app to be back.
   let due = false
   /// The app came back, or the network did, during a dial: if that one fails, the next follows at once.
-  let hurry = false
+  let hurry: 'back' | 'network' | null = null
+  /// The app is in the background, as its own listener says: on the way back it is still so until it is active.
+  let left = false
+  /// The session from before is being asked for: stops the wait that dials one beside it.
+  /// `beside` is that one: not dialed yet, on its way, or the word it failed with.
+  let moving: { stop(): void; beside: 'not yet' | 'dialing' | { failed: string } } | null = null
   /// The workspaces being read again, and those that this session's runner was asked of by itself.
   let naming: Promise<void> | null = null
   let asked = new Set<string>()
 
   const again = (why: string): void => {
     if (over) return
+    // What the background did to a connection is no news: the app dials once it is back.
+    if (left) return rest()
+    // A dial begun before the app was back isn't a try made since.
+    if (hurry === 'back') return void dial()
+    front = undefined
     if (hurry) return void dial(why)
     const retryMs = Math.min(RETRY_MS * 2 ** failures++, RETRY_MAX_MS)
     set({ state: 'lost', why, retryMs })
     cancel = deps.after(() => void dial(why), retryMs)
   }
 
+  /// Nothing is under way, and nothing is waited for, until the app is back.
+  const rest = (): void => {
+    cancel?.()
+    cancel = null
+    due = true
+    front = null
+    set({ state: 'dialing', tries: 0, since: null })
+  }
+
   const close = (link: number): void => void deps.core.call('linkClose', JSON.stringify({ link })).catch(() => {})
   const take = (dialed: Dialed): void => {
     failures = 0
     due = false
-    hurry = false
+    hurry = null
+    front = undefined
+    moving?.stop()
+    moving = null
     currentId = dialed.link
     naming = null
     asked = new Set()
@@ -218,36 +266,103 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
     set({ state: 'live', workspaces })
   }
 
-  const dial = async (why?: string): Promise<void> => {
+  const dial = async (why?: string, beside = false): Promise<void> => {
     cancel = null
     if (over) return
-    due = deps.presence?.away() ?? false
+    due = left || (deps.presence?.away() ?? false)
     if (due) return
-    hurry = false
+    hurry = null
     const mine = ++turn
-    set({ state: 'dialing', tries: failures + 1, ...(why === undefined ? {} : { why }) })
+    if (!beside) set({ state: 'dialing', tries: failures + 1, ...(why === undefined ? {} : { why }), ...since() })
     let dialed: Dialed
     try {
       dialed = await (deps.dial ? deps.dial() : deps.core.call('linkDial', '').then(out => JSON.parse(out) as Dialed))
     } catch (e) {
-      const why = String((e as Error).message ?? e)
-      deps.log?.('runner: dial', { ok: false, text: why })
+      const word = String((e as Error).message ?? e)
+      deps.log?.('runner: dial', { ok: false, text: word })
       if (mine !== turn) return
-      if (over || !deps.stops?.(why)) return again(why)
-      failures = 0
-      return set({ state: 'stopped', why })
+      // The session from before may still answer, and decides once it has.
+      if (moving) return void (moving.beside = { failed: word })
+      return failed(word)
     }
     if (over || mine !== turn) return close(dialed.link)
+    const gone = currentId
     take(dialed)
+    // One from before, which this was dialed beside.
+    if (gone >= 0) close(gone)
   }
 
-  /// Dial without waiting, and start the delays over. A runner that waits for the person (`stopped`) is left to them.
+  const failed = (word: string): void => {
+    const why = UNANSWERED.has(word) ? 'no_answer' : word
+    if (over || !deps.stops?.(word)) return again(why)
+    failures = 0
+    front = undefined
+    set({ state: 'stopped', why })
+  }
+
+  /// Let the session there is go, without its having said that it is lost.
+  const drop = (): void => {
+    moving?.stop()
+    moving = null
+    const gone = currentId
+    current = null
+    currentId = -1
+    if (gone >= 0) close(gone)
+  }
+
+  /// Have the session from before answer again after `away` ms, or a new one in its place.
+  const move = (away: number): void => {
+    const mine = current, link = currentId, from = now()
+    moving?.stop()
+    // One dialed beside it the last time the app was here goes on, and is still taken if it is first.
+    const beside = moving?.beside === 'dialing' && away < FROZEN_MS ? 'dialing' : 'not yet'
+    if (beside === 'not yet') turn += 1
+    const me: NonNullable<typeof moving> = moving = { stop: () => {}, beside }
+    const back = (): void => set({ state: 'dialing', tries: 1, ...since() })
+    me.stop = deps.after(() => {
+      // Gone again: the next return asks anew.
+      if (moving !== me || left) return
+      // Away for a moment, it was thought to be there still.
+      if (status.state === 'live') back()
+      if (me.beside !== 'not yet') return
+      me.beside = 'dialing'
+      void dial(undefined, true)
+    }, MOVE_MS)
+    if (away >= ASLEEP_MS || status.state !== 'live') back()
+    const mineStill = (): boolean => !over && moving === me && current === mine
+    deps.core.call('linkBack', JSON.stringify({ link })).then(() => {
+      if (!mineStill()) return
+      deps.log?.('runner: back', { ok: true, away, ms: now() - from })
+      me.stop()
+      moving = null
+      front = undefined
+      // One dialed beside it closes itself once it is there.
+      turn += 1
+      if (status.state !== 'live') set({ state: 'live', workspaces })
+    }, e => {
+      if (!mineStill()) return
+      deps.log?.('runner: back', { ok: false, away, ms: now() - from, text: String((e as Error).message ?? e) })
+      unheld()
+    })
+  }
+  /// The session from before is gone. A new one is dialed now, if it isn't already.
+  const unheld = (): void => {
+    const beside = moving?.beside
+    drop()
+    if (left) return rest()
+    if (typeof beside === 'object') return failed(beside.failed)
+    if (beside !== 'dialing') return void dial()
+    set({ state: 'dialing', tries: 1, ...since() })
+  }
+
+  /// The network is back. Dial without waiting, and start the delays over. A runner that waits for the person (`stopped`)
+  /// is left to them.
   const wake = (): void => {
-    if (over) return
+    if (over || moving) return
     // A dial under way isn't overtaken: two logins would contend for the phone's key.
     if (status.state === 'dialing' && !due) {
       failures = 0
-      hurry = true
+      hurry ??= 'network'
       return
     }
     if (status.state !== 'lost' && !due) return
@@ -255,8 +370,34 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
     cancel?.()
     void dial(status.state === 'lost' ? status.why : undefined)
   }
+  /// The app is back after `away` ms: the session from before, or a new one at once.
+  const back = (away: number): void => {
+    left = false
+    if (over || status.state === 'stopped') return
+    front = now()
+    if (current) return move(away)
+    failures = 0
+    if (status.state === 'dialing' && !due) {
+      if (away < FROZEN_MS || deps.asking?.()) {
+        hurry = 'back'
+        return set({ state: 'dialing', tries: 1, since: front })
+      }
+      // Frozen on its way: it is let go, and closes itself if it still gets there.
+      turn += 1
+    }
+    cancel?.()
+    void dial()
+  }
+  /// The app is going: nothing it is waiting for is said, nor a reason, until it is back.
+  const away = (): void => {
+    left = true
+    if (over || status.state === 'live' || status.state === 'stopped') return
+    if (status.state === 'lost') return rest()
+    front = null
+    set({ state: 'dialing', tries: 1, since: null })
+  }
 
-  const unheard = deps.presence?.onBack(wake)
+  const unheard = [deps.presence?.onBack(gone => gone === undefined ? wake() : back(gone)), deps.presence?.onAway?.(away)]
   void dial()
   return {
     get status() { return status },
@@ -308,12 +449,15 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
         currentId = -1
         close(gone)
         deps.log?.('runner: lost', { link: gone, event: json })
-        again('lost')
+        // While it is being asked for, that is its answer.
+        if (moving) unheld()
+        else again('lost')
       }
     },
     again() {
       if (over || status.state === 'dialing' || status.state === 'live') return
       cancel?.()
+      front = undefined
       void dial()
     },
     async swap(open) {
@@ -331,8 +475,9 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
     },
     dispose() {
       over = true
-      unheard?.()
+      for (const stop of unheard) stop?.()
       cancel?.()
+      moving?.stop()
       if (currentId >= 0) close(currentId)
       current = null
       set({ state: 'closed' })

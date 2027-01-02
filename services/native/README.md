@@ -507,6 +507,18 @@ names instead.
 headless Chrome against a stub relay, a real sshd and a real workday core; its
 header has the command. `reports/ov-2022/README.md` has the owner's steps.
 
+## Coming back to the app (ov-2365)
+
+iOS ends the connection of an app in the background, so this is the usual way in and is never called a loss.
+
+- **The runner holds the session** for 15 minutes, so the app asks for that one first and moves it to the network
+  it is on now (`src/runner/back.ts`). One that is gone is dialed anew at once, and one that takes 4 s is dialed beside
+  (`src/runner/link.ts`).
+- **What was read before is shown at once**, under one small turning mark, with the answers held. The line comes when a
+  try has failed, or ten seconds after the app came to the front (`src/connection.ts`).
+- **The check** is `scripts/reopen-walk.mjs`, whose header has the command: it takes the app away past the connection's
+  end and back, and says how long live rows took. `reports/ov-2365` has the times.
+
 ## Which workspace (ov-2113)
 
 Each list and the chat show the workspace's name. Workspaces, the strip's swipe and its
