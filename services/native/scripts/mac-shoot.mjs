@@ -33,6 +33,7 @@ import { basename, join, resolve } from 'node:path'
 
 import { columnFaults, columnToggles, hasColumn } from './mac-chat.mjs'
 import { columns } from './mac-columns.mjs'
+import { boardEdges, ticketEdges } from './mac-edges.mjs'
 import { hands } from './mac-hands.mjs'
 import { splitView } from './split-mac.mjs'
 
@@ -166,6 +167,7 @@ async function main([given, folder, mode = 'open']) {
         const { pid, start } = await launch(screen)
         if (!start) fail(`${screen}: the core never answered`)
         else if (!start.ok) fail(`${screen}: the core said ${start.text}`)
+        let field = null // the search field's height at the first width
         for (const [width, height] of WINDOWS) {
           const file = join(out, `mac-${screen}-${width}`)
           const [shape] = ask('size', pid, width, height)
@@ -187,6 +189,16 @@ async function main([given, folder, mode = 'open']) {
           const names = beside && screen === 'orchestrator' ? Object.values(NAMES).filter(name => name !== NAMES.orchestrator) : [NAMES[screen]]
           if (!names.some(name => named.includes(name))) fail(`${screen} at ${width}: the window is named ${named.join(', ') || 'nothing'}, not ${names.join(' or ')}`)
           if (screen === 'needs' && !holds(held.filter(line => line.role !== 'AXWindow'), OPENED)) fail(`${screen} at ${width}: the opened ticket is not named`)
+          // One edge for title, search field and rows, at every width (ov-2343).
+          if (screen === 'board' || screen === 'needs') {
+            const { faults, measured } = screen === 'board' ? boardEdges(held) : ticketEdges(held, OPENED)
+            console.log(`${screen} at ${width}: edges ${JSON.stringify(measured)}`)
+            for (const fault of faults) fail(`${screen} at ${width}: ${fault}`)
+            if (measured?.field) {
+              if (field !== null && field !== measured.field) fail(`${screen} at ${width}: the search field is ${measured.field} tall, and was ${field}`)
+              field = measured.field
+            }
+          }
           if (holds(held, SLIDE)) fail(`${screen} at ${width}: the slide check's line shows`)
           if (beside) {
             const faults = columnFaults(held)

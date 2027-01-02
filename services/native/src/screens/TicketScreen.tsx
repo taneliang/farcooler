@@ -13,6 +13,7 @@ import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
 import { fill, pageOf, type TicketWords } from '@farcooler/glacier-core/select/ticket'
 import type { Refusal } from '@farcooler/glacier-core/store/store'
 import { stopFailure } from '@farcooler/web-client/chat-copy'
+import { MAC } from '../mac/is'
 import { age } from '../age'
 import type { RuleTable } from '../core/terminal-rules'
 import type { TerminalHandle } from '../dom/GlacierTerminal'
@@ -80,7 +81,7 @@ export function TicketScreen(props: TicketScreenProps): ReactNode {
   const scrolled = useCallback((y: number) => setShrunk(was => shrinks(was, y)), [])
   // Small in one of two columns, as every title there is (header.tsx's headerOf).
   const column = useContext(ColumnSides) !== null
-  const large = !column && !shrunk && titled(props.tab)
+  const large = !MAC && !column && !shrunk && titled(props.tab)
   useEffect(() => latest.current.onTitle(title, large), [title, large])
   const terminal = useCallback((agent: Entity<'agent'>, page: Entity<'page'>) => (
     <Terminal key={agent.terminal} terminal={agent.terminal} bar={fill(words.terminal.bar, { key: page.key })} typing={words.terminal.typing} hidden={hidden} rules={rules} runner={runner} />

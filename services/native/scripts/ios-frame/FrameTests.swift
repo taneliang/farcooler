@@ -22,6 +22,7 @@ final class FrameTests: XCTestCase {
     var lost: Set<String> = []
     var wrong: [String] = []
     var measured: Set<String> = []
+    var aligned: Set<String> = []
     for shot in try XCTUnwrap(env["FC_SHOTS"]).split(separator: ",") {
       let parts = shot.split(separator: "/").map(String.init)
       if parts[0] != at {
@@ -42,6 +43,7 @@ final class FrameTests: XCTestCase {
       }
       // Before the picture, which the pose is looked at again around.
       if posed, duo, at == "board", pose.hasPrefix("open"), measured.insert(pose).inserted { wrong += edges(pose) }
+      if posed, at == "board", aligned.insert(pose).inserted { wrong += oneEdge(pose) }
       let name = "\(size)-\(pose)-\(at)-\(parts[2])"
       guard posed, look == parts[2], let image = try still(pose, name) else {
         print("not taken: \(name), the Simulator is not \(pose) and \(parts[2])")
@@ -77,6 +79,18 @@ final class FrameTests: XCTestCase {
     }
     _ = poses(pose)
     return wrong
+  }
+
+  /// The Board's title, search field and rows start within a point of one edge (ov-2343), on every device and pose.
+  private func oneEdge(_ when: String) -> [String] {
+    step("read the thread")
+    let title = app.navigationBars.staticTexts["Board"].firstMatch, search = app.searchFields.firstMatch
+    let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'ticket:'")).firstMatch
+    guard title.waitForExistence(timeout: 5), search.exists, row.exists else { return ["\(when): no title, search field or row to measure"] }
+    let starts = [title.frame.minX, search.frame.minX, row.frame.minX]
+    print("one edge, \(when): title \(starts[0]), search field \(starts[1]), rows \(starts[2])")
+    guard let low = starts.min(), let high = starts.max(), high - low > 1 else { return [] }
+    return ["\(when): the title starts at \(starts[0]), the search field at \(starts[1]) and the rows at \(starts[2])"]
   }
 
   /// Nothing where the column reaches the window's right side, where the system's own column may be.

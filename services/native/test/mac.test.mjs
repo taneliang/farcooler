@@ -259,7 +259,11 @@ if (what === 'where') { console.log(JSON.stringify({ frame: !on[width] ? null : 
 const read = () => {
   const { screen, name, words } = shown(), at = (word, x, y = 700) => ({ role: 'AXGroup', words: [word], frame: [x, y, 40, 20] })
   const chat = beside ? [at('hide-beside', across - 60, 20), at('pane-box', across - 370), ...process.env.CROWDED ? [at('ticket:t-1960', across - 200, 300)] : []] : []
-  return [{ role: 'AXWindow', words: ['SceneWindow', beside && screen === 'orchestrator' ? 'Needs you' : name], frame: [0, 0, across, 900] },
+  // The Board's title, search field and a row on one edge, and an opened ticket's title over its line. SKEW: the field is 8 off.
+  const line = (word, x, y, w, h = 20) => ({ role: 'AXStaticText', words: [word], frame: [x, y, w, h] })
+  const edges = screen === 'board' ? [line('Board', 236, 40, 60), line('Search tickets', process.env.SKEW ? 228 : 236, 70, 288, 28), line('ticket:t-1960', 236, 120, 288, 50)]
+    : screen === 'needs' && words.includes('Board: keep the tab across a reload') ? [line('Board: keep the tab across a reload', 556, 20, 300), line('ov-1960 · filed 38m ago', 556, 60, 200)] : []
+  return [...edges, { role: 'AXWindow', words: ['SceneWindow', beside && screen === 'orchestrator' ? 'Needs you' : name], frame: [0, 0, across, 900] },
     { role: 'AXGroup', words: words.filter(word => !beside || word !== 'strip-ask'), frame: [0, 40, 300, 600] }, ...chat]
 }
 const lines = what === 'blob' ? [{ blob: '0a1b' }] : what === 'read' ? read() : [what === 'size' ? { id: 7, width: wide, height: Number(height), set: late ? -25204 : 0 } : { width: 1920 }]

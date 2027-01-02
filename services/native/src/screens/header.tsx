@@ -25,6 +25,7 @@ import { SafeAreaView } from 'react-native-screens/experimental'
 
 import { TitleEdge } from '../../modules/fc-device/title-edge'
 import { Icon } from '../icons/Icon'
+import { MAC } from '../mac/is'
 import { ICONS, type IconName } from '../shared/icons'
 import { useTheme } from '../shared/theme'
 import { ColumnSides } from './column'
@@ -42,12 +43,13 @@ export const HEADER: NativeStackNavigationOptions = !IOS ? { headerShadowVisible
 /// The tabs' first pages, whose title is large on iOS and shrinks into the bar as the page scrolls (ov-2091): iOS does it
 /// for a scroll view that starts at the page's top, so each is in SCROLLS too. A page opened from one has a small title.
 /// So has every page where the window has no room of its own for a large one (`small`, shell.tsx): with two columns, beside
-/// a small title (ov-2228), and wherever iPhone Duo's column is at the side (ov-2233).
+/// a small title (ov-2228), and wherever iPhone Duo's column is at the side (ov-2233). A Mac's are small at every width, so
+/// that its title and search field don't change as the window does (ov-2343).
 const LARGE: ReadonlySet<string> = new Set(['Home', 'Needs', 'Board', 'Landings'])
 /// A ticket's title is large too, and the page itself says when it shrinks (large-title.ts). It is small only in `columns`,
 /// as the page has it (TicketScreen.tsx): the two must agree, or the title would change size as the page opens.
 export const headerOf = (screen: string, small = false, columns = small): NativeStackNavigationOptions =>
-  IOS && (screen === 'Ticket' ? !columns : !small && LARGE.has(screen)) ? { ...HEADER, headerLargeTitleEnabled: true } : HEADER
+  IOS && !MAC && (screen === 'Ticket' ? !columns : !small && LARGE.has(screen)) ? { ...HEADER, headerLargeTitleEnabled: true } : HEADER
 /// How tall a header with a small title is, under the status bar: the chat's own is as tall (wiring/chat.tsx).
 export const HEAD = !IOS ? 64 : GLASS ? 54 : 44
 

@@ -209,6 +209,9 @@ test('the first page of each tab has a large title on iOS, and what opens from i
     assert.deepEqual(ios.headerOf(page, true), ios.HEADER, page)
   }
   for (const page of ['Plan', 'Runner', 'Account', 'Device']) assert.deepEqual(ios.headerOf(page), ios.HEADER, page)
+  // A Mac's are small at every width (ov-2343).
+  const mac = load('src/screens/header.tsx', { 'react-native': { Platform: { OS: 'ios', Version: '26.2' }, StyleSheet: { create: styles => styles } }, '../mac/is': { MAC: true } })
+  for (const page of [...Object.values(ROOTS), 'Ticket']) assert.deepEqual(mac.headerOf(page), mac.HEADER, page)
   // A ticket's too is large (ov-2224), and small in a column. By the Duo's side column its page has it large, so it opens so.
   assert.equal(ios.headerOf('Ticket').headerLargeTitleEnabled, true)
   assert.deepEqual(ios.headerOf('Ticket', true, true), ios.HEADER)
