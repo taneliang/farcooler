@@ -19,14 +19,15 @@ import UIKit
 /// - `bar` keeps the system's bar over the column, for the system's own sidebar button in it.
 /// - `back` has the swipe from the edge go back, with one column: the stack is the column's own. A stack whose bar is hidden takes
 ///   none until something else answers for it. `onSwipe` says that one has begun, and the column that appears that it went through.
-/// - `keys` gives this split view the Mac's sidebar key while it is over the window (MacSidebar.swift).
+/// - `keys` gives this split view the Mac's sidebar key while Workspaces is beside the chat (MacSidebar.swift). One column of the two says it,
+///   and it is null in the other, which then leaves the key as it is.
 public class SplitColumn: ExpoView, UIGestureRecognizerDelegate {
   var two = false
   var foot: Double = 0
   var fold: Double = 0
   var bar = false
   var back = false
-  var keys = false
+  var keys: Bool?
   /// How often UIKit has made two columns of one. It is only for this to look again after each.
   var turns = 0
   let onSwipe = EventDispatcher()
@@ -61,7 +62,7 @@ public class SplitColumn: ExpoView, UIGestureRecognizerDelegate {
       if back { swipe.delegate = self }
     }
     #if targetEnvironment(macCatalyst)
-    if keys { MacSidebar.front = split } else if let split = split, MacSidebar.front === split { MacSidebar.front = nil }
+    MacSidebar.give(keys, to: split)
     #endif
     // On what holds the split view, which takes how wide it is from there, as from a window.
     if #available(iOS 17.0, *), let split = split {

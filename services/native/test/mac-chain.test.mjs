@@ -42,6 +42,22 @@ test('the app\'s keys are none that the system has, and a file is taken anywhere
   assert.deepEqual([one.next, one.back], ['nothing', 'nothing'])
 })
 
+test('the sidebar\'s key is Workspaces\' while it is beside the chat, whichever column is told last, and else the tabs\'', { skip: !swiftc && 'FC_SWIFTC names no Swift compiler on Linux', timeout: 120_000 }, () => {
+  const build = (name, change = text => text) => {
+    const out = mkdtempSync(join(scratch, 'front-'))
+    // SplitSeat, after it, asks for the library's own methods by name, which only Apple's runtime can.
+    writeFileSync(join(out, 'SplitColumn.swift'), 'import Foundation\n' + change(plain('SplitColumn.swift').split('/// Beside a split view in the same box')[0]))
+    writeFileSync(join(out, 'MacSidebar.swift'), 'import Foundation\n' + plain('MacSidebar.swift'))
+    execFileSync(swiftc, ['-swift-version', '5', '-suppress-warnings', '-module-name', 'front', '-o', join(out, name), ...['SplitColumn.swift', 'MacSidebar.swift'].map(file => join(out, file)), ...['UIKit.swift', 'main.swift'].map(file => join(import.meta.dirname, 'mac-front', file))], { stdio: 'inherit' })
+    return Object.fromEntries(execFileSync(join(out, name), { encoding: 'utf8' }).trim().split('\n').map(line => line.split(': ')))
+  }
+  const good = { opened: 'Workspaces', 'one column': 'the tabs’ sidebar', 'two again': 'Workspaces', 'the chat’s column alone told': 'Workspaces', 'the chat over the lists': 'the tabs’ sidebar', 'beside again': 'Workspaces', 'a tab’s list told': 'Workspaces' }
+  assert.deepEqual(build('now'), good)
+  // As it was, with the second column saying no for itself: the check has to see that, or it shows nothing.
+  const was = build('was', text => text.replace('give(keys, to:', 'give(keys ?? false, to:'))
+  assert.deepEqual([was.opened, was['two again'], was['the chat’s column alone told']], Array(3).fill('the tabs’ sidebar'))
+})
+
 test('the next and the previous workspace can be asked for whenever there is more than one, whatever is on show', () => {
   for (const list of [false, true]) for (const box of [false, true]) for (const canClose of [false, true]) for (const count of [1, 2, 12]) {
     const keys = appKeys({ ...STATE, list, box, canClose, workspaces: Array.from({ length: count }, (_, i) => ({ id: `w${i}`, label: `${i}` })), workspace: 'w0' }, WORDS)

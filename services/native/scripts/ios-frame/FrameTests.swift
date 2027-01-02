@@ -731,6 +731,9 @@ final class FrameTests: XCTestCase {
       }
       if !onShow("pane-box"), !tap("strip-chat") { miss("a tap on the strip, which is not on show") }
       Thread.sleep(forTimeInterval: 2)
+      // Workspaces comes from the edge only where it was hidden beside the chat. Over the lists the chat stays.
+      swipeBack()
+      try shows(false, true, "the chat over the lists, after a swipe from the edge")
       if !tap("to-workspaces") { miss("the chat's arrow, which is not on show") }
       try shows(true, true, "Workspaces beside the chat")
       if let button = own.first(where: { onShow($0) }) {

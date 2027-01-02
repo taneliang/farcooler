@@ -16,7 +16,14 @@ enum MacSidebar {
   nonisolated static var works: Bool { if #available(macCatalyst 18.0, *) { return true } else { return false } }
 
   /// Workspaces and the chat, while they are over the window (SplitColumn.swift).
-  static weak var front: UISplitViewController?
+  private(set) static weak var front: UISplitViewController?
+
+  /// A column of `split` says whether the key is that split view's. Null is a column with no say: both columns are told of every change,
+  /// and the second took the key from the first.
+  static func give(_ keys: Bool?, to split: UISplitViewController?) {
+    guard let keys = keys, let split = split else { return }
+    if keys { front = split } else if front === split { front = nil }
+  }
 
   /// Null where there is none to show, as before the app has signed in.
   static var hidden: Bool? {

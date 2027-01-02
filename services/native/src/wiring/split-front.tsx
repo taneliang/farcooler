@@ -3,7 +3,7 @@
 ///
 /// - With room for both, Workspaces is the first column. The system's sidebar button in its bar hides it, and so does a swipe on the
 ///   Duo and ⌃⌘S on the Mac (MacSidebar.swift). Hidden, the chat is full screen in the model's words, and the arrow in its head brings
-///   Workspaces back, as do the same swipe and key.
+///   Workspaces back, as do the same swipe and key. Over the lists the chat has none of these: only its own arrow leads to Workspaces.
 /// - With one column both are in the system's own stack, and the chat comes in over Workspaces and goes back by its swipe.
 /// - Both are made once. Only UIKit moves them, so a fold and the way between them keep the chat's words, its place and what is typed.
 /// - Folded across, as a laptop is, one is over the other, which no split view does. Both are then in the chat's column, which stays, and our
@@ -24,7 +24,7 @@ import type { Part, Parts } from './front'
 import { SETTLE } from './settled'
 import { metricsOf, WIDE } from './split'
 import type { Wired } from './stack'
-import { hasChat, isUp } from './ways'
+import { hidesSpaces } from './ways'
 
 export function SplitFront({ app: { frame, place }, front, parts, seen, list, chat }: {
   app: Wired
@@ -41,8 +41,8 @@ export function SplitFront({ app: { frame, place }, front, parts, seen, list, ch
   const columns = nav.columns === 1 || layout.list === undefined ? null : columnsOf(layout.list, { left: insets.left, width: width - insets.left - insets.right, height }, fold), across = !!columns?.stack
   /// How many columns UIKit has, and whether the first is hidden.
   const two = nav.columns === 2 && !across, hide = front === 'chat'
-  /// Its own ways to hide it and bring it back: with no workspace on show there is nothing but Workspaces to see.
-  const can = two && isUp(screen) && hasChat(screen)
+  /// Its own ways to hide it and bring it back.
+  const can = two && hidesSpaces(screen)
   /// With one column, the one that shows. Out of sight the chat is made ready, as it is what comes up over the lists.
   const top = front === 'list' && seen ? 'primary' : 'secondary'
 
@@ -99,6 +99,7 @@ export function SplitFront({ app: { frame, place }, front, parts, seen, list, ch
               {across && list(parts.list, [parts.list.box, front === 'chat' && styles.gone])}
               <View key="chat" pointerEvents="box-none" style={styles.fill} collapsable={false}>{across ? chat(parts.chat, parts.chat.box) : chat(two ? { ...part, width: part.width - part.insets.left, hides: true } : part)}</View>
             </>}</ColumnRoom>
+            {/* No `keys`: the first column says it for both. */}
             {SplitColumn && <SplitColumn {...own} fold={clear} />}
           </View></Split.Column>
         </Split.Host>

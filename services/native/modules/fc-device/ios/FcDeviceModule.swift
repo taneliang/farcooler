@@ -38,7 +38,7 @@ public class FcDeviceModule: Module {
       Prop("fold") { (view: SplitColumn, fold: Double) in view.fold = fold }
       Prop("bar") { (view: SplitColumn, bar: Bool) in view.bar = bar }
       Prop("back") { (view: SplitColumn, back: Bool) in view.back = back }
-      Prop("keys") { (view: SplitColumn, keys: Bool) in view.keys = keys }
+      Prop("keys") { (view: SplitColumn, keys: Bool?) in view.keys = keys }
       Prop("turns") { (view: SplitColumn, turns: Int) in view.turns = turns }
       Events("onSwipe")
       OnViewDidUpdateProps { (view: SplitColumn) in view.settle() }

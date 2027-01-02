@@ -221,7 +221,8 @@ const shown = () => JSON.parse(readFileSync(process.env.SHOWN, 'utf8'))
 // The app's columns, as they should be: a sidebar of 220 that the list's column goes under, a list whose scroll bar is just short of its edge, and one that is
 // hidden when it is dragged shut. STUCK: the strip goes with a hidden list, the edge is never dragged wider, the sidebar never
 // comes back, one column has no Back, and a ticket made again is at its newest note, of 60.
-// Opened on the chat it has Workspaces beside it, or with one column over it. STUCK there: the key hides it for good, the system's button is not there, and the box is emptied as the window narrows.
+// Opened on the chat it has Workspaces beside it, or with one column over it, and the chat over the lists by their strip. TAKEN: once it has been narrow, the
+// key is no longer Workspaces'. DROPPED: the key takes the chat from over the lists. STUCK there: the key hides it for good, the system's button is not there, and the box is emptied as the window narrows.
 const kept = process.env.SHOWN + '.columns', stuck = !!process.env.STUCK
 const is = { wide: 320, two: true, note: 57, ...existsSync(kept) && JSON.parse(readFileSync(kept, 'utf8')) }
 const list = !is.chat && (is.two ? !is.hidden : !is.open), x = is.bare ? 0 : 220
@@ -235,14 +236,20 @@ on['strip-ask'] = !is.chat && !beside && !(stuck && is.hidden)
 if (beside) on['pane-box'] = true
 const front = { hides: false, up: false, typed: '', ...is.front, on: existsSync(process.env.SHOWN) && shown().screen === 'orchestrator' && across < 1380 }
 if (front.on) {
-  const list = is.two ? !front.hides : front.up, chat = is.two || !front.up
-  Object.assign(on, { 'workspace-kitchen': list, 'workspace-w': list, 'pane-box': chat, 'to-workspaces': chat && !list, 'Hide Sidebar': is.two && list && !stuck })
-  if (what === 'key' && width === '1') { if (!front.hides || !stuck) front.hides = !front.hides }
+  const list = !front.lists && (is.two ? !front.hides : front.up), chat = front.lists ? front.over : is.two || !front.up
+  Object.assign(on, { 'workspace-kitchen': list, 'workspace-w': list, 'pane-box': chat, 'to-work': chat, 'to-workspaces': chat && !list, 'strip-ask': front.lists && !front.over, 'Hide Sidebar': is.two && list && !stuck })
+  if (what === 'size' && wide < 760) front.narrowed = true
+  if (what === 'key' && width === '1') {
+    if (front.lists) { if (process.env.DROPPED && front.over) front.lists = front.hides = false }
+    else if (!(process.env.TAKEN && front.narrowed) && (!front.hides || !stuck)) front.hides = !front.hides
+  }
   if (what === 'key' && width === '9') front.typed = readFileSync(process.env.SHOWN + '.paste', 'utf8')
   if (what === 'size' && wide < 760 && stuck) front.typed = ''
   if (what === 'click' && on[width]) {
     if (width === 'Hide Sidebar') front.hides = true
-    if (width === 'to-workspaces') { if (is.two) front.hides = false; else front.up = true }
+    if (width === 'to-work') { front.lists = true; front.over = false }
+    if (width === 'strip-ask') front.over = true
+    if (width === 'to-workspaces') { front.lists = false; if (is.two) front.hides = false; else front.up = true }
     if (width.startsWith('workspace-')) front.up = false
   }
   is.front = front
@@ -267,7 +274,7 @@ if (what === 'click') {
   if (width === 'ticket:t-1960') { is.open = true; is.note = 57 }
   if (width === 'BackButton') is.open = false
   if (width === 'Show the list') is.hidden = false
-  if (width === 'strip-ask') is.chat = true
+  if (width === 'strip-ask' && !front.on) is.chat = true
 }
 writeFileSync(kept, JSON.stringify(is))
 if (what === 'texts' && width === 'pane-thread') { console.log(JSON.stringify({ text: 'The gripper holds a wet plate now.', top: 40, height: 20, of: 300 })); process.exit() }
@@ -404,11 +411,13 @@ test('the columns are dragged, hidden and narrowed, and a person who would be st
 
 test('Workspaces beside the chat is hidden, brought back and narrowed, and what is lost or stuck there fails the run', async () => {
   const taken = out => readdirSync(out).filter(file => /^front-\d+-.*\.png$/.test(file)).length
-  const [good, stuck] = await Promise.all([open('front'), open('front-stuck', { STUCK: '1' })])
+  const [good, stuck, lost, dropped] = await Promise.all([open('front'), open('front-stuck', { STUCK: '1' }), open('front-taken', { TAKEN: '1' }), open('front-dropped', { DROPPED: '1' })])
   assert.equal(good.code, 0, good.said)
   assert.match(good.said, /front: the system's button is 'Hide Sidebar'/)
-  assert.equal(taken(good.out), 12)
+  assert.equal(taken(good.out), 20)
   for (const what of [/FAILED: front, back by the key: workspaces not on show/, /FAILED: front, hidden by the system’s button: nothing on show is ToggleSidebar or /, /FAILED: front, 700 wide: the message box has '', not 'Kept by the Mac run'/]) assert.match(stuck.said, what)
+  assert.deepEqual(lost.said.match(/FAILED: front.*/g), ['FAILED: front, hidden by the key, after 700: workspaces on show', 'FAILED: front, hidden by the key, after 700: arrow not on show'])
+  assert.match(dropped.said, /FAILED: front, the key, over the lists: workspaces on show/)
 })
 
 test('the run tries the hands, and fails by name what an app does not do', async () => {

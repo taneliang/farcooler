@@ -307,7 +307,11 @@ class App {
   button = () => this.does('the chat\'s button', () => this.on('to-work').tap(), s => model.toWork(s, this.here(s).length > 0))
   down = () => this.does('a swipe down', () => this.drag('chat-head', SIZES[this.name].height * 0.5), model.swipeDown)
   tab = place => this.does(`the tab ${TITLES[place]}`, () => this.on(`nav-${{ needs: 'Needs', board: 'Board', landings: 'Landings', home: 'Home' }[place]}`).tap(), s => model.tapTab(s, place))
-  strip = () => this.does('the strip', () => this.on('strip-chat').tap(), model.tapStrip)
+  strip = async () => {
+    await this.does('the strip', () => this.on('strip-chat').tap(), model.tapStrip)
+    // The system can't bring Workspaces over the chat there, which would take it from over the lists (split-front.tsx).
+    assert.equal(await this.page.locator('[data-testid="front"] [data-testid="system-hide"]').count(), 0, 'the chat over the lists has no swipe to Workspaces')
+  }
   out = () => this.does('the chat\'s arrow', () => this.on('to-workspaces').tap(), model.toWorkspaces)
   ask = () => this.does('Ask', () => this.on('strip-ask').tap(), model.ask)
   row = async (what, item, find) => this.does(`the row ${what}`, () => find(this.page.locator('[data-testid="column-list"]:visible')).first().tap(), s => model.tapRow(s, item))

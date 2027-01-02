@@ -2,14 +2,15 @@
 // mac-shoot.mjs after the lists' own columns. Each step is a picture, front-<n>-<step>.png.
 //
 // It fails where Workspaces can't be hidden or brought back by the system's own button and key and by our arrow, where the window narrowed
-// or widened shows the wrong one of the two, and where the words typed to the orchestrator, or where its chat is read, are lost on the way.
+// or widened shows the wrong one of the two, where the key does anything to the chat over the lists, and where the words typed to the orchestrator, or where its chat is read, are lost on the way.
 
 import { join } from 'node:path'
 
 const S = 1, V = 9 // the keys' virtual codes
 const TYPED = 'Kept by the Mac run'
-/// A row of Workspaces, which nothing else has; what the chat always has; and the arrow in its head, which only a chat alone has.
-const PARTS = { workspaces: 'workspace-kitchen', chat: 'pane-box', arrow: 'to-workspaces' }
+/// A row of Workspaces, which nothing else has; what the chat always has; the arrow in its head, which only a chat alone has; and the strip under
+/// the lists.
+const PARTS = { workspaces: 'workspace-kitchen', chat: 'pane-box', arrow: 'to-workspaces', strip: 'strip-ask' }
 /// What macOS may call its own button for the first column. Which one it is, the first run says.
 export const SYSTEM = ['ToggleSidebar', 'Toggle Sidebar', 'Hide Sidebar', 'Show Sidebar', 'Sidebar']
 
@@ -66,6 +67,16 @@ export async function front({ launch, ask, call, until, sleep, settle, hand, fai
   await step('Workspaces, at 700', () => click(PARTS.arrow), { workspaces: true, chat: false })
   await step('the chat again, at 700', () => click('workspace-w'), CHAT)
   await step('1280 wide again', () => size(1280, 832), BOTH)
+  // Two columns made of one is where the second took the key from the first.
+  await step('hidden by the key, after 700', key, CHAT)
+  await step('back by the key, after 700', key, BOTH)
   await step('another workspace', () => { click(PARTS.workspaces) }, { workspaces: true, arrow: false })
   await step('the first one again', () => click('workspace-w'), BOTH)
+  // Over the lists the chat stays where it is: the key is the navigation's, under it, so it is pressed twice. At 900 no chat has its own column.
+  await step('900 wide', () => size(900, 760), BOTH)
+  await step('the lists, at 900', () => click('to-work'), { workspaces: false, strip: true })
+  await step('the chat over the lists', () => click(PARTS.strip), CHAT)
+  await step('the key, over the lists', key, CHAT)
+  await step('the key again, over the lists', key, CHAT)
+  await step('back to the lists', () => click('to-work'), { workspaces: false, strip: true })
 }

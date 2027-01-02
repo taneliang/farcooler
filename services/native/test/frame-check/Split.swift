@@ -104,6 +104,7 @@ import Foundation
       note -= 4
       return
     }
+    if modal, pane.fault == .dropped, from.x < 10, from.y == to.y { front = true; hides = false; return }
     // The edge is taken a little past it, as an assumption.
     if !modal, !collapsed, !hidden, from.y == to.y, abs(from.x - wide - 6) < 1 { wide += to.x - from.x; return }
     if shipped, !modal, !collapsed, from.x > 300, to.x < 100 { hidden = true; return }

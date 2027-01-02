@@ -92,6 +92,8 @@ public enum Fault: String {
   case stale
   /// Workspaces beside the chat (ov-2370): without the system's own button; or folding takes what is typed.
   case unbuttoned, unkept
+  /// A swipe from the edge takes the chat from over the lists (ov-2370).
+  case dropped
 }
 
 @MainActor public final class Pane {

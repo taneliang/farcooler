@@ -23,6 +23,9 @@ const FRONT = { workspaces: 'up', both: 'up', chat: 'up', full: 'up', over: 'up'
 export const isUp = (screen: Screen): boolean => FRONT[screen] === 'up'
 /// The chat has its own column beside the work.
 export const isAside = (screen: Screen): boolean => FRONT[screen] === 'side'
+/// The system's own ways to hide Workspaces and bring it back are there (split-front.tsx): only where it is beside the chat or the chat was
+/// given its room. Over the lists the chat hides it too, but there they would drop the chat from over them.
+export const hidesSpaces = (screen: Screen): boolean => screen === 'both' || screen === 'full'
 /// Which of the two are drawn. Workspaces with no workspace open has the other column beside it where there are two, which says so.
 export const frontOf = (screen: Screen, columns: 1 | 2): 'both' | 'list' | 'chat' =>
   screen === 'both' || (screen === 'workspaces' && columns === 2) ? 'both' : screen === 'workspaces' ? 'list' : 'chat'
