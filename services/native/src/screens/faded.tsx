@@ -3,7 +3,7 @@
 /// made of the system's colors, which change by themselves, and needs a library, and strips side by side have seams.
 
 import { useContext, useMemo, useState, type ReactNode } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { StyleSheet, View, type ColorValue } from 'react-native'
 
 import { useTheme } from '../shared/theme'
 import { Covers, RISES } from './follows'
@@ -37,12 +37,13 @@ export function Faded({ children }: { children(pad: Pad): ReactNode }): ReactNod
   )
 }
 
-export function Edge({ at, tall: fade = FADE }: { at: 'top' | 'bottom'; tall?: number }): ReactNode {
+/// `on` is the color it fades to, where that isn't the page's.
+export function Edge({ at, tall: fade = FADE, on }: { at: 'top' | 'bottom'; tall?: number; on?: ColorValue }): ReactNode {
   const { bgPanel } = useTheme()
   return (
     <View testID={`fade-${at}`} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden style={[styles.edge, styles[at], { height: fade }]}>
       {/* So that together they cover the page a little more with each point, and all of it at the end. */}
-      {Array.from({ length: fade }, (_, i) => fade - i).map(tall => <View key={tall} style={[styles.layer, { [at]: -OVER, height: tall + OVER, backgroundColor: bgPanel, opacity: 1 / tall }]} />)}
+      {Array.from({ length: fade }, (_, i) => fade - i).map(tall => <View key={tall} style={[styles.layer, { [at]: -OVER, height: tall + OVER, backgroundColor: on ?? bgPanel, opacity: 1 / tall }]} />)}
     </View>
   )
 }

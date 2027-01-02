@@ -1,6 +1,7 @@
 /// A ticket's page in the app (ov-2072): what Android and iOS draw their own
 /// way for the shared screen (shared/Ticket.tsx). The Activity is an inverted
-/// list, as the orchestrator pane's thread is, and a reply, a question's
+/// list, as the orchestrator pane's thread is, or under a question the rest of
+/// its page (ticket-page.tsx), and a reply, a question's
 /// card and the message box are the pane's own (thread-parts.tsx). The tabs
 /// are the system's segments, ⋯ is a menu in the page's header, Rename is a
 /// sheet and Close an alert (ov-2109). The buttons, state marks, spinner and
@@ -8,8 +9,8 @@
 
 import { useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
-import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, type ComponentProps, type ComponentRef, type ReactNode } from 'react'
-import { ScrollView, StyleSheet, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
+import { useCallback, useLayoutEffect, useMemo, useRef, type ComponentProps, type ComponentRef, type ReactNode } from 'react'
+import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native'
 
 import { DELIVERED } from '../drafts/words'
 import { Icon } from '../icons/Icon'
@@ -22,7 +23,6 @@ import { Edge, Faded, fadeOf } from './faded'
 import { Form } from './form'
 import { headerMenu, noHeaderButton, useHeader } from './header'
 import { Follows, Spare, Uncovered } from './follows'
-import { useKeyboard } from './keyboard'
 import { KeptList, type KeptListHandle } from './kept-list'
 import { KitButton } from './kit-button'
 import { useLeftScroll } from './left-at'
@@ -31,6 +31,7 @@ import { EmptyMark, LineGlyph, Loading } from './needs-kit'
 import { OutgoingBubble, State, useNewest } from './outgoing'
 import { Segments } from './segments'
 import { Sheet } from './sheet'
+import { TicketPage, useCramped, useScrolled } from './ticket-page'
 import { MessageBox, Question, QuietLine, RowBody, Words, stylesFor as partsFor, type Asking } from './thread-parts'
 import { ViewerHost } from './viewer'
 
@@ -38,20 +39,15 @@ const none = (): void => {}
 /// Half of that, or more, is the conversation's.
 const fadeUnder = (room: number): ReactNode => <Edge at="top" tall={fadeOf(room / 2)} />
 /// The tabs and the question are over the conversation, which goes up under them with the keyboard.
-const Together = ({ children }: { children: ReactNode }): ReactNode => <Follows over={fadeUnder}>{children}</Follows>
+const Together = ({ still, children }: { still?: boolean; children: ReactNode }): ReactNode => <Follows still={still} over={fadeUnder}>{children}</Follows>
 /// Over the list, which has no lines then and is still there to be pulled.
 const Clear = ({ children }: { children: ReactNode }): ReactNode => <Uncovered style={marks.clear}>{children}</Uncovered>
 
 type Props<K extends keyof TicketKit> = ComponentProps<Required<TicketKit>[K]>
 
-/// How far the Activity or the Brief has been scrolled from where it rests, for the page's title (large-title.ts).
-export const Scrolled = createContext<(y: number) => void>(none)
-const useScrolled = (): ((event: NativeSyntheticEvent<NativeScrollEvent>) => void) => {
-  const say = useContext(Scrolled)
-  return useCallback(event => say(event.nativeEvent.contentOffset.y), [say])
-}
+const List = ({ over, ...props }: ActivityListProps): ReactNode => over ? <TicketPage {...props} over={over} /> : <Newest {...props} />
 
-function List({ label, lines, row, onNearStart }: ActivityListProps): ReactNode {
+function Newest({ label, lines, row, onNearStart }: ActivityListProps): ReactNode {
   const scrolled = useScrolled()
   // Newest first, for the inverted list: it stays at the bottom as lines arrive.
   const newestFirst = useMemo(() => [...lines].reverse(), [lines])
@@ -146,12 +142,9 @@ function Over({ children }: Props<'Over'>): ReactNode {
 ///
 /// Cut off and not taken away: the menu in the header is theirs, and the tabs are drawn by how wide they are.
 function Head({ yields, children }: Props<'Head'>): ReactNode {
-  const { width, height } = useWindowDimensions(), keyboard = useKeyboard()
-  const gone = yields && keyboard > 0 && width > height && height - keyboard < BOTH
+  const cramped = useCramped(), gone = yields && cramped
   return <View testID="ticket-head" collapsable={false} style={gone && marks.gone} accessibilityElementsHidden={gone} importantForAccessibility={gone ? 'no-hide-descendants' : 'auto'} aria-hidden={gone}>{children}</View>
 }
-/// What a window has over its keyboard for the header (54), these (124), a message of two lines (84) and a line of the Activity (44).
-const BOTH = 306
 
 export const ticketKit: TicketKit = {
   List, Body, Words, Quiet, Question: Asked, Composer, Outgoing, Delivered: () => <State said={DELIVERED} />, Follows: Together, Clear, Spare, Tabs, Menu, Dialog, Picker, Button, Glyph: LineGlyph, Icon: Mark, Loading, EmptyMark, Over, Head,

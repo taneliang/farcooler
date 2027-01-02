@@ -99,7 +99,7 @@ test('all that is centred there is kept so: the first run, the spinner, and a ti
     assert.equal(chat.split(`<View style={styles.${style}}>`).length, 2)
     assert.ok(chat.includes(`<Uncovered><View style={styles.${style}}>`), style)
   }
-  assert.match(read('src/shared/Ticket.tsx'), /<Clear><Empty title=\{words\.emptyTitle\}[^>]*><\/Clear>/)
+  assert.match(read('src/shared/Ticket.tsx'), /empty = live && .*<Empty [^>]*title=\{words\.emptyTitle\}[^]*\{empty && !over && <Clear>\{empty\}<\/Clear>\}/)
   assert.match(read('src/screens/ticket-kit.tsx'), /const Clear = [^\n]*<Uncovered style=\{marks\.clear\}>[\s\S]*ticketKit: TicketKit = \{[^\n]*\n[^\n]*\bClear,/)
 })
 

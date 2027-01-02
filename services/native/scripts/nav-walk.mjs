@@ -573,6 +573,36 @@ const WALKS = {
     await app.ticketRow('Pane: remember docked or folded', 't-1952')
     assert.equal(await app.topOf('ticket-activity'), 0, 'opened again, it is at its newest')
   },
+  // The question, the tabs and the Activity are one page (ov-2362): it is read on from the same line of whichever part.
+  'A question\'s page read half-way, folded and opened': async app => {
+    const { name } = app, { other } = SIZES[name], id = 'ticket-activity'
+    await app.button()
+    await app.needRow(DECISION)
+    assert.equal(await app.topOf(id), 0, 'it opens at the question')
+    await app.on('ticket-earlier').tap()
+    await app.page.waitForTimeout(700)
+    await app.scroll(id, 1500)
+    await app.page.waitForTimeout(1300)
+    const under = () => app.page.locator(`[data-testid="${id}"]:visible`).last().evaluate(node => {
+      const top = [...node.querySelectorAll('[data-testid="ticket-tabs"]')].at(-1).getBoundingClientRect().bottom, { left, bottom } = node.getBoundingClientRect()
+      for (let y = top + 4; y < bottom; y += 6) for (const each of document.elementsFromPoint(left + 80, y)) { const line = node.contains(each) && !each.childElementCount && /^Note (\d+):/.exec(each.textContent.trim()); if (line) return Number(line[1]) }
+      return null
+    })
+    const was = await under()
+    assert.ok(was, 'a numbered note is under the tabs')
+    for (const size of [other, name]) {
+      await app.turn(size)
+      await app.page.waitForTimeout(3200)
+      const is = await under()
+      assert.ok(is !== null && Math.abs(is - was) <= 1, `${size}: read from note ${is}, and it was ${was}`)
+    }
+    // Another of its parts, and back.
+    await app.does('its brief', () => app.on('ticket-tab-brief').tap(), s => model.showPart(s, 'brief'))
+    await app.does('its activity', () => app.on('ticket-tab-activity').tap(), s => model.showPart(s, null))
+    await app.page.waitForTimeout(700)
+    const is = await under()
+    assert.ok(is !== null && Math.abs(is - was) <= 1, `back on its Activity: read from note ${is}, and it was ${was}`)
+  },
   // Only a build on the stand-in for the system's split view has a list that the person can hide (test/split/app-metro.config.js).
   'The list hidden, with the strip on what is opened': async app => {
     if (!app.two || !await app.page.getByTestId('system-split').count()) return
@@ -851,7 +881,7 @@ const times = []
 const NARROW = Object.keys(SIZES).filter(name => !WIDE.includes(name) && name !== 'ipad-13')
 const TIMED = 'Ten switches, each under 100 ms to its first row'
 const jobs = [...WIDE.map(name => () => walk(name, 'The chat in a column of its own', beside)), ...NARROW.flatMap(name => [
-  ...Object.entries(WALKS).filter(([title]) => title !== TIMED).map(([title, run]) => () => walk(name, title, run, { 'The last answer': { quiet: 'one' }, 'A ticket read half-way, folded and opened': { quiet: 'long' } }[title])),
+  ...Object.entries(WALKS).filter(([title]) => title !== TIMED).map(([title, run]) => () => walk(name, title, run, { 'The last answer': { quiet: 'one' }, 'A ticket read half-way, folded and opened': { quiet: 'long' }, 'A question\'s page read half-way, folded and opened': { quiet: 'long' } }[title])),
   // A link, or a notification, that opened the app.
   () => walk(name, 'Opened by a link to a ticket', async app => { app.nav = app.read(model.follow(app.nav, { workspace: null, thing: { kind: 'ticket', id: 't-1951' } })); await app.check('the link'); if (!app.two) await app.back(); await app.strip() }, { at: 'ticket/t-1951' }),
   () => walk(name, 'Opened by a link to a list, and to a page of Home', async app => { app.nav = app.read(model.follow(app.nav, { workspace: null, thing: { kind: 'plan' } })); await app.check('the link'); await app.tab('needs') }, { at: 'plan' }),

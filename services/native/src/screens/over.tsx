@@ -1,6 +1,6 @@
 /// Whose list it is, as its first row (ov-2246). In every list the name is as far under the page's title, and what follows
 /// is as far under the name: as the Board's tabs are, by their own space. A group's `head` has more than that over its
-/// words (shared/group.ts), so it is drawn up.
+/// words (shared/group.ts), so it is drawn up. Rows all of one group have no head, and drawn up the first would cover the name (ov-2362).
 
 import type { ReactNode } from 'react'
 import { StyleSheet, View } from 'react-native'

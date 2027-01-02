@@ -25,23 +25,26 @@ export const Covered = createContext<(covers: number | null) => void>(() => {})
 
 /// `over` is for a page with more of itself over this, which its far end is not to go over: it is cut off there, and `over` is
 /// drawn on it, in its place, for how tall this is over the keyboard. `onCovers` is for what is round it.
-export function Follows({ children, over, onCovers }: { children: ReactNode; over?(room: number): ReactNode; onCovers?(covers: number): void }): ReactNode {
+/// `still` is for a page that is read from its top, whose start would go out of sight (ov-2362): UIKit doesn't move it, and the
+/// box round the page gives up the height.
+export function Follows({ children, over, onCovers, still }: { children: ReactNode; over?(room: number): ReactNode; onCovers?(covers: number): void; still?: boolean }): ReactNode {
   const [room, setRoom] = useState(Infinity)
   const [{ covers, lifted }, setCover] = useState({ covers: 0, lifted: 0 })
   const covered = useContext(Covered)
   useEffect(() => {
-    if (!KeyboardFollow) return
+    if (!KeyboardFollow || still) return
     covered(0)
     return () => covered(null)
-  }, [covered])
+  }, [covered, still])
   const onCover = ({ nativeEvent: { covers, rests } }: { nativeEvent: Cover }): void => {
     setCover(was => ({ covers, lifted: rests ? covers : was.lifted }))
     covered(covers)
     onCovers?.(covers)
   }
-  const inside = <PageRoom.Provider value={room - covers}><Covers.Provider value={covers}>{children}</Covers.Provider></PageRoom.Provider>
+  const hidden = still ? 0 : covers
+  const inside = <PageRoom.Provider value={room - hidden}><Covers.Provider value={hidden}>{children}</Covers.Provider></PageRoom.Provider>
   const onLayout = ({ nativeEvent: { layout } }: { nativeEvent: { layout: { height: number } } }): void => { if (layout.height) setRoom(layout.height) }
-  if (!KeyboardFollow) return <View style={styles.fill} onLayout={onLayout}>{inside}</View>
+  if (!KeyboardFollow || still) return <View style={styles.fill} onLayout={onLayout}>{inside}</View>
   const moved = <KeyboardFollow style={[styles.fill, { top: -lifted }]} lifted={lifted} onCover={onCover} onLayout={onLayout}>{inside}</KeyboardFollow>
   return over ? <View collapsable={false} style={[styles.fill, styles.clips]}>{moved}{over(room - covers)}</View> : moved
 }

@@ -18,6 +18,7 @@ import { useSpins } from './Connection'
 import { BelowHeader } from './header'
 import { KeptList, type KeptListHandle } from './kept-list'
 import { useListKeys } from './keys-here'
+import { Answers, Long } from './long'
 import { MessageField } from './message-field'
 import { Over } from './over'
 import { Revealed, useReveals } from './reveal'
@@ -27,7 +28,7 @@ const none = (): void => {}
 
 function List(props: NeedsListProps): ReactNode {
   useImperativeHandle(props.handle, () => ({ claim: none, give: none, idle: () => false }), [])
-  const { count, keyOf, row, above } = props
+  const { count, keyOf, row, above, headed } = props
   // The workspace's name is over the rows, and scrolls with them.
   const lines = useMemo(() => [...(above ? ['above:'] : []), ...Array.from({ length: count }, (_, i) => keyOf(i))], [count, keyOf, !above])
   const list = useRef<KeptListHandle>(null)
@@ -39,7 +40,7 @@ function List(props: NeedsListProps): ReactNode {
   const open = (index: number): void => keyOf(index - first) === reading ? props.onOpen(index - first) : show(index)
   const cursor = useListKeys({ keys: lines, selectable: key => key !== 'above:', open, pass: show, reveal: key => list.current?.reveal(key) })
   return (
-    <KeptList ref={list} onScroll={onScroll} automaticallyAdjustKeyboardInsets lines={lines} row={useCallback((index: number) => above && !index ? <Over head>{above}</Over> : reveals(row(index - first, lines[index] === cursor)), [row, reveals, above, lines, cursor])}
+    <KeptList ref={list} onScroll={onScroll} automaticallyAdjustKeyboardInsets lines={lines} row={useCallback((index: number) => above && !index ? <Over head={headed}>{above}</Over> : reveals(row(index - first, lines[index] === cursor)), [row, reveals, above, headed, lines, cursor])}
       accessibilityLabel={props.label} before={above ? 0 : ABOVE} contentContainerStyle={[styles.list, !above && styles.clear]} contentInsetAdjustmentBehavior="automatic" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" />
   )
 }
@@ -78,7 +79,7 @@ const Reply = (props: ComponentProps<NonNullable<NeedsKit['Reply']>>): ReactNode
   <Revealed><MessageField {...props} ready={!!props.value.trim()} inCard testID="reply" /></Revealed>
 )
 
-export const needsKit: NeedsKit = { List, Reply, Glyph: LineGlyph, Loading, Notes: BelowHeader, EmptyMark: () => <EmptyMark of={SCREEN_ICONS.needs} /> }
+export const needsKit: NeedsKit = { List, Reply, Long, Answers, Glyph: LineGlyph, Loading, Notes: BelowHeader, EmptyMark: () => <EmptyMark of={SCREEN_ICONS.needs} /> }
 
 const ABOVE = space['2']
 const styles = StyleSheet.create({

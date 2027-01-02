@@ -34,7 +34,7 @@
 ///
 /// Every word is the core's: the entities' own, and `words`.
 
-import { Fragment, createElement, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactElement, type ReactNode } from 'react'
+import { Fragment, createElement, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactElement, type ReactNode, type RefObject } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 
 import type { Entity, Press, Topic } from '@farcooler/glacier-core/protocol/messages'
@@ -57,6 +57,7 @@ import { useLarge } from './large'
 import { Selectable } from './selectable'
 import { box, lines, words as say } from './plain'
 import { Text } from './text'
+import { shownFrom } from './shown-from'
 import { space, useTheme, type Theme } from './theme'
 import { together } from './together'
 import { WEB } from './web'
@@ -95,6 +96,10 @@ export interface ActivityListProps {
   onOpen(index: number): void
   /// The view is near the oldest line: page older ones in.
   onNearStart(): void
+  /// The app's, where the ticket was opened for something (ov-2362): what is over the lines on the one page that scrolls. That,
+  /// where the ticket is, and the tabs; the way to older lines than these; and what is said where there are none.
+  /// Another `top`, by its key, starts the page anew, and so does one that `reply` says was just asked for.
+  over?: { top: ReactElement; state: ReactNode; tabs: ReactNode; reply?: RefObject<boolean>; onEarlier?(): void; empty: ReactNode }
 }
 
 export type MenuEntry =
@@ -137,7 +142,8 @@ export interface TicketKit {
   Outgoing?: ComponentType<{ id: string; posting: Pick<Posting<unknown>, 'draftKey' | 'again' | 'takeBack' | 'remove' | 'past'>; refused?: Readonly<Record<string, string>>; over?: ThreadWords['over'] }>
   Delivered?: ComponentType
   /// The app's: what the Activity and the box are in, which goes with a keyboard that is swiped away.
-  Follows?: ComponentType<{ children: ReactNode }>
+  /// `still` where they are on a page with more over them, which the keyboard isn't to push out of sight.
+  Follows?: ComponentType<{ still?: boolean; children: ReactNode }>
   /// Round what is centred in the Activity's place: the part of it that a keyboard leaves in sight.
   Clear?: ComponentType<{ children: ReactNode }>
   /// Round what is drawn only while the page has the room: what the agent does now, which the state line says too.
@@ -199,8 +205,12 @@ export interface TicketProps {
   /// A question here starts or stops holding the window's one primary, and the questions start or stop being drawn.
   onPrimary?(held: boolean): void
   onAsks?(shown: boolean): void
-  /// The question the app has over the tabs (ov-2243), which the Activity then leaves out. It has the window's one primary.
+  /// What the app opened the ticket for, a question or a landing (ov-2243): the start of one page with the Activity (ov-2362).
+  top?: ReactElement
+  /// That question, which the Activity then leaves out. It has the window's one primary.
   asked?: string | null
+  /// The line that page was left at, which is among those it starts with.
+  had?(): string | undefined
   /// The ticket's worktree while the page is open, for a New Terminal opened from it; null for none.
   onWorktree?(worktree: string | null): void
   /// What of the ⋯ menu's own actions the host can do: all of them when it doesn't say.
@@ -275,6 +285,9 @@ export function Ticket(props: TicketProps): ReactNode {
   const lit = asked === 'files' ? 'changes' : asked
   const tab = asked === 'files' ? 'files' : tabs.find(each => each.id === lit)?.id ?? 'activity'
 
+  // Until the ticket is read, it isn't known to have the tab asked for.
+  const top = tab === 'activity' && (page || lit === null || lit === 'activity') ? props.top : undefined
+
   const view = useSelector(useMemo(
     () => activityView(ticket, terminal, { ticket: `ticket:${ticket}${runner ? `@${runner}` : ''}`, thread: terminal && `thread:${terminal}` }, runner),
     [ticket, terminal, runner]), sameActivity)
@@ -293,12 +306,19 @@ export function Ticket(props: TicketProps): ReactNode {
   const [own] = useState(() => new Map<string, string>())
   const typed = props.typed ?? own
   const [copied, setCopied] = useState(0)
+  const since = useState<string | null>()
+  const { onReply: toReply } = props, reply = useRef(false)
+  const onReply = useMemo(() => toReply && ((need: Parameters<typeof toReply>[0]) => { reply.current = true; toReply(need) }), [toReply])
 
   if (page?.missing) {
     return (
       <View {...look(s.screen, { c: 'g-screen g-ticket-page g-rn', role: 'region', data: { phone: phone || undefined } })}>
         {WEB && <Head {...props} title="" />}
-        <View {...look(s.body, { c: 'g-ticket-body' })}><Empty title={words.goneTitle} line={page.missing} of="file-text" kit={kit} /></View>
+        <View {...look(s.body, { c: 'g-ticket-body' })}>
+          {top ? <kit.List label={words.activity} lines={NO_LINES} row={() => null} activeKey={null} onActive={none} onOpen={none} onNearStart={none}
+            over={{ top, state: null, tabs: null, empty: <Empty within title={words.goneTitle} line={page.missing} of="file-text" kit={kit} /> }} />
+            : <Empty title={words.goneTitle} line={page.missing} of="file-text" kit={kit} />}
+        </View>
       </View>
     )
   }
@@ -332,41 +352,46 @@ export function Ticket(props: TicketProps): ReactNode {
     {running && view.working && page?.control && (WEB ? halt : <View style={s.halt}>{halt}</View>)}
     {entries.length > 0 && <kit.Menu label={words.more} entries={entries} onSelect={choose} />}
   </>
+  const where = <View style={s.top}><View style={s.fill}>{state}</View>{controls}</View>
+  const whyNot = notStopped && notStopped.terminal === terminal && view.working && <Said {...look([s.failed, s.notStopped], { c: 'g-not-sent', role: 'alert' })} accessibilityRole={WEB ? undefined : 'alert'}>{notStopped.words}</Said>
+  const bar = <View {...look(s.tabs, { c: 'g-ticket-tabs' })}><kit.Tabs label={words.tabs} items={tabs} value={lit === 'changes' ? 'changes' : tab} onChange={openTab} /></View>
   return (
     <View {...look(s.screen, { c: 'g-screen g-ticket-page g-rn', role: 'region', 'aria-labelledby': 'g-ticket-key', 'aria-busy': !page || undefined, data: { phone: phone || undefined, tab } })}>
       {WEB && <Head {...props} title={page?.key ?? ''}>{controls}</Head>}
-      {!page ? <kit.Loading label={words.loading} /> : <>
-        <Above yields={tab === 'activity' && !hidden}>
-        {WEB ? <Text {...look(undefined, { c: 'g-ticket-title', role: 'heading', 'aria-level': 2 })}>{page.title}</Text>
-          : <Over><View style={s.top}><View style={s.fill}>{state}</View>{controls}</View></Over>}
+      {!page && !top ? <kit.Loading label={words.loading} /> : <>
+        {page && !top && <Above yields={tab === 'activity' && !hidden}>
+        {WEB ? <Text {...look(undefined, { c: 'g-ticket-title', role: 'heading', 'aria-level': 2 })}>{page.title}</Text> : <Over>{where}</Over>}
         {WEB && state}
-        {notStopped && notStopped.terminal === terminal && view.working && <Said {...look([s.failed, s.notStopped], { c: 'g-not-sent', role: 'alert' })} accessibilityRole={WEB ? undefined : 'alert'}>{notStopped.words}</Said>}
-        <View {...look(s.tabs, { c: 'g-ticket-tabs' })}><kit.Tabs label={words.tabs} items={tabs} value={lit === 'changes' ? 'changes' : tab} onChange={openTab} /></View>
-        </Above>
+        {whyNot}
+        {bar}
+        </Above>}
         <View {...look(s.body, { c: 'g-ticket-body', role: 'tabpanel', 'aria-label': tabs.find(each => each.id === lit)?.label ?? tabs[0]?.label })}>
           {tab === 'activity' && (
             <View {...look(s.body, { c: 'g-ticket-split', data: { wide: wide || undefined } })}>
-              {wide && <Brief page={page} words={words} kit={kit} s={s} />}
-              <Together>
-                <Activity key={terminal ?? ''} ticket={ticket} topic={topic} terminal={terminal} view={view} words={words} thread={props.thread} age={props.age} kit={kit} s={s} runner={runner} to={running ? terminal ?? undefined : undefined} control={!!page.control}
-                  notTaken={props.notTaken} onPrimary={props.onPrimary} onAsks={props.onAsks} asked={props.asked} onReply={props.onReply} places={page.tabs} onTab={onTab} onTerminal={props.onTerminal} />
+              {wide && page && <Brief page={page} words={words} kit={kit} s={s} />}
+              <Together still={!!top}>
+                <Activity key={top ? 'page' : terminal ?? ''} over={top && { top, state: page && <>{where}{whyNot}</>, tabs: page && bar, reply, unread: !page }} had={props.had} since={since} ticket={ticket} topic={topic} terminal={terminal} view={view} words={words} thread={props.thread} age={props.age} kit={kit} s={s} runner={runner} to={running ? terminal ?? undefined : undefined} control={!!page?.control}
+                  notTaken={props.notTaken} onPrimary={props.onPrimary} onAsks={props.onAsks} asked={props.asked} onReply={onReply} places={page?.tabs ?? NO_TABS} onTab={onTab} onTerminal={props.onTerminal} />
                 {agent?.stopped && <Stopped agent={agent} words={words} kit={kit} s={s} />}
-                {page.control && <TicketComposer ticket={ticket} runner={runner} page={page} agent={running ? agent : undefined} words={words} thread={props.thread} kit={kit} s={s} />}
+                {page?.control && <TicketComposer ticket={ticket} runner={runner} page={page} agent={running ? agent : undefined} words={words} thread={props.thread} kit={kit} s={s} />}
               </Together>
             </View>
           )}
-          {tab === 'brief' && <Brief page={page} words={words} kit={kit} s={s} />}
-          {tab === 'terminal' && (running ? props.terminal(agent, page)
+          {page && tab === 'brief' && <Brief page={page} words={words} kit={kit} s={s} />}
+          {page && tab === 'terminal' && (running ? props.terminal(agent, page)
             : agent ? <Stopped agent={agent} words={words} kit={kit} s={s} />
               : !read ? <Empty title={words.terminal.unreadTitle} line={words.terminal.unread} of="square-terminal" kit={kit} />
               : page.start ? <StartAgent ticket={ticket} start={page.start} picked={picked} pick={pick} words={words} onPrimary={props.onPrimary} kit={kit} s={s} /> : <Empty title={words.terminal.noneTitle} line={words.terminal.none} of="square-terminal" kit={kit} />)}
-          {(tab === 'changes' || tab === 'files') && props.changes(page, tab === 'files')}
+          {page && (tab === 'changes' || tab === 'files') && props.changes(page, tab === 'files')}
         </View>
         {dialog && <TerminalDialog key={dialog.what} what={dialog.what} agent={dialog.agent} typed={typed} words={words} kit={kit} onClose={() => setDialog(null)} />}
       </>}
     </View>
   )
 }
+
+const NO_TABS: Page['tabs'] = []
+const NO_LINES: readonly string[] = []
 
 const Bare: NonNullable<TicketKit['Head']> = ({ children }) => children
 
@@ -393,9 +418,9 @@ function Head(props: Pick<TicketProps, 'crumb' | 'back' | 'phone' | 'kit'> & { t
   )
 }
 
-/// What an empty place says.
-function Empty({ title, line, of, kit }: { title: string; line: string; of: IconName; kit: TicketKit }): ReactNode {
-  return <Nothing over mark={kit.EmptyMark && <kit.EmptyMark of={of} />} title={title} line={line} />
+/// What an empty place says. `within` is for one in a page's own flow, and not over a list.
+function Empty({ title, line, of, kit, within }: { title: string; line: string; of: IconName; kit: TicketKit; within?: boolean }): ReactNode {
+  return <Nothing over={!within} mark={kit.EmptyMark && <kit.EmptyMark of={of} />} title={title} line={line} />
 }
 
 /// Where the ticket is: the agent's own line while one builds it, else the
@@ -648,6 +673,11 @@ function Activity(props: Pick<TicketProps, 'thread' | 'age' | 'notTaken' | 'onPr
   topic: Extract<Topic, { kind: 'ticket' }>
   terminal: string | null
   view: ActivityView
+  /// What the page has over the lines, and whether the ticket is yet to be read.
+  over?: Pick<NonNullable<ActivityListProps['over']>, 'top' | 'state' | 'tabs' | 'reply'> & { unread: boolean }
+  had?(): string | undefined
+  /// The line it starts at under those (shown-from.ts), which is kept while another tab shows.
+  since: readonly [string | null | undefined, (line: string | null) => void]
   /// The page's tabs: a question's answer that only opens one is drawn when it is there.
   places: Page['tabs']
   s: Styles
@@ -659,7 +689,13 @@ function Activity(props: Pick<TicketProps, 'thread' | 'age' | 'notTaken' | 'onPr
   const Clear = kit.Clear ?? Fragment
   const { asked, runner, to, control } = props
   const out = useSelector(useMemo(() => (state: State) => state.ui.drafts[`ticket:${ticket}`]?.out, [ticket]))
-  const lines = useMemo(() => withOutgoing(asked ? view.lines.filter(line => line !== `need:${asked}`) : view.lines, out, to ? toThread(to) : toNotes(ticket)), [view.lines, asked, out, to, ticket])
+  const all = useMemo(() => withOutgoing(asked ? view.lines.filter(line => line !== `need:${asked}`) : view.lines, out, to ? toThread(to) : toNotes(ticket)), [view.lines, asked, out, to, ticket])
+  // Under a question, the newest of them, and the rest once they are asked for.
+  const { over, since: [from, setFrom] } = props
+  const [had] = useState(() => props.had?.())
+  const start = over ? shownFrom(all, from, had) : 0
+  const lines = useMemo(() => start ? all.slice(start) : all, [all, start])
+  useEffect(() => { if (over && from === undefined && start) setFrom(all[start]) }, [over, from, start, all, setFrom])
   const list = `ticket:${ticket}`
   const activeKey = useSelector(state => state.ui.active[list] ?? null)
   // Calls opened or closed by hand: the rest show what they answered only when they failed.
@@ -681,7 +717,8 @@ function Activity(props: Pick<TicketProps, 'thread' | 'age' | 'notTaken' | 'onPr
     // A page that fails is asked for again on the next scroll.
     if (from) void sync.older(from).catch(none)
   }, [older, topic, terminal, sync])
-  useEffect(() => { if (lines.length < FILL_LINES) page() }, [lines.length, page])
+  useEffect(() => { if (all.length < FILL_LINES) page() }, [all.length, page])
+  const earlier = useCallback((): void => { if (start) setFrom(null); else page() }, [start, page, setFrom])
 
   const asks: Asks = useMemo(() => ({
     words: props.thread,
@@ -711,11 +748,13 @@ function Activity(props: Pick<TicketProps, 'thread' | 'age' | 'notTaken' | 'onPr
   }, [lines, quiet, view.moves, opened, asks, props.age, isOpen, toggle, words, terminal, props.thread, kit, s, ticket, runner, to, control])
   const live = useSelector(state => state.topics[`ticket:${ticket}${topic.runner ? `@${topic.runner}` : ''}`]?.status === 'live')
 
+  const empty = live && !lines.length && !view.doing && <Empty within={!!over} title={words.emptyTitle} line={words.empty} of="message-square" kit={kit} />
   return <>
     <View {...look(s.body, { c: 'g-activity-list' })}>
-      {live && !lines.length && !view.doing && <Clear><Empty title={words.emptyTitle} line={words.empty} of="message-square" kit={kit} /></Clear>}
+      {empty && !over && <Clear>{empty}</Clear>}
       <Minutes>
-        <kit.List label={words.activity} lines={lines} row={row} activeKey={activeKey} onActive={line => actions.activate(list, line)} onNearStart={page} onOpen={i => toggle(lines[i])} />
+        <kit.List label={words.activity} lines={lines} row={row} activeKey={activeKey} onActive={line => actions.activate(list, line)} onNearStart={page} onOpen={i => toggle(lines[i])}
+          over={over && { ...over, onEarlier: start || older ? earlier : undefined, empty: over.unread ? <kit.Loading label={words.loading} /> : empty || null }} />
       </Minutes>
     </View>
     {view.doing && <Spare><Text {...look(s.doing, { c: 'g-doing g-activity-doing', role: 'status' })} accessibilityLiveRegion={WEB ? undefined : 'polite'}>{view.doing}…</Text></Spare>}

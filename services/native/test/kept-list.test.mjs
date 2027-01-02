@@ -12,10 +12,10 @@ import { drawnTo, edgeOf, enoughFor, placeAt, resized, revealAt, sameBefore } fr
 
 const app = resolve(import.meta.dirname, '..')
 const THE_LIST = 'src/screens/kept-list.tsx'
-/// What scrolls and is no list of rows: a page of settings, one question or landing (over its ticket too), a sheet or dialog, the palette (from its top), a row of attached files, the Mac's first open.
+/// What scrolls and is no list of rows: a page of settings, one question or landing, a sheet or dialog, the palette (from its top), a row of attached files, the Mac's first open.
 const SCROLLS = [
   'src/screens/Account.tsx', 'src/screens/Runner.tsx', 'src/screens/Updates.tsx',
-  'src/screens/attaching.tsx', 'src/screens/item-page.tsx', 'src/screens/palette.tsx', 'src/screens/reply.tsx', 'src/screens/sheet-box.tsx', 'src/screens/sheet-page.tsx', 'src/screens/ticket-kit.tsx', 'src/screens/TicketScreen.tsx', 'src/screens/Welcome.tsx', 'src/wiring/spaces-menu.tsx',
+  'src/screens/attaching.tsx', 'src/screens/item-page.tsx', 'src/screens/palette.tsx', 'src/screens/reply.tsx', 'src/screens/sheet-box.tsx', 'src/screens/sheet-page.tsx', 'src/screens/ticket-kit.tsx', 'src/screens/Welcome.tsx', 'src/wiring/spaces-menu.tsx',
 ]
 const SYSTEMS = 'src/screens/Workspaces.ios.tsx'
 /// The test build's own, which no one else has: a list timed beside ours, and its checks.

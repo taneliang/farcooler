@@ -4,8 +4,8 @@
 /// Its message box, its terminal and the review's own fields stay above the keyboard by the box round
 /// the page (above-keyboard.tsx).
 
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type ReactElement, type ReactNode } from 'react'
-import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react'
+import { StyleSheet, useWindowDimensions } from 'react-native'
 
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import { useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
@@ -24,12 +24,10 @@ import { Ticket, type MenuAction } from '../shared/Ticket'
 import { useTheme } from '../shared/theme'
 import { ColumnSides } from './column'
 import { shrinks, titled } from './large-title'
-import { useLeftScroll } from './left-at'
 import { useOnShow } from './on-show'
-import { useReveals } from './reveal'
-import { Edge, FADE } from './faded'
-import { Covers, PageRoom } from './follows'
-import { Scrolled, ticketKit } from './ticket-kit'
+import { SpotHere } from './spots'
+import { ticketKit } from './ticket-kit'
+import { Scrolled } from './ticket-page'
 
 export interface TicketScreenProps {
   ticket: string
@@ -49,8 +47,8 @@ export interface TicketScreenProps {
   /// The header's title, once the ticket is read, and whether it is large (iOS).
   onTitle(title: string | undefined, large: boolean): void
   onReply(need: Entity<'need'>): void
-  /// The question the ticket was opened for, and what is over the tabs while its Activity shows: that question, or the
-  /// landing it was opened from.
+  /// The question the ticket was opened for, and what its page starts with while its Activity shows: that question, or the
+  /// landing it was opened from (ticket-page.tsx).
   asked?: string | null
   over?: ReactElement | false
 }
@@ -89,32 +87,12 @@ export function TicketScreen(props: TicketScreenProps): ReactNode {
   const changes = useCallback((page: Entity<'page'>, files: boolean) => page.workspace && page.review ? (
     <Changes key={`${page.worktree}:${files}`} workspace={page.workspace} ticket={ticket} files={files} links={page.review} narrow={narrow} closed={rules.said.closed!} runner={runner} onTab={onTab} />
   ) : null, [ticket, narrow, rules, runner, onTab])
-  const [tall, setTall] = useState(Infinity)
-  // The page is as tall as with no keyboard where UIKit moves the conversation in it, so what is over that gives up the height.
-  const covers = useContext(Covers), most = tall - covers - REST
-  const over = (props.tab === null || props.tab === 'activity') && props.over ? (
-    <Top key={props.over.key} part={props.over.key ?? ''} room={most} most={covers ? most : undefined}>{props.over}</Top>
-  ) : null
+  const spot = useContext(SpotHere)
+  const had = useCallback(() => spot?.had()?.line, [spot])
   return (
-    <Scrolled.Provider value={scrolled}><FilesOver style={styles.page}><View style={styles.page} onLayout={({ nativeEvent: { layout } }) => setTall(layout.height)}>{over}<View style={over ? styles.rest : styles.page}><Ticket kit={ticketKit} ticket={ticket} hidden={hidden} tab={props.tab} onTab={onTab} agent={props.agent} onTerminal={agent => onTab('terminal', agent)} words={words} thread={props.thread}
-      age={age} notTaken={props.notTaken} notStopped={word => stopFailure(word, props.runnerName)} onReply={props.onReply} asked={over ? props.asked : null} offers={OFFERS} typed={names}
-      onMenu={async action => { if (action === 'files') onTab('files'); return true }} terminal={terminal} changes={changes} /></View></View></FilesOver></Scrolled.Provider>
-  )
-}
-
-/// What is over the tabs: one question of the ticket's or its landing, which `part` names. A reply written there grows to
-/// half of `room`, the most this has, and is scrolled to as it does.
-function Top({ part, room, most, children }: { part: string; room: number; most?: number; children: ReactNode }): ReactNode {
-  const box = useRef<ComponentRef<typeof View>>(null), list = useRef<ComponentRef<typeof ScrollView>>(null)
-  const { onScroll, reveals } = useReveals(y => list.current?.scrollTo({ y, animated: false }), box)
-  const left = useLeftScroll('ticket-top', list, part)
-  return (
-    <View ref={box} style={[styles.over, { maxHeight: most }]}>
-      <ScrollView ref={list} testID="ticket-top" {...left} onScroll={event => { left.onScroll(event); onScroll(event) }} scrollEventThrottle={16} contentContainerStyle={styles.words} keyboardShouldPersistTaps="handled">
-        <PageRoom.Provider value={room}>{reveals(children)}</PageRoom.Provider>
-      </ScrollView>
-      <Edge at="bottom" />
-    </View>
+    <Scrolled.Provider value={scrolled}><FilesOver style={styles.page}><Ticket kit={ticketKit} ticket={ticket} hidden={hidden} tab={props.tab} onTab={onTab} agent={props.agent} onTerminal={agent => onTab('terminal', agent)} words={words} thread={props.thread}
+      age={age} notTaken={props.notTaken} notStopped={word => stopFailure(word, props.runnerName)} onReply={props.onReply} top={props.over || undefined} asked={props.over ? props.asked : null} had={had} offers={OFFERS} typed={names}
+      onMenu={async action => { if (action === 'files') onTab('files'); return true }} terminal={terminal} changes={changes} /></FilesOver></Scrolled.Provider>
   )
 }
 
@@ -156,8 +134,4 @@ function Changes({ runner, onTab, ...props }: {
 /// The review's Approve is the only filled button there is while it shows: nothing is told of it.
 const alone = async (): Promise<void> => {}
 
-// What is over the tabs has all the page it needs but for them, the agent's line and the message box, which are 224 tall
-// at most, and past that it scrolls. An iPhone Duo half folded has 365 for it all.
-// With nothing over them they have what there is: on a phone on its side a keyboard can leave less than that (ov-2338).
-const REST = 224
-const styles = StyleSheet.create({ page: { flex: 1 }, over: { flexShrink: 1, minHeight: 0 }, words: { paddingBottom: FADE }, rest: { flexGrow: 1, flexShrink: 0, flexBasis: REST, minHeight: 0 } })
+const styles = StyleSheet.create({ page: { flex: 1 } })

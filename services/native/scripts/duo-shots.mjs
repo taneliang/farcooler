@@ -290,8 +290,8 @@ const typing = (name, scheme) => test(`${name}, ${scheme}: the message box over 
     assert.ok(many.tall > one.tall && many.tall <= over * 0.4, `${at}: ${many.tall} of ${over}`)
     for (const { ends } of [one, many]) assert.ok(ends <= over, `${at}: over the keyboard: ${ends} of ${over}`)
     if (id === 'reply') {
-      // On its ticket, whose tabs and message box are under it: the whole box is in what shows of the question.
-      const top = await page.getByTestId('ticket-top').filter({ visible: true }).boundingBox()
+      // On its ticket's page, whose message box is under it: the whole box is in what shows of that.
+      const top = await page.getByTestId('ticket-activity').filter({ visible: true }).boundingBox()
       for (const { y, ends } of [one, many]) assert.ok(y >= top.y && ends <= top.y + top.height, `${at}: ${y} to ${ends}, in ${top.y} to ${top.y + top.height}`)
     } else {
       const thread = await page.getByTestId(id === 'pane' ? 'pane-thread' : 'ticket-activity').filter({ visible: true }).boundingBox()

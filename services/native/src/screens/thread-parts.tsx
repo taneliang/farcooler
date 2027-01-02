@@ -27,6 +27,7 @@ import { HELD_QUESTION_UPDATING } from '../account/words'
 import { useHeld } from './Connection'
 import { DELIVERED, saysDropped } from '../drafts/words'
 import { KitButton } from './kit-button'
+import { Long } from './long'
 import { MessageField } from './message-field'
 import { LINE_MARK, LineGlyph } from './needs-kit'
 import { State } from './outgoing'
@@ -260,6 +261,12 @@ export function Question({ id, first = true, last = true, shared }: { id: string
     // On success the card goes with the item; on a refusal it is back, and its buttons with it.
     if (!(await actions.answer(need.id, press))) setAnswering(null)
   }
+  const said = (
+    <View style={styles.askedWords}>
+      {need.text.split(/\n\s*\n/).filter(part => part.trim()).map((part, i) => <Text key={i} style={i ? styles.text : styles.asked}>{coded(part, shared.theme)}</Text>)}
+      {need.detail && <Text style={styles.askedMore}>{coded(need.detail, shared.theme)}</Text>}
+    </View>
+  )
   return (
     <View style={[partOf(shared.theme, true, true), styles.card]} accessibilityLabel={need.who ?? `${need.about} ${need.key}`}>
       <View style={styles.cardHead}>
@@ -267,8 +274,7 @@ export function Question({ id, first = true, last = true, shared }: { id: string
         <Text style={[styles.muted, styles.beside, styles.flex]} numberOfLines={large ? undefined : 1}>{need.who ?? `${need.about} ${need.key}`}</Text>
         <Text style={[styles.time, styles.beside]}>{shared.age(need.since)}</Text>
       </View>
-      {need.text.split(/\n\s*\n/).filter(part => part.trim()).map((part, i) => <Text key={i} style={i ? styles.text : styles.asked}>{coded(part, shared.theme)}</Text>)}
-      {need.detail && <Text style={styles.askedMore}>{coded(need.detail, shared.theme)}</Text>}
+      {onPlace ? <Long id={need.id} from={0}>{said}</Long> : said}
       <View style={[styles.answers, replies && lastAlone(answers.length + 1, size) && styles.endsQuiet]}>
         {answers.map(option => (
           <KitButton key={option.id} variant={primary && option.marked ? 'primary' : 'secondary'} destructive={option.destructive} label={option.title} answer={size}
@@ -346,6 +352,7 @@ const make = (t: Theme) => StyleSheet.create({
   card: { marginVertical: space['2'], padding: space['4'], gap: space['2'] },
   cardHead: { flexDirection: 'row', alignItems: 'flex-start', gap: space['2'], marginLeft: -DOT_IN },
   asked: { ...t.type.heading, color: t.text },
+  askedWords: { gap: space['2'] },
   askedMore: { ...t.type.detail, color: t.textMuted },
   // As wide as the card's words, as Needs you's.
   answers: { flexDirection: 'row', flexWrap: 'wrap', gap: space['2'], paddingTop: space['2'], width: '100%' },

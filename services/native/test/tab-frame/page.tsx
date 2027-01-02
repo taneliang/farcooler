@@ -398,8 +398,8 @@ async function run({ first, steps, asks = false, places = false, questions = fal
     }
     return [[name, null]]
   }))
-  /// The page of what is open, or the top of its ticket's: how far it is scrolled.
-  const opened = (): HTMLElement | null => ['item-page', 'ticket-top'].map(find).find(each => each && onShow(each) && each.getClientRects().length) ?? null
+  /// The page of what is open, or its ticket's, which starts with it: how far it is scrolled.
+  const opened = (): HTMLElement | null => [find('item-page'), find('ticket-top')?.closest<HTMLElement>('[data-testid="ticket-activity"]') ?? null].find(each => each && onShow(each) && each.getClientRects().length) ?? null
   const openAt = (): object | null => {
     const page = opened()
     return page && { page: page.dataset.testid, at: Math.round(page.scrollTop) }
@@ -501,7 +501,12 @@ async function run({ first, steps, asks = false, places = false, questions = fal
     else if ('press' in step) press(step.press, step.under)
     else if ('grows' in step) grow()
     else if ('row' in step) rowOf(listOf(step.in)!, step.row)!.querySelector<HTMLElement>('[role="button"]')!.click()
-    else if ('read' in step) opened()!.scrollTop = step.read
+    else if ('read' in step) {
+      // A long question shows its first part (ov-2362): all of it, and then down it.
+      const all = opened()!.querySelector<HTMLElement>('[data-testid="need-all"]')
+      if (all) { all.click(); await settle(look, 3) }
+      opened()!.scrollTop = step.read
+    }
     else if ('pick' in step) {
       ;[...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(each => each.innerText.includes(step.pick))?.click()
       // iOS opens what was picked once the menu has faded out, and there is nothing on the screen between them.

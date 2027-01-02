@@ -73,8 +73,9 @@ export interface NeedsListProps {
   /// The list's accessible name.
   label: string
   count: number
-  /// What the app has over the rows, as their first.
+  /// What the app has over the rows, as their first, and whether the row after it starts with its group's head.
   above?: ReactNode
+  headed: boolean
   keyOf(index: number): string
   row(index: number, active: boolean): ReactNode
   /// The keyboard's row, by its key.
@@ -107,6 +108,10 @@ export interface NeedsKit {
   EmptyMark?: ComponentType
   /// The notes above the list, clear of a header the page is drawn under (iOS's). There only while there is a note.
   Notes: ComponentType<{ children: ReactNode }>
+  /// The app's, round what an open item says (ov-2362): a long one shows its first part, and a way to all of it.
+  Long?: ComponentType<{ id: string; children: ReactNode }>
+  /// Round its answers, which the page keeps in view: `foot` is them again, for its foot while these are further down.
+  Answers?: ComponentType<{ foot: ReactNode; children: ReactNode }>
   /// Where a reply is written, with its Send: the app's message box (ov-2236). Without one it is a plain field over a button.
   Reply?: ComponentType<{ value: string; onChange(value: string): void; label: string; sendLabel: string; onSend(): void; disabled: boolean; box: RefObject<ComponentRef<typeof TextInput> | null> }>
 }
@@ -348,6 +353,7 @@ export function Needs(props: NeedsProps): ReactNode {
             <kit.List
               label={words.label}
               above={beside?.above}
+              headed={lines[0].startsWith('^')}
               handle={list}
               count={lines.length}
               keyOf={keyOf}
@@ -459,8 +465,7 @@ const NeedRow = memo(function NeedRow(props: RowProps): ReactNode {
       {props.head && <GroupHead group={need.group} workspace={props.workspace} title={need.groupTitle} s={s} />}
       {props.open ? (
         <View {...look([partOf(t, true, true), s.card, !props.head && s.clear], { c: 'g-need-card' })}>
-          {line}
-          <OpenItem need={need} {...props} />
+          <OpenItem need={need} line={line} {...props} />
         </View>
       ) : WEB ? line : <View style={partOf(t, !!props.first, !!props.last)}>{line}<Under style={lineUnder(t, !!props.last)} /></View>}
     </View>
@@ -536,8 +541,11 @@ function GroupHead(props: { group: string; workspace?: string; title: string; s:
 /// The open item: what it is and the ticket it is on, its whole text, and its
 /// answers, the recommended one filled. A key or click inside it stays inside
 /// it: Enter on a button presses the button, not the list's Enter.
-function OpenItem(props: RowProps & { need: Entity<'need'> }): ReactNode {
-  const { need, words, kit } = props
+///
+/// The app's is two parts: what it says, its line among it, which a page may show the start of; and what is pressed.
+function OpenItem(props: RowProps & { need: Entity<'need'>; line: ReactNode }): ReactNode {
+  const { need, line, words, kit } = props
+  const Long = kit.Long ?? Plain, Answers = kit.Answers ?? Plain
   const { actions } = useGlacier()
   const theme = useTheme()
   const s = stylesFor(theme)
@@ -573,8 +581,8 @@ function OpenItem(props: RowProps & { need: Entity<'need'> }): ReactNode {
   const size = useAnswerSize(labels)
   const paragraphs = need.body.split(/\n\s*\n/).filter(p => p.trim())
   const href = need.task && need.ticket ? props.ticketHref?.(need) : undefined
-  return (
-    <View {...look(s.open, { c: 'g-need-body', onKeyDown: (event: KeyboardEvent) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation() } })}>
+  const said = (
+    <>
       <Text {...look(s.about, { c: 'g-need-about', role: 'paragraph' })}>
         {need.about}
         {need.task && need.ticket && <>{' '}<Text ref={tip(words.openTicket)} {...look(s.ref, {
@@ -590,42 +598,69 @@ function OpenItem(props: RowProps & { need: Entity<'need'> }): ReactNode {
         </Text></>}
       </Text>
       {paragraphs.map((paragraph, i) => <Words key={i} {...look(s.text, { c: 'g-need-text', role: 'paragraph' })}>{coded(paragraph, theme)}</Words>)}
-      {writing && need.reply ? (
-        <View {...look(s.reply, { c: 'g-need-reply' })}>
-          {!WEB && unsure && <Text {...look(s.noteText)} accessibilityRole="alert">{MAYBE_SENT}</Text>}
-          {kit.Reply ? <kit.Reply value={text} onChange={value => actions.reply(need.id, value)} label={words.replyLabel} sendLabel={words.send} onSend={send} disabled={!!props.held} box={field} /> : <TextInput ref={field} multiline numberOfLines={2} value={text} placeholder={words.replyLabel} accessibilityLabel={words.replyLabel}
-            onChangeText={(value: string) => actions.reply(need.id, value)}
-            {...look(s.field)}
-            {...(WEB ? {
-              // react-native-web keeps a field's keys in it, and hands them here as the browser's.
-              onKeyPress: (event: KeyboardEvent) => {
-                if (event.repeat && held.current) return event.preventDefault()
-                held.current = false
-                if (event.key === 'Escape') { event.preventDefault(); props.onCancelReply() }
-                else if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send() }
-              },
-            } as object : { placeholderTextColor: theme.placeholder })} />}
-          <View {...look(s.answers, { c: 'g-need-answers' })}>
-            {!kit.Reply && <Action variant="primary" label={words.send} disabled={!text.trim() || !!props.held} hint={props.held ?? undefined} answer={size} onPress={send} />}
-            <Action variant="ghost" label={words.cancel} answer={size} onPress={props.onCancelReply} />
-          </View>
+    </>
+  )
+  const press = (answer: NeedAnswer, i: number, as: AnswerSize): ReactNode => (
+    <Action key={answer.id} variant={answer.primary ? 'primary' : 'secondary'} destructive={answer.destructive} label={answer.title}
+      disabled={off(answer.press)} hint={off(answer.press) ? props.held! : undefined}
+      shortcut={i < 9 ? String(i + 1) : undefined} answer={as} onPress={() => props.onAnswer(need, answer.press)} />
+  )
+  const gitHub = (as: AnswerSize): ReactNode => need.link && <GitHub link={need.link} primary={!offered.some(a => a.primary)} shortcut={offered.length < 9 ? String(offered.length + 1) : undefined} words={words} size={as} />
+  const whyOff = why.current !== null && (writing || offered.some(a => a.press.how !== 'open' && a.press.how !== 'changes')) &&
+    <Text testID="need-held" {...look([s.meta, !props.held && s.unsaid])} accessibilityElementsHidden={!props.held} importantForAccessibility={props.held ? 'auto' : 'no-hide-descendants'}>{why.current}</Text>
+  const pressed = writing && need.reply ? (
+    <>
+      <View {...look(s.reply, { c: 'g-need-reply' })}>
+        {!WEB && unsure && <Text {...look(s.noteText)} accessibilityRole="alert">{MAYBE_SENT}</Text>}
+        {kit.Reply ? <kit.Reply value={text} onChange={value => actions.reply(need.id, value)} label={words.replyLabel} sendLabel={words.send} onSend={send} disabled={!!props.held} box={field} /> : <TextInput ref={field} multiline numberOfLines={2} value={text} placeholder={words.replyLabel} accessibilityLabel={words.replyLabel}
+          onChangeText={(value: string) => actions.reply(need.id, value)}
+          {...look(s.field)}
+          {...(WEB ? {
+            // react-native-web keeps a field's keys in it, and hands them here as the browser's.
+            onKeyPress: (event: KeyboardEvent) => {
+              if (event.repeat && held.current) return event.preventDefault()
+              held.current = false
+              if (event.key === 'Escape') { event.preventDefault(); props.onCancelReply() }
+              else if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send() }
+            },
+          } as object : { placeholderTextColor: theme.placeholder })} />}
+        <View {...look(s.answers, { c: 'g-need-answers' })}>
+          {!kit.Reply && <Action variant="primary" label={words.send} disabled={!text.trim() || !!props.held} hint={props.held ?? undefined} answer={size} onPress={send} />}
+          <Action variant="ghost" label={words.cancel} answer={size} onPress={props.onCancelReply} />
         </View>
-      ) : (
-        <View {...look([s.answers, !!need.reply && lastAlone(labels.length, size) && s.endsQuiet], { c: 'g-need-answers' })}>
-          {offered.map((answer, i) => (
-            <Action key={answer.id} variant={answer.primary ? 'primary' : 'secondary'} destructive={answer.destructive} label={answer.title}
-              disabled={off(answer.press)} hint={off(answer.press) ? props.held! : undefined}
-              shortcut={i < 9 ? String(i + 1) : undefined} answer={size} onPress={() => props.onAnswer(need, answer.press)} />
-          ))}
-          {need.link && <GitHub link={need.link} primary={!offered.some(a => a.primary)} shortcut={offered.length < 9 ? String(offered.length + 1) : undefined} words={words} size={size} />}
-          {need.reply && <Action variant="ghost" label={words.reply} shortcut="R" answer={size} onPress={props.onReply} />}
-        </View>
-      )}
-      {why.current !== null && (writing || offered.some(a => a.press.how !== 'open' && a.press.how !== 'changes')) &&
-        <Text testID="need-held" {...look([s.meta, !props.held && s.unsaid])} accessibilityElementsHidden={!props.held} importantForAccessibility={props.held ? 'auto' : 'no-hide-descendants'}>{why.current}</Text>}
-    </View>
+      </View>
+      {whyOff}
+    </>
+  ) : (
+    <Answers foot={(offered.length > 0 || !!need.link) && (
+      <>
+        {/* Two to a line whatever they say: there they take room from what is read. */}
+        <View style={s.answers}>{offered.length ? offered.map((answer, i) => press(answer, i, 'half')) : gitHub('half')}</View>
+        {props.held && offered.some(a => off(a.press)) && <Text style={s.meta}>{props.held}</Text>}
+      </>
+    )}>
+      <View {...look([s.answers, !!need.reply && lastAlone(labels.length, size) && s.endsQuiet], { c: 'g-need-answers' })}>
+        {offered.map((answer, i) => press(answer, i, size))}
+        {gitHub(size)}
+        {need.reply && <Action variant="ghost" label={words.reply} shortcut="R" answer={size} onPress={props.onReply} />}
+      </View>
+      {whyOff}
+    </Answers>
+  )
+  if (!WEB) return (
+    <>
+      <Long id={need.id}>{line}<View style={s.open}>{said}</View></Long>
+      <View style={[s.open, s.under]}>{pressed}</View>
+    </>
+  )
+  return (
+    <>
+      {line}
+      <View {...look(undefined, { c: 'g-need-body', onKeyDown: (event: KeyboardEvent) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation() } })}>{said}{pressed}</View>
+    </>
   )
 }
+const Plain = ({ children }: { children: ReactNode }): ReactNode => children
 
 /// The item's pull request or thread: a link, in a new tab, with no opener and no referrer.
 function GitHub(props: { link: string; primary: boolean; shortcut?: string; words: NeedsWords; size: AnswerSize }): ReactNode {
@@ -674,6 +709,8 @@ const make = (t: Theme) => ({
   clear: { marginTop: space['3'] },
   card: { marginBottom: space['3'], paddingTop: space['1'], paddingBottom: space['4'] },
   open: { gap: space['3'], paddingHorizontal: space['4'] },
+  // As far under the words as they are from each other.
+  under: { paddingTop: space['3'] },
   // Under the title, on its edge. The answers have the card's width.
   about: { ...t.type.detail, paddingLeft: UNDER, color: t.textMuted },
   ref: { color: t.accentText, textDecorationLine: t.ripple ? 'underline' : 'none' },
