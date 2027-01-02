@@ -70,7 +70,7 @@ use webrtc::peer_connection::{
 
 use crate::ice;
 use crate::keep::{self, Hold, Kept, Limits, Who};
-use crate::signal::{Inbound, Outbound, reason};
+use crate::signal::{Inbound, Outbound, ended_by, reason};
 
 /// Whether a device may open a session here.
 #[async_trait::async_trait]
@@ -160,8 +160,10 @@ pub const MAX_PER_DEVICE: usize = 4;
 pub const IDLE: Duration = Duration::from_secs(60 * 60);
 /// How long a session whose path failed waits for its page to come back: a
 /// phone locked through a meeting or a commute. It costs a UDP socket and an
-/// idle SSH connection, and gives its slot up to any offer that needs one.
-pub const GRACE: Duration = Duration::from_secs(15 * 60);
+/// idle SSH connection, and gives its slot up to any offer that needs one. sshd
+/// may be set to end a silent client sooner; the daemon keeps it from that for
+/// as long (`farcooler_protocol::link_hold`, ov-2382).
+pub const GRACE: Duration = farcooler_protocol::link_hold::GRACE;
 /// How long a connection to sshd waits with no tunnel: a page that reloads is
 /// back in seconds. The browser ends the worker that holds the SSH session's
 /// keys about 30 s after the last tab closes, so more would keep nothing anyone
@@ -521,8 +523,13 @@ struct Session {
 /// How a session ended: what to tell the relay, if anything, and why.
 struct Ending {
     reason: String,
+    /// One of `ended_by`'s words.
+    by: &'static str,
     tell_peer: bool,
 }
+
+/// Why a splice ended: a `reason` word, and an `ended_by` one.
+pub(crate) type Done = (&'static str, &'static str);
 
 impl Session {
     async fn run(self, sdp: String, ice: Option<IceServers>, cmds: mpsc::Receiver<Cmd>) {
@@ -535,12 +542,12 @@ impl Session {
         let held = self.started.elapsed();
         match &path {
             Some(p) => tracing::info!(
-                session = %self.id, device = %self.client_id, reason = %ending.reason,
+                session = %self.id, device = %self.client_id, reason = %ending.reason, ended_by = ending.by,
                 path = %p.kind, wire = %p.wire, rtt_ms = p.rtt_ms, held_s = held.as_secs(),
                 "web session ended"
             ),
             None => tracing::info!(
-                session = %self.id, device = %self.client_id, reason = %ending.reason, held_s = held.as_secs(),
+                session = %self.id, device = %self.client_id, reason = %ending.reason, ended_by = ending.by, held_s = held.as_secs(),
                 "web session ended before it connected"
             ),
         }
@@ -557,7 +564,15 @@ impl Session {
     }
 
     async fn serve(&self, sdp: String, ice: Option<IceServers>, mut cmds: mpsc::Receiver<Cmd>, path: &mut Option<Path>) -> Ending {
-        let end = |r: &str| Ending { reason: r.to_string(), tell_peer: true };
+        let end = |r: &str| {
+            let by = match r {
+                reason::FAILED | reason::TIMEOUT => ended_by::SILENCE,
+                reason::NO_SSHD => ended_by::SSHD,
+                reason::PEER_CLOSED => ended_by::PHONE,
+                _ => ended_by::RUNNER,
+            };
+            Ending { reason: r.to_string(), by, tell_peer: true }
+        };
         let config = &self.inner.config;
         let mut plan = match &ice {
             Some(i) => ice::plan(&i.urls, i.username.as_deref(), i.credential.as_deref(), &config.tls, &config.ice_hosts).await,
@@ -601,7 +616,7 @@ impl Session {
         let open_by = tokio::time::Instant::now() + config.open_timeout;
         let end_by = tokio::time::Instant::from_std(self.started) + config.lifetime;
         let mut recheck = tokio::time::interval_at(tokio::time::Instant::now() + config.recheck, config.recheck);
-        let (spliced_tx, mut spliced) = mpsc::channel::<&'static str>(1);
+        let (spliced_tx, mut spliced) = mpsc::channel::<Done>(1);
         let idle = config.idle;
         let mut splicing = false;
         let mut remote_candidates = 0usize;
@@ -638,13 +653,13 @@ impl Session {
                     }
                     // The page's own word, if the runner knows it (ov-1623).
                     Some(Cmd::PeerEnded(r)) => {
-                        return Ending { reason: format!("peer: {}", reason::from_peer(&r)), tell_peer: false };
+                        return Ending { reason: format!("peer: {}", reason::from_peer(&r)), by: ended_by::PHONE, tell_peer: false };
                     }
                     Some(Cmd::Stop) => return end(reason::STOPPING),
                     // Its page made a new session, or another needed the
                     // slot: the page, if it is still there, has moved on.
-                    Some(Cmd::Evicted) => return Ending { reason: format!("{} (held, then evicted)", reason::FAILED), tell_peer: false },
-                    None => return Ending { reason: "runner stopping".into(), tell_peer: false },
+                    Some(Cmd::Evicted) => return Ending { reason: format!("{} (held, then evicted)", reason::FAILED), by: ended_by::EVICTED, tell_peer: false },
+                    None => return Ending { reason: "runner stopping".into(), by: ended_by::RUNNER, tell_peer: false },
                 },
                 event = events.recv() => match event {
                     Some(Event::Candidate(init)) => {
@@ -729,11 +744,11 @@ impl Session {
                     }
                     None => return end(reason::FAILED),
                 },
-                Some(r) = spliced.recv() => return end(r),
+                Some((r, by)) = spliced.recv() => return Ending { reason: r.to_string(), by, tell_peer: true },
                 _ = tokio::time::sleep_until(open_by), if !splicing => return end(reason::TIMEOUT),
                 _ = tokio::time::sleep_until(end_by) => return end(reason::LIFETIME),
                 _ = tokio::time::sleep_until(held_at.map(|at| at + config.grace).unwrap_or(end_by)), if held_at.is_some() => {
-                    return Ending { reason: format!("{} (held {} s)", reason::FAILED, config.grace.as_secs()), tell_peer: true };
+                    return Ending { reason: format!("{} (held {} s)", reason::FAILED, config.grace.as_secs()), by: ended_by::HOLD, tell_peer: true };
                 }
                 _ = tokio::time::sleep_until(log_path_at.unwrap_or(open_by)), if log_path_at.is_some() => {
                     log_path_at = None;
@@ -888,7 +903,7 @@ async fn build(config: &Config, plan: &ice::Plan, events: mpsc::UnboundedSender<
 
 /// Data channel to sshd and back, until either side ends or no byte has
 /// crossed either way for `idle`. Returns why it ended.
-async fn splice(dc: Arc<dyn DataChannel>, tcp: TcpStream, idle: Duration) -> &'static str {
+async fn splice(dc: Arc<dyn DataChannel>, tcp: TcpStream, idle: Duration) -> Done {
     let _ = tcp.set_nodelay(true);
     let (mut rd, mut wr) = tcp.into_split();
     let out = dc.clone();
@@ -901,11 +916,11 @@ async fn splice(dc: Arc<dyn DataChannel>, tcp: TcpStream, idle: Duration) -> &'s
         let mut buf = vec![0u8; 16 * 1024];
         loop {
             match rd.read(&mut buf).await {
-                Ok(0) | Err(_) => break,
+                Ok(0) | Err(_) => break ended_by::SSHD,
                 Ok(n) => {
                     seen.store(since(), Ordering::Relaxed);
                     if out.send(BytesMut::from(&buf[..n])).await.is_err() {
-                        break;
+                        break ended_by::PHONE;
                     }
                 }
             }
@@ -918,18 +933,18 @@ async fn splice(dc: Arc<dyn DataChannel>, tcp: TcpStream, idle: Duration) -> &'s
                 Some(DataChannelEvent::OnMessage(m)) => {
                     last.store(since(), Ordering::Relaxed);
                     if wr.write_all(&m.data).await.is_err() {
-                        break reason::CLOSED;
+                        break (reason::CLOSED, ended_by::SSHD);
                     }
                 }
-                Some(DataChannelEvent::OnClose) | None => break reason::CLOSED,
+                Some(DataChannelEvent::OnClose) | None => break (reason::CLOSED, ended_by::PHONE),
                 Some(_) => {}
             },
-            _ = &mut to_peer => break reason::CLOSED,
+            by = &mut to_peer => break (reason::CLOSED, by.unwrap_or(ended_by::RUNNER)),
             // Re-armed each pass from the latest byte; it fires only when
             // that byte is `idle` old.
             _ = tokio::time::sleep_until(idle_at) => {
                 if base + Duration::from_millis(last.load(Ordering::Relaxed)) + idle <= tokio::time::Instant::now() {
-                    break reason::IDLE;
+                    break (reason::IDLE, ended_by::RUNNER);
                 }
             }
         }

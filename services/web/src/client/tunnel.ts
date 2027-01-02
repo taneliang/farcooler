@@ -39,7 +39,9 @@ export interface RunnerConn extends TunnelConn {
   /// connected again; rejects with a word (`no_session` when the runner no
   /// longer holds this connection, `no_path`, a refusal's) when it can't be.
   /// One at a time: a second call while one runs answers the same promise.
-  restart(): Promise<void>
+  /// `held` is told once the runner has answered, so it holds the connection
+  /// and only the path is waited for (ov-2382).
+  restart(held?: () => void): Promise<void>
   /// Whether ICE has a working path right now.
   connected(): boolean
   /// Call `listener` when the path looks lost after the channel opened: ICE says
@@ -334,6 +336,8 @@ export async function dial(deps: DialDeps, target: Target, protocol?: string): P
     /// `UPGRADE_MS` after, so a relayed path can become direct.
     settledAt: number | null
     answered: boolean
+    /// Told as `answered` turns true.
+    onAnswer: () => void
     done: boolean
     offered: Promise<void>
     offerSent: () => void
@@ -351,7 +355,7 @@ export async function dial(deps: DialDeps, target: Target, protocol?: string): P
     const offered = new Promise<void>(done => (offerSent = done))
     let enough!: () => void
     const gathered = new Promise<void>(done => (enough = done))
-    return { session: on, settledAt: null, answered: false, done: false, offered, offerSent, found: [], enough, gathered, fail: () => {}, settle: () => {} }
+    return { session: on, settledAt: null, answered: false, onAnswer: () => {}, done: false, offered, offerSent, found: [], enough, gathered, fail: () => {}, settle: () => {} }
   }
   let current = round(first)
   /// Whether `r`'s candidates still matter: while it negotiates, and a while
@@ -359,6 +363,8 @@ export async function dial(deps: DialDeps, target: Target, protocol?: string): P
   const signaling = (r: Round) => !over && r === current && !(r.done && r.settledAt === null) && (r.settledAt === null || Date.now() - r.settledAt < UPGRADE_MS)
 
   let restarting: Promise<void> | null = null
+  /// Who asked to hear that the runner answered the restart under way.
+  const heldBy = new Set<() => void>()
   let trouble: (state: string) => void = () => {}
   const conn: RunnerConn = {
     watch(listener) {
@@ -404,8 +410,13 @@ export async function dial(deps: DialDeps, target: Target, protocol?: string): P
     quietMs() {
       return Date.now() - heardAt
     },
-    restart() {
-      restarting ??= restartIce().finally(() => (restarting = null))
+    restart(held) {
+      if (held) heldBy.add(held)
+      if (restarting && current.answered && !current.done) held?.()
+      restarting ??= restartIce().finally(() => {
+        restarting = null
+        heldBy.clear()
+      })
       return restarting
     },
   }
@@ -460,6 +471,7 @@ export async function dial(deps: DialDeps, target: Target, protocol?: string): P
             return r.fail('no_path')
           }
           r.answered = true
+          r.onAnswer()
           for (const candidate of early.splice(0)) await add(candidate)
           if (r !== first0 && conn.connected()) r.settle()
           else if (r === first0 && openedAt === null) wait(OPEN_WAIT_MS, noPath)
@@ -562,6 +574,9 @@ export async function dial(deps: DialDeps, target: Target, protocol?: string): P
       }
     }
     const r = round(next)
+    r.onAnswer = () => {
+      for (const held of heldBy) held()
+    }
     current.done = true
     current = r
     session = next

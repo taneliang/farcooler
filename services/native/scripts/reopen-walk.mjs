@@ -9,12 +9,15 @@
 //   `--away` seconds of real time and until the door has given the path up (about 30 s). The path itself is ended, as iOS
 //   takes a suspended app's sockets. `--case gone` starts the door again meanwhile: the session is not there any more.
 // - **The network** is `--rtt` ms there and back, on every call to the relay and on every packet of the session: the
-//   page has only a TURN server, behind a proxy that holds each packet for half of it. What the real relay itself takes
+//   page has only a TURN server, behind a proxy that holds each packet for half of it, and up to `--jitter` ms more. What the real relay itself takes
 //   on a call isn't in this; the report (reports/ov-2365.md) has the real path's own times.
+// - **In front** (`--case front`, ov-2382): the path ends while the app is looked at, as when the phone changes network.
+//   **Short** is a few seconds away with the path ended, too short for the runner's end to have noticed.
+// - **sshd** ends a client that answers nothing for 30 s, 6 times, as the owner's does (`--alive 30x6`).
 // - **Live rows**: a question is asked at the runner while the app is away, and the time ends with it on the list.
 //
 //   node --import ./test/ts-resolve.mjs --experimental-transform-types scripts/reopen-walk.mjs <export dir> \
-//     --cli farcooler --workday-runner web_workday_runner --turnsrv turnsrv --door door [--case held|gone] [--rtt 150] [--away 40] [--out FILE] [--chrome PATH]
+//     --cli farcooler --workday-runner web_workday_runner --turnsrv turnsrv --door door [--case held|gone|short|front] [--rtt 150] [--jitter 0] [--alive 30x6] [--away 40] [--out FILE] [--chrome PATH]
 import { execFileSync, spawn } from 'node:child_process'
 import { createSocket } from 'node:dgram'
 import { once } from 'node:events'
@@ -34,7 +37,7 @@ const cli = flag('--cli') && resolve(flag('--cli')), workdayRunner = flag('--wor
 const doorBinary = flag('--door') && resolve(flag('--door'))
 const turnsrv = flag('--turnsrv') && resolve(flag('--turnsrv'))
 if (!dir || !cli || !workdayRunner || !turnsrv || !doorBinary) { console.error('usage: reopen-walk.mjs <export dir> --cli farcooler --workday-runner BINARY --turnsrv BINARY --door BINARY [--case held|gone] [--rtt MS] [--away SECONDS] [--out FILE] [--chrome PATH]'); process.exit(2) }
-const rtt = Number(flag('--rtt', 150)), awayMs = Number(flag('--away', 30)) * 1000, out = flag('--out'), only = flag('--case')
+const rtt = Number(flag('--rtt', 150)), awayMs = Number(flag('--away', 30)) * 1000, jitter = Number(flag('--jitter', 0)), alive = flag('--alive', '30x6'), out = flag('--out'), only = flag('--case')
 
 const scratch = makeScratch('fc-ro-')
 const stopping = []
@@ -71,21 +74,25 @@ for (const event of ['uncaughtException', 'unhandledRejection']) process.once(ev
 async function farFrom(url, ms) {
   const [, host, port] = /^turn:(.+):(\d+)\?/.exec(url)
   const near = createSocket('udp4'), ends = new Map()
+  /// Each way its own, and in order: a slow packet holds those behind it, as a queue does.
+  const way = () => { let last = 0; return run => { last = Math.max(last, performance.now() + ms + Math.random() * jitter / 2); setTimeout(run, last - performance.now()) } }
   near.on('message', (data, from) => {
     const name = `${from.address}:${from.port}`
     let end = ends.get(name)
     if (!end) {
       ends.set(name, end = createSocket('udp4'))
-      end.on('message', back => setTimeout(() => end.cut || near.send(back, from.port, from.address), ms))
+      end.out = way()
+      const inward = way()
+      end.on('message', back => inward(() => end.cut || near.send(back, from.port, from.address)))
     }
-    setTimeout(() => end.cut || end.send(data, Number(port), host), ms)
+    end.out(() => end.cut || end.send(data, Number(port), host))
   })
   near.bind(0, '127.0.0.1')
   await once(near, 'listening')
   return { url: `turn:127.0.0.1:${near.address().port}?transport=udp`, cut() { for (const end of ends.values()) end.cut = true } }
 }
 
-const report = { rtt, awayMs, returns: [] }
+const report = { rtt, jitter, awayMs, alive, returns: [] }
 try {
   const app = { away: false, back: new Set(), gone: new Set() }
   const presence = {
@@ -111,7 +118,7 @@ try {
   })()
   const rig = await startRemote({
     dir, cli, workdayRunner, platform: 'ios', chrome: flag('--chrome', process.env.CHROME ?? 'google-chrome'), scratch, stopping, check,
-    latency: rtt, rtcWith: { ice: { browser: () => [far.url], runner: () => [turn.urls.udp] } }, presence, door,
+    latency: () => rtt + Math.random() * jitter, alive, rtcWith: { ice: { browser: () => [far.url], runner: () => [turn.urls.udp] } }, presence, door,
     // Only by the TURN server, as a phone that no direct path reaches: else the page would find a path with no delay.
     before: view => view.send('Page.addScriptToEvaluateOnNewDocument', { source: `{
       const Real = window.RTCPeerConnection
@@ -195,11 +202,41 @@ try {
     check(`${what}: nothing prompted`, touches.length === was.touches)
     return one
   }
-  if (only !== 'gone') {
+  /// The session the app has goes on through `lose`, and no other is dialed, let alone signed in to.
+  const kept = async (what, lose) => {
+    const was = { link: source.link, offers: rtc.seen.offers, restarts: rtc.seen.restarts }, heardFrom = notes.length
+    const n = ++asked
+    await lose()
+    began = performance.now()
+    said = []
+    const { key } = JSON.parse(ask('--json', 'task', 'create', '--title', title(n), '--workspace', workspace.id))
+    ask('task', 'ask', key, '--body', title(n), '--option', 'Yes', '--option', 'No')
+    await until(`rows after ${what}`, () => live() && [...state().server.need.byId.values()].some(need => need.title.includes(title(n))), 60_000)
+    const rowsMs = Math.round(performance.now() - began)
+    // A dial left over from it would still be on its way.
+    await sleep(8000)
+    const one = { what, rowsMs, moved: source.link === was.link, offers: rtc.seen.offers - was.offers, restarts: rtc.seen.restarts - was.restarts, said, notes: notes.slice(heardFrom) }
+    report.returns.push(one)
+    check(`${what}: the same session goes on`, one.moved && source.status.state === 'live', `rows after ${rowsMs} ms; ${JSON.stringify(one.notes)}`)
+    check(`${what}: it was moved, and no other was dialed`, one.restarts >= 1 && one.offers === one.restarts, `${one.restarts} moves, ${one.offers} offers`)
+  }
+  if (!only || only === 'short') await kept('12 s away, and the path gone', async () => {
+    app.away = true
+    for (const listener of [...app.gone]) listener()
+    signal('SIGSTOP')
+    far.cut()
+    await sleep(12_000)
+    signal('SIGCONT')
+    app.away = false
+    for (const listener of [...app.back]) listener(12_000)
+  })
+  if (!only || only === 'front') await kept('a change of network in front', async () => far.cut())
+  if (!only || only === 'held') {
     const moved = await reopen('a session the runner holds', true)
     check('it was moved, not made again', moved.moved && moved.restarts === 1)
+    check('no other was dialed beside it', moved.offers === moved.restarts, `${moved.offers} offers`)
   }
-  if (only !== 'held') {
+  if (!only || only === 'gone') {
     const anew = await reopen('a session the runner let go', false)
     check('it was made again', !anew.moved)
   }

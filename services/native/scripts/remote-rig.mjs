@@ -38,7 +38,7 @@ export const LABEL = 'studio'
 export const HOST_KEY = 'ssh_host_ed25519_key'
 
 /// A real sshd over the core's own authorized_keys, running the command the runner's fence wrote.
-async function startSshd(core, env, stopping) {
+async function startSshd(core, env, stopping, alive) {
   execFileSync('/usr/bin/ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', 'host', '-f', join(core, HOST_KEY)])
   const port = await new Promise(done => {
     const probe = createServer().listen(0, '127.0.0.1', () => { const { port } = probe.address(); probe.close(() => done(port)) })
@@ -46,7 +46,9 @@ async function startSshd(core, env, stopping) {
   const pidFile = join(core, 'sshd.pid')
   writeFileSync(join(core, 'sshd_config'), [
     `Port ${port}`, 'ListenAddress 127.0.0.1', `HostKey ${join(core, HOST_KEY)}`, `AuthorizedKeysFile ${join(core, '.ssh', 'authorized_keys')}`, `PidFile ${pidFile}`,
-    'StrictModes no', 'UsePAM no', 'PasswordAuthentication no', 'KbdInteractiveAuthentication no', `SetEnv HOME=${core} FARCOOLER_HOME=${env.FARCOOLER_HOME}`, 'LogLevel DEBUG1', '',
+    'StrictModes no', 'UsePAM no', 'PasswordAuthentication no', 'KbdInteractiveAuthentication no', `SetEnv HOME=${core} FARCOOLER_HOME=${env.FARCOOLER_HOME}`, 'LogLevel DEBUG1',
+    // As the owner's computer has it: sshd ends a client that answers nothing for so many seconds, so many times.
+    ...(alive ? [`ClientAliveInterval ${alive.split('x')[0]}`, `ClientAliveCountMax ${alive.split('x')[1]}`] : []), '',
   ].join('\n'))
   const started = spawnSync('/usr/sbin/sshd', ['-f', join(core, 'sshd_config'), '-E', join(core, 'sshd.log')])
   if (started.status !== 0) throw new Error(`sshd did not start: ${started.stderr}`)
@@ -57,13 +59,13 @@ async function startSshd(core, env, stopping) {
 }
 
 /// The runner, its relay, the phone and the page. `check` hears what the setup itself proves; what stops it all is pushed
-/// onto `stopping`. `rtcWith` is the stub relay's options, `latency` what each call to the relay waits (ms), and
+/// onto `stopping`. `rtcWith` is the stub relay's options, `latency` what each call to the relay waits (ms, or a function of it), and
 /// `presence` the app's coming and going; `before` has the page before it loads; `door` starts the
 /// runner's own end of a session (crates/rtc's `door`) in place of the stub's.
-export async function startRemote({ dir, cli, workdayRunner, platform, chrome, scratch, stopping, check, rtcWith = {}, latency = 0, presence, before, door }) {
+export async function startRemote({ dir, cli, workdayRunner, platform, chrome, scratch, stopping, check, rtcWith = {}, latency = 0, presence, before, door, alive }) {
   // ---- The runner, and what the owner's browser did there before: the passkey's line, and a signed statement of the pin.
   const { core, env, workspace, farcooler } = await startWorkday({ cli, workdayRunner, scratch, stopping, web: false, hostKeys: join(scratch, 'core') })
-  const { port, hostKey } = await startSshd(core, env, stopping)
+  const { port, hostKey } = await startSshd(core, env, stopping, alive)
   const keysFile = join(core, '.ssh', 'authorized_keys')
   const sessionLines = () => readFileSync(keysFile, 'utf8').split('\n').filter(line => line.includes('--session-key'))
 
@@ -108,7 +110,7 @@ export async function startRemote({ dir, cli, workdayRunner, platform, chrome, s
   const relayFetch = async (url, init) => {
     const route = url.replace(`${CANARY.relay}/v1/`, '')
     asked.push(route)
-    if (latency) await sleep(latency)
+    if (latency) await sleep(typeof latency === 'function' ? latency() : latency)
     const body = init.body ? JSON.parse(init.body) : undefined
     const session = n => answer(200, { accessToken: TOKENS[n], refreshToken: REFRESH[n], userId: ACCOUNT, email: 'owner@example.com' })
     if (route === 'auth/token') return body.code === 'the-code' && body.verifier ? session(0) : answer(401, {})

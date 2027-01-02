@@ -18,7 +18,7 @@ use farcooler_protocol::v1::{
     ClientHello, Error as WireErrorMsg, ErrorCode, Event, Request, Response, Scope, ServerHello, WireEnvelope,
     request, response, wire_envelope,
 };
-use farcooler_protocol::{MAX_QUEUED_CONTROL_BYTES, PROTOCOL_VERSION, ids, link_ending, link_opening, link_ping};
+use farcooler_protocol::{MAX_QUEUED_CONTROL_BYTES, PROTOCOL_VERSION, ids, link_ending, link_hold, link_opening, link_ping};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{Notify, mpsc, watch};
 use tokio::time::Instant as TokioInstant;
@@ -692,9 +692,17 @@ where
     // stay in order, and beside the requests rather than ahead of them.
     let mut telling = None;
 
+    // When a silent device was last written to for sshd's sake (ov-2382).
+    let mut beaten = TokioInstant::now();
+
     let (outcome, ending) = loop {
         // Read before the `select!`, because `conn.recv()` below holds `conn`.
         let push_room = conn.queued_bytes() < PUSH_HIGH_WATER;
+        // A live client asks every few seconds (`Liveness`), so this is due
+        // only for one that has gone, and only for as long as a held session
+        // may wait for it. Past that sshd ends it, as it always did.
+        let beat_at = beaten.max(conn.last_received) + link_hold::BEAT;
+        let beats = peer.client_id.is_some() && beat_at < conn.last_received + link_hold::PATH + link_hold::GRACE;
 
         tokio::select! {
             // Biased so a pending request is always answered before events are
@@ -823,6 +831,14 @@ where
             // pushes again. Only listened for while there is not, and it does
             // nothing itself: going round the loop re-reads `push_room`.
             _ = written.notified(), if !push_room && pushes.is_some() => {}
+
+            // See `link_hold::BEAT`.
+            () = tokio::time::sleep_until(beat_at), if beats => {
+                beaten = TokioInstant::now();
+                if let Err(err) = conn.send(&WireEnvelope { protocol_version: PROTOCOL_VERSION, message_id: Bytes::new(), body: None }).await {
+                    break (Err(err), Ending::Unanswerable);
+                }
+            }
         }
     };
 

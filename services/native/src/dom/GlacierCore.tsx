@@ -39,7 +39,7 @@ import { unlessLate } from '@farcooler/web-client/passkey-prompt'
 import { dial, type RunnerConn } from '@farcooler/web-client/tunnel'
 import type { Answer, CoreCall, Fault } from '../core/bridge'
 import { readRules } from '../core/terminal-rules'
-import { comeBack } from '../runner/back'
+import { comeBack, keep } from '../runner/back'
 import { Downloads, type Take, type Wanted } from '../runner/downloads'
 import type { Space } from '../runner/link'
 import { linkReads } from '../runner/link-reads'
@@ -249,6 +249,13 @@ function sessions(props: { current: Props }) {
         () => ({ conn, login: signed }),
       )
       tunnels.delete(tunnel)
+      // The path went with the app in front, maybe: the native side has it moved (link.ts), and silence mustn't end the
+      // session first.
+      conn.watch(state => {
+        if (!links.has(id)) return
+        keep(runner)
+        void props.current.event(id, JSON.stringify({ kind: 'path', state }))
+      })
       return { link: id, workspaces, limits, takesSessionKeys: runner.takesSessionKeys, takesNoticeKeys: runner.takesNoticeKeys, takesPhoneKeys: runner.takesPhoneKeys }
     },
     async linkEnroll(arg) {
@@ -349,20 +356,26 @@ function sessions(props: { current: Props }) {
       return null
     },
     async linkBack(arg) {
-      const { link } = JSON.parse(arg) as { link: number }
+      const { link, lost } = JSON.parse(arg) as { link: number; lost?: boolean }
       const { runner, conn } = heldAt(link)
-      await comeBack(runner, conn ?? null)
+      await comeBack(runner, conn ?? null, { lost, held: () => void props.current.event(link, '{"kind":"held"}') })
+      return null
+    },
+    async linkAway(arg) {
+      const { link } = JSON.parse(arg) as { link: number }
+      const held = links.get(link)
+      if (held) keep(held.runner, true)
       return null
     },
     async linkClose(arg) {
-      const { link } = JSON.parse(arg) as { link: number }
+      const { link, why } = JSON.parse(arg) as { link: number; why?: string }
       const held = links.get(link)
       links.delete(link)
       if (held) {
         held.pages.close()
         held.link.subscribe(undefined as never)
         try { held.runner.free() } catch { /* already gone */ }
-        held.conn?.close()
+        held.conn?.close(why)
       }
       return null
     },

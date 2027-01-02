@@ -10,8 +10,8 @@ import { initialState, Store } from '@farcooler/glacier-core/store/store'
 import { Actions } from '@farcooler/glacier-core/sync/actions'
 import * as words from '../src/account/words.ts'
 import { BACK_MS, QUIET_MS } from '../src/connection.ts'
-import { ASLEEP_MS, comeBack, FRESH_MS, HELD_MS } from '../src/runner/back.ts'
-import { connectRunner, MOVE_MS } from '../src/runner/link.ts'
+import { ASLEEP_MS, comeBack, FRESH_MS, HELD_MS, keep } from '../src/runner/back.ts'
+import { connectRunner, HELD_WAIT_MS, MOVE_MS } from '../src/runner/link.ts'
 import { lineOn } from './line.mjs'
 import { load } from './load.mjs'
 
@@ -22,7 +22,7 @@ const READ = { cursor: '1', status: 'live' }
 /// that may take its time. Everything the line said is in `said`.
 async function app(t, { launch = false } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 })
-  const net = { link: 0, dials: 0, backs: 0, closed: [], dial: async () => {}, back: async () => {} }
+  const net = { link: 0, dials: 0, backs: 0, kept: 0, lost: [], closed: [], whys: [], dial: async () => {}, back: async () => {} }
   const heard = { back: null, away: null }
   const said = [], states = []
   let list = launch ? undefined : READ, away = false, asking = false
@@ -33,8 +33,9 @@ async function app(t, { launch = false } = {}) {
   const begin = () => {
     connection = connectRunner({
       core: { async call(call, arg) {
-        if (call === 'linkBack') { net.backs += 1; await net.back() }
-        if (call === 'linkClose') net.closed.push(JSON.parse(arg).link)
+        if (call === 'linkBack') { net.backs += 1; net.lost.push(JSON.parse(arg).lost); await net.back() }
+        if (call === 'linkAway') net.kept += 1
+        if (call === 'linkClose') { const { link, why } = JSON.parse(arg); net.closed.push(link); net.whys.push(why) }
         return 'null'
       } },
       connect() {}, after: (run, ms) => { const timer = setTimeout(run, ms); return () => clearTimeout(timer) },
@@ -55,6 +56,7 @@ async function app(t, { launch = false } = {}) {
     asks(on) { asking = on },
     leave() { away = true; left = Date.now(); heard.away(); look() },
     async open() { away = false; heard.back(Date.now() - left); await settle(); return look() },
+    hear(said) { connection.hear(connection.link, JSON.stringify(said)) },
     /// The connection's end, as the page says it.
     async lose() { connection.hear(connection.link, '{"kind":"lost"}'); await settle(); return look() },
   }
@@ -227,24 +229,103 @@ test('opening the app has ten seconds too', async t => {
   assert.deepEqual(a.said, [])
 })
 
-test('the page asks a session it just heard nothing, one it may still have a path to whether it has, and moves the rest', async () => {
-  const run = async (quiet, { connected = true, answers = true, restart = async () => {} } = {}) => {
+test('the page asks a session it just heard nothing, one it may still have a path to whether it has, and moves the rest', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 })
+  const run = async (quiet, { connected = true, answers = true, heardAfter = Infinity, lost = false, restart = async () => {} } = {}) => {
     const did = []
-    const session = { async check() { did.push('check'); return answers }, hold(on) { did.push(on ? 'hold' : 'let go') } }
-    const path = { connected: () => connected, quietMs: () => quiet, async restart() { did.push('restart'); await restart() } }
-    await comeBack(session, path).catch(e => did.push(e.message))
-    return did
+    const from = Date.now()
+    const session = { async check() { did.push('check'); return answers }, look() { did.push('look') }, hold(on) { did.push(on ? 'hold' : 'let go') } }
+    const quietMs = () => Date.now() - from >= heardAfter ? Date.now() - from - heardAfter : quiet + Date.now() - from
+    const path = { connected: () => connected, quietMs, async restart(held) { did.push('restart'); await restart(held) } }
+    let over = false
+    void comeBack(session, path, { lost }).catch(e => did.push(e.message)).finally(() => { over = true })
+    for (let gone = 0; gone < 60_000 && !over; gone += 50) { await settle(); t.mock.timers.tick(50) }
+    await settle()
+    // Two of the three asks follow in packets of their own.
+    return did.filter((each, at) => each !== 'check' || did.indexOf(each) === at)
   }
-  assert.deepEqual(await run(FRESH_MS - 1), [])
-  assert.deepEqual(await run(FRESH_MS), ['check'])
-  assert.deepEqual(await run(FRESH_MS, { answers: false }), ['check', 'silence'])
-  for (const [quiet, connected] of [[ASLEEP_MS, true], [10, false], [HELD_MS - 1, true]]) assert.deepEqual(await run(quiet, { connected }), ['hold', 'restart', 'check', 'let go'])
-  // Two more follow, each in a packet of its own.
+  assert.deepEqual(await run(FRESH_MS - 1), ['hold', 'let go'])
+  assert.deepEqual(await run(FRESH_MS, { heardAfter: 900 }), ['hold', 'look', 'let go'])
+  // Away for a moment, and its path went with it (ov-2382): moved, where it was only asked until another was dialed.
+  assert.deepEqual(await run(12_000), ['hold', 'look', 'restart', 'check', 'let go'])
+  for (const [quiet, connected, lost] of [[ASLEEP_MS, true], [10, false], [HELD_MS - 1, true], [10, true, true]]) assert.deepEqual(await run(quiet, { connected, lost }), ['hold', 'restart', 'check', 'let go'])
+  assert.deepEqual(await run(ASLEEP_MS, { answers: false }), ['hold', 'restart', 'check', 'let go', 'silence'])
   assert.deepEqual(await run(ASLEEP_MS, { restart: async () => { throw new Error('no_session') } }), ['hold', 'restart', 'let go', 'no_session'])
-  assert.deepEqual(await run(HELD_MS), ['no_session'])
+  assert.deepEqual(await run(HELD_MS), ['hold', 'let go', 'no_session'])
+  // No network yet: tried again, and not for ever.
+  let tries = 0
+  assert.deepEqual((await run(ASLEEP_MS, { restart: async () => { if (++tries < 3) throw new Error('signaling') } })).slice(0, 5), ['hold', 'restart', 'restart', 'restart', 'check'])
+  const given = await run(ASLEEP_MS, { restart: async () => { throw new Error('no_path') } })
+  assert.equal(given.at(-1), 'no_path')
   const asked = []
-  await comeBack({ async check() { asked.push('check'); return true }, hold() {} }, null)
+  await comeBack({ async check() { asked.push('check'); return true }, look() {}, hold() {} }, null)
   assert.deepEqual(asked, ['check'])
+})
+
+test('silence ends no session while the app is away, though a move ends then', async () => {
+  const held = []
+  let done
+  const session = { async check() { return true }, look() {}, hold(on) { held.push(on) } }
+  const path = { connected: () => false, quietMs: () => 10, restart: () => new Promise(back => { done = back }) }
+  const moving = comeBack(session, path)
+  keep(session, true)
+  done()
+  await moving
+  assert.equal(held.at(-1), true)
+  // The return lets it go.
+  await comeBack(session, { ...path, connected: () => true })
+  assert.equal(held.at(-1), false)
+})
+
+test('a path that goes in front is moved, and the session kept: nothing is dialed (ov-2382)', async t => {
+  const a = await app(t)
+  a.net.back = () => a.wait(2500)
+  a.hear({ kind: 'path', state: 'quiet' })
+  // Said again while it is moved, it begins nothing.
+  a.hear({ kind: 'path', state: 'failed' })
+  assert.deepEqual([a.connection.status.state, a.connection.status.why], ['dialing', 'lost'])
+  await a.pass(2500)
+  assert.deepEqual([a.connection.status.state, a.connection.link, a.net.dials, a.net.backs, a.net.lost, a.net.closed, a.said], ['live', 1, 1, 1, [true], [], []])
+
+  // In the background it waits for the return.
+  a.leave()
+  a.hear({ kind: 'path', state: 'failed' })
+  await a.pass(60_000)
+  assert.deepEqual([a.net.backs, a.net.kept], [1, 1])
+
+  // One that can't be moved is a loss, and a new one is dialed at once.
+  await a.open()
+  await a.pass(3000)
+  a.net.back = async () => { throw new Error('no_session') }
+  a.net.dial = () => a.wait(5000)
+  a.hear({ kind: 'path', state: 'failed' })
+  await settle()
+  assert.deepEqual([a.net.dials, a.connection.status.why, a.net.whys], [2, 'lost', ['not-moved']])
+  await a.pass(QUIET_MS + 100)
+  assert.ok(a.look())
+  await a.pass(2000)
+  assert.equal(a.connection.status.state, 'live')
+})
+
+test('a move the runner has taken is given its time, and not raced by a login (ov-2382)', async t => {
+  const a = await app(t)
+  a.leave()
+  await a.pass(120_000)
+  a.net.back = async () => { await a.wait(MOVE_MS - 500); a.hear({ kind: 'held' }); await a.wait(4000) }
+  await a.open()
+  await a.pass(MOVE_MS + 3500)
+  assert.deepEqual([a.connection.status.state, a.connection.link, a.net.dials, a.net.closed], ['live', 1, 1, []])
+
+  // But not for ever.
+  a.leave()
+  await a.pass(120_000)
+  a.net.back = async () => { a.hear({ kind: 'held' }); await new Promise(() => {}) }
+  a.net.dial = () => a.wait(2000)
+  await a.open()
+  await a.pass(HELD_WAIT_MS - 100)
+  assert.equal(a.net.dials, 1)
+  await a.pass(2200)
+  assert.deepEqual([a.connection.status.state, a.connection.link, a.net.whys], ['live', 2, ['replaced']])
 })
 
 // Over glacier-core's own transport and actions, and a runner that types a key once, as the daemon does.

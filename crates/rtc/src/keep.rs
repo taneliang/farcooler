@@ -48,8 +48,8 @@ use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::sync::{Notify, mpsc};
 use webrtc::data_channel::{DataChannel, DataChannelEvent};
 
-use crate::door::Enrollment;
-use crate::signal::reason;
+use crate::door::{Done, Enrollment};
+use crate::signal::{ended_by, reason};
 
 /// The channel `protocol` that starts a stream that may be kept.
 pub const NEW: &str = "fc-keep.1";
@@ -102,7 +102,7 @@ struct Carrier {
     /// How much of sshd's output the page has, when it takes the stream up.
     has: Option<u64>,
     /// Told once, why the session should end.
-    done: mpsc::Sender<&'static str>,
+    done: mpsc::Sender<Done>,
 }
 
 enum Msg {
@@ -183,7 +183,7 @@ impl Kept {
 
     /// Carry a new stream to sshd over `dc`. `born` is when the session's
     /// offer came.
-    pub fn start(self: &Arc<Self>, who: Who, dc: Arc<dyn DataChannel>, tcp: TcpStream, born: Instant, hold: &Hold, done: mpsc::Sender<&'static str>) {
+    pub fn start(self: &Arc<Self>, who: Who, dc: Arc<dyn DataChannel>, tcp: TcpStream, born: Instant, hold: &Hold, done: mpsc::Sender<Done>) {
         let _ = tcp.set_nodelay(true);
         let (rd, wr) = tcp.into_split();
         let token = new_token();
@@ -208,7 +208,7 @@ impl Kept {
 
     /// `dc` says it takes a kept stream up: hear which, and hand it over if
     /// this device holds it.
-    pub fn take_up(self: &Arc<Self>, client_id: String, dc: Arc<dyn DataChannel>, hold: Hold, done: mpsc::Sender<&'static str>) {
+    pub fn take_up(self: &Arc<Self>, client_id: String, dc: Arc<dyn DataChannel>, hold: Hold, done: mpsc::Sender<Done>) {
         let kept = self.clone();
         tokio::spawn(async move {
             let named = tokio::time::timeout(NAME_WAIT, async {
@@ -273,12 +273,12 @@ impl Kept {
     }
 }
 
-async fn say_gone(dc: &Arc<dyn DataChannel>, done: &mpsc::Sender<&'static str>) {
+async fn say_gone(dc: &Arc<dyn DataChannel>, done: &mpsc::Sender<Done>) {
     let _ = dc.send(frame(GONE, &[])).await;
     // Left open for the page to close: closing it here can beat the word.
     tokio::time::sleep(Duration::from_secs(2)).await;
     let _ = dc.close().await;
-    let _ = done.send(reason::CLOSED).await;
+    let _ = done.send((reason::CLOSED, ended_by::RUNNER)).await;
 }
 
 /// The device a stream belongs to.
@@ -319,7 +319,7 @@ enum Stop {
     /// The channel, or its whole connection, went: keep the stream.
     Gone,
     /// The stream is over, and why.
-    Over(&'static str),
+    Over(Done),
     /// Another channel takes it up.
     Taken(Carrier),
 }
@@ -350,15 +350,15 @@ impl Stream {
                     let _ = carrier.dc.send(frame(BYE, &[])).await;
                     let _ = carrier.dc.close().await;
                     let _ = carrier.done.try_send(why);
-                    break why;
+                    break why.0;
                 }
                 Stop::Taken(next) => {
-                    let _ = carrier.done.try_send(reason::REPLACED);
+                    let _ = carrier.done.try_send((reason::REPLACED, ended_by::PHONE));
                     let _ = carrier.dc.close().await;
                     carrier = next;
                 }
                 Stop::Gone => {
-                    let _ = carrier.done.try_send(reason::CLOSED);
+                    let _ = carrier.done.try_send((reason::CLOSED, ended_by::PHONE));
                     let _ = carrier.dc.close().await;
                     let at = Instant::now();
                     self.kept.park(&self.token);
@@ -427,7 +427,7 @@ impl Stream {
             Some(has) => {
                 if !self.out.lock().unwrap().acked(has) {
                     let _ = dc.send(frame(GONE, &[])).await;
-                    return Stop::Over(reason::CLOSED);
+                    return Stop::Over((reason::CLOSED, ended_by::PHONE));
                 }
                 if dc.send(frame(RESUMED, &self.arrived.to_be_bytes())).await.is_err() {
                     return Stop::Gone;
@@ -462,7 +462,7 @@ impl Stream {
                     acked.notified().await;
                 } else {
                     match rd.read(&mut buf).await {
-                        Ok(0) | Err(_) => return Stop::Over(reason::CLOSED),
+                        Ok(0) | Err(_) => return Stop::Over((reason::CLOSED, ended_by::SSHD)),
                         Ok(n) => {
                             out.lock().unwrap().held.extend(&buf[..n]);
                             *last.lock().unwrap() = tokio::time::Instant::now();
@@ -476,7 +476,7 @@ impl Stream {
             loop {
                 while !unwritten.is_empty() {
                     match wr.write(unwritten).await {
-                        Ok(0) | Err(_) => return Stop::Over(reason::CLOSED),
+                        Ok(0) | Err(_) => return Stop::Over((reason::CLOSED, ended_by::SSHD)),
                         Ok(n) => unwritten.advance(n),
                     }
                 }
@@ -499,12 +499,12 @@ impl Stream {
                     }
                     Some(&ACK) => {
                         if !count(&m.data[1..]).is_some_and(|to| out.lock().unwrap().acked(to)) {
-                            return Stop::Over(reason::CLOSED);
+                            return Stop::Over((reason::CLOSED, ended_by::PHONE));
                         }
                         acked.notify_one();
                     }
-                    Some(&BYE) => return Stop::Over(reason::CLOSED),
-                    _ => return Stop::Over(reason::CLOSED),
+                    Some(&BYE) => return Stop::Over((reason::CLOSED, ended_by::PHONE)),
+                    _ => return Stop::Over((reason::CLOSED, ended_by::PHONE)),
                 }
             }
         };
@@ -513,9 +513,9 @@ impl Stream {
                 match told.recv().await {
                     Some(Msg::Carry(next)) => return Stop::Taken(next),
                     Some(Msg::Left { session }) if session == carrier.session => return Stop::Gone,
-                    Some(Msg::End { session }) if session == carrier.session => return Stop::Over(reason::CLOSED),
+                    Some(Msg::End { session }) if session == carrier.session => return Stop::Over((reason::CLOSED, ended_by::PHONE)),
                     Some(Msg::Left { .. } | Msg::End { .. }) => {}
-                    Some(Msg::Drop) | None => return Stop::Over(reason::STOPPING),
+                    Some(Msg::Drop) | None => return Stop::Over((reason::STOPPING, ended_by::RUNNER)),
                 }
             }
         };
@@ -523,7 +523,7 @@ impl Stream {
             loop {
                 let at = *last.lock().unwrap() + idle;
                 if at <= tokio::time::Instant::now() {
-                    return Stop::Over(reason::IDLE);
+                    return Stop::Over((reason::IDLE, ended_by::RUNNER));
                 }
                 tokio::time::sleep_until(at).await;
             }
@@ -533,7 +533,7 @@ impl Stream {
             stop = from_page => stop,
             stop = asked => stop,
             stop = quiet => stop,
-            _ = tokio::time::sleep_until(self.end_by) => Stop::Over(reason::LIFETIME),
+            _ = tokio::time::sleep_until(self.end_by) => Stop::Over((reason::LIFETIME, ended_by::RUNNER)),
         }
     }
 }

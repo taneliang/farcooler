@@ -149,7 +149,7 @@ test('the connection dials, connects the transport, and dials again when the run
   // Lost: the transport hears it, the session is let go, and a second later another is dialed.
   connection.hear(1, '{"kind":"lost","cause":"socket-close"}')
   assert.equal(heard.at(-1), '{"kind":"lost","cause":"socket-close"}')
-  assert.deepEqual(core.calls.at(-1), ['linkClose', { link: 1 }])
+  assert.deepEqual(core.calls.at(-1), ['linkClose', { link: 1, why: 'socket-close' }])
   assert.deepEqual(connection.status, { state: 'lost', why: 'lost', retryMs: 1000 })
   // That one fails: the next waits twice as long.
   await clock.run(1000)

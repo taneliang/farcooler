@@ -256,6 +256,26 @@ pub mod link_ending {
     }
 }
 
+/// A device's session held while the device is silent (ov-1653, ov-2382).
+pub mod link_hold {
+    use std::time::Duration;
+
+    /// How long the door holds a session whose path failed for its device to
+    /// move it (crates/rtc's `GRACE`, which says why).
+    pub const GRACE: Duration = Duration::from_secs(15 * 60);
+    /// How long after a device's last request its path is given up, and the
+    /// hold begins: ICE's 30 s, and as much again for a request that crossed
+    /// late.
+    pub const PATH: Duration = Duration::from_secs(60);
+    /// How often the daemon writes to a device that has gone silent. Each is a
+    /// frame with no body, which every client skips. It is there for sshd: a
+    /// host may have it end a client that answers nothing for a few minutes
+    /// (`ClientAliveInterval`), and OpenSSH 10.2 counts only intervals in
+    /// which nothing happened. So this is less than any interval in use, and a
+    /// whole hold's worth is a few kilobytes waiting for the phone.
+    pub const BEAT: Duration = Duration::from_secs(10);
+}
+
 /// `link.opening` (ov-1623): why a client opened this link, said once it is
 /// up, so a runner's log can line a new link up with the one it replaced. As
 /// `link.ending`: filed by the transport, answered by nothing, never

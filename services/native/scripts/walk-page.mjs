@@ -1,6 +1,7 @@
 // The hidden DOM component's real page, driven as react-native-webview drives
 // it (scripts/webview-cost.mjs says how), for the walks on a real runner:
 // runner-walk.mjs (ov-1964) and remote-walk.mjs (ov-2022).
+import { confinedAlready } from '../test/chrome-page.mjs'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtempSync, readdirSync, readFileSync } from 'node:fs'
@@ -31,7 +32,7 @@ export async function corePage(dir, { names, chrome, scratch, stopping }) {
   await once(server, 'listening')
   stopping.push(async () => server.close())
   const profile = mkdtempSync(join(scratch, 'chrome-'))
-  const browser = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--disable-gpu', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] })
+  const browser = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--disable-gpu', ...confinedAlready() ? ['--no-sandbox'] : [], 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] })
   stopping.push(stopper(browser, 'SIGTERM'))
   const wsUrl = await new Promise((done, fail) => {
     let err = ''

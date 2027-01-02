@@ -520,13 +520,14 @@ header has the command. `reports/ov-2022/README.md` has the owner's steps.
 iOS ends the connection of an app in the background, so this is the usual way in and is never called a loss.
 
 - **The runner holds the session** for 15 minutes, so the app asks for that one first and moves it to the network
-  it is on now (`src/runner/back.ts`). One that is gone is dialed anew at once, and one that takes 4 s is dialed beside
-  (`src/runner/link.ts`).
+  it is on now (`src/runner/back.ts`). One that is gone is dialed anew at once. A new one is dialed beside it
+  only when the runner hasn't answered in 6 s, or the path isn't back 12 s after it did (`src/runner/link.ts`).
+- **A path that goes while the app is open** is moved the same way (ov-2382), and silence ends no session meanwhile.
 - **What was read before is shown at once**, with one small turning mark in the page's header or the
   chat's head, and the answers held. The line comes when a
   try has failed, or ten seconds after the app came to the front (`src/connection.ts`).
 - **The check** is `scripts/reopen-walk.mjs`, whose header has the command: it takes the app away past the connection's
-  end and back, and says how long live rows took. `reports/ov-2365` has the times.
+  end and back, and says how long live rows took. `reports/ov-2365` and `reports/ov-2382` have the times.
 
 ## Which workspace (ov-2113)
 

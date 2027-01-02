@@ -619,6 +619,22 @@ describe('a restart, after a network change (ov-1653)', () => {
     expect(relay.calls.filter(c => c.route === 'rtc/open')).toHaveLength(2)
   })
 
+  it('says when the runner has answered a restart, to everybody who asked, before the path is back (ov-2382)', async () => {
+    const { relay, conn, peer, restart } = await restarting()
+    const held: string[] = []
+    void conn.restart(() => held.push('first'))
+    await settle()
+    expect(held).toEqual([])
+    relay.say({ type: 'answer', sdp: 'v=0 restart answer' }, SESSION2)
+    await settle()
+    expect(held).toEqual(['first'])
+    void conn.restart(() => held.push('late'))
+    expect(held).toEqual(['first', 'late'])
+    peer().state('connected')
+    await restart
+    expect(held).toEqual(['first', 'late'])
+  })
+
   it('says no_session when the runner no longer holds the connection, and the stream is still the caller’s to close', async () => {
     const { relay, restart, conn } = await restarting()
     relay.say({ type: 'end', reason: 'no_session' }, SESSION2)

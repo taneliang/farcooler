@@ -13,9 +13,13 @@
 /// nothing is dialed while the app is in the background (ov-2116, `Presence`).
 ///
 /// Coming back is the usual way in, and no fault (ov-2365). The session from before is asked for first (`linkBack`,
-/// back.ts), since the runner holds it for 15 minutes; one that can't be had back is dialed anew at once, and one that
-/// takes `MOVE_MS` is dialed beside. Until a try made since has failed, the status says when the app came back
+/// back.ts), since the runner holds it for 15 minutes; one that can't be had back is dialed anew at once. A new one is
+/// dialed beside it only when the runner hasn't said in `MOVE_MS` that it has the session, or the path isn't back
+/// `HELD_WAIT_MS` after it did: a whole login is no quicker than the rest of a move (ov-2382). Until a try made since has failed, the status says when the app came back
 /// (`since`) and gives no reason, and a loss that iOS made in the background is never one.
+///
+/// A path that goes while the app is in front (`path`, from the component) is moved the same way: silence ends a session
+/// only when it can't be (ov-2382).
 ///
 /// The Node tests load this file as it is.
 
@@ -27,7 +31,7 @@ import { sendWithFiles } from './uploads'
 
 /// The bridge's calls the link makes.
 export interface LinkCalls {
-  call(call: 'linkDial' | 'linkSpaces' | 'linkRead' | 'linkMoves' | 'linkFollow' | 'linkOlder' | 'linkWrite' | 'linkPiece' | 'linkSend' | 'linkFile' | 'linkFilePiece' | 'linkBoxDraft' | 'linkRepairs' | 'linkRepair' | 'linkClose' | 'linkLook' | 'linkBack' | 'tunnelOpen' | 'tunnelClose' | 'linkLogin' | 'linkEnroll' | 'linkKeep' | 'linkForget' | 'linkDevices' | 'linkRevoke' | 'linkRemove' | 'sessionKeyNames', arg?: string): Promise<string>
+  call(call: 'linkDial' | 'linkSpaces' | 'linkRead' | 'linkMoves' | 'linkFollow' | 'linkOlder' | 'linkWrite' | 'linkPiece' | 'linkSend' | 'linkFile' | 'linkFilePiece' | 'linkBoxDraft' | 'linkRepairs' | 'linkRepair' | 'linkClose' | 'linkLook' | 'linkBack' | 'linkAway' | 'tunnelOpen' | 'tunnelClose' | 'linkLogin' | 'linkEnroll' | 'linkKeep' | 'linkForget' | 'linkDevices' | 'linkRevoke' | 'linkRemove' | 'sessionKeyNames', arg?: string): Promise<string>
 }
 
 /// A runner's workspace. `label` is the core's name for it in a list: "Main · farcooler", never a second "Main".
@@ -169,8 +173,11 @@ const RETRY_MAX_MS = 30_000
 const ASLEEP_MS = 20_000
 /// Away for this long, iOS has frozen a dial under way, and whatever it was waiting for has gone by.
 const FROZEN_MS = 5000
-/// How long a session from before may take to answer until a new one is dialed beside it. Whichever is first is used.
-export const MOVE_MS = 4000
+/// How long the runner may take to say that it has the session from before, until a new one is dialed beside it. Whichever
+/// is first is used. Two calls to the relay and the way back, which took 3 to 4 s at 850 ms there and back.
+export const MOVE_MS = 6000
+/// How long the path may take once it has said so.
+export const HELD_WAIT_MS = 12_000
 /// A dial that ends with one of these never had a connection to lose.
 const UNANSWERED = new Set(['lost', 'closed'])
 
@@ -206,7 +213,7 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
   let left = false
   /// The session from before is being asked for: stops the wait that dials one beside it.
   /// `beside` is that one: not dialed yet, on its way, or the word it failed with.
-  let moving: { stop(): void; beside: 'not yet' | 'dialing' | { failed: string } } | null = null
+  let moving: { stop(): void; held(): void; why?: string; beside: 'not yet' | 'dialing' | { failed: string } } | null = null
   /// The workspaces being read again, and those that this session's runner was asked of by itself.
   let naming: Promise<void> | null = null
   let asked = new Set<string>()
@@ -233,7 +240,8 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
     set({ state: 'dialing', tries: 0, since: null })
   }
 
-  const close = (link: number): void => void deps.core.call('linkClose', JSON.stringify({ link })).catch(() => {})
+  /// `why`, a word for the runner's log (crates/rtc's `reason::from_peer`).
+  const close = (link: number, why?: string): void => void deps.core.call('linkClose', JSON.stringify({ link, why })).catch(() => {})
   const take = (dialed: Dialed): void => {
     failures = 0
     due = false
@@ -285,11 +293,11 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
       if (moving) return void (moving.beside = { failed: word })
       return failed(word)
     }
-    if (over || mine !== turn) return close(dialed.link)
+    if (over || mine !== turn) return close(dialed.link, 'not-needed')
     const gone = currentId
     take(dialed)
     // One from before, which this was dialed beside.
-    if (gone >= 0) close(gone)
+    if (gone >= 0) close(gone, 'replaced')
   }
 
   const failed = (word: string): void => {
@@ -309,19 +317,20 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
     current = null
     currentId = -1
     was?.hear('{"kind":"lost"}')
-    if (gone >= 0) close(gone)
+    if (gone >= 0) close(gone, 'not-moved')
   }
 
-  /// Have the session from before answer again after `away` ms, or a new one in its place.
-  const move = (away: number): void => {
+  /// Have the session from before answer again after `away` ms, or a new one in its place. `why`: its path went with the
+  /// app in front, which is a loss like any other until it is back.
+  const move = (away: number, why?: string): void => {
     const mine = current, link = currentId, from = now()
     moving?.stop()
     // One dialed beside it the last time the app was here goes on, and is still taken if it is first.
     const beside = moving?.beside === 'dialing' && away < FROZEN_MS ? 'dialing' : 'not yet'
     if (beside === 'not yet') turn += 1
-    const me: NonNullable<typeof moving> = moving = { stop: () => {}, beside }
-    const back = (): void => set({ state: 'dialing', tries: 1, ...since() })
-    me.stop = deps.after(() => {
+    const me: NonNullable<typeof moving> = moving = { stop: () => {}, held: () => {}, why, beside }
+    const back = (): void => set({ state: 'dialing', tries: 1, ...(why === undefined ? {} : { why }), ...since() })
+    const wait = (ms: number): void => void (me.stop = deps.after(() => {
       // Gone again: the next return asks anew.
       if (moving !== me || left) return
       // Away for a moment, it was thought to be there still.
@@ -329,12 +338,17 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
       if (me.beside !== 'not yet') return
       me.beside = 'dialing'
       void dial(undefined, true)
-    }, MOVE_MS)
-    if (away >= ASLEEP_MS || status.state !== 'live') back()
+    }, ms))
+    wait(MOVE_MS)
+    me.held = () => {
+      me.stop()
+      wait(HELD_WAIT_MS)
+    }
+    if (away >= ASLEEP_MS || why !== undefined || status.state !== 'live') back()
     const mineStill = (): boolean => !over && moving === me && current === mine
-    deps.core.call('linkBack', JSON.stringify({ link })).then(() => {
+    deps.core.call('linkBack', JSON.stringify(why === undefined ? { link } : { link, lost: true })).then(() => {
       if (!mineStill()) return
-      deps.log?.('runner: back', { ok: true, away, ms: now() - from })
+      deps.log?.('runner: back', { ok: true, away, why, ms: now() - from })
       me.stop()
       moving = null
       front = undefined
@@ -343,18 +357,18 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
       if (status.state !== 'live') set({ state: 'live', workspaces })
     }, e => {
       if (!mineStill()) return
-      deps.log?.('runner: back', { ok: false, away, ms: now() - from, text: String((e as Error).message ?? e) })
+      deps.log?.('runner: back', { ok: false, away, why, ms: now() - from, text: String((e as Error).message ?? e) })
       unheld()
     })
   }
   /// The session from before is gone. A new one is dialed now, if it isn't already.
   const unheld = (): void => {
-    const beside = moving?.beside
+    const beside = moving?.beside, why = moving?.why
     drop()
     if (left) return rest()
     if (typeof beside === 'object') return failed(beside.failed)
-    if (beside !== 'dialing') return void dial()
-    set({ state: 'dialing', tries: 1, ...since() })
+    if (beside !== 'dialing') return void dial(why)
+    set({ state: 'dialing', tries: 1, ...(why === undefined ? {} : { why }), ...since() })
   }
 
   /// The network is back. Dial without waiting, and start the delays over. A runner that waits for the person (`stopped`)
@@ -393,6 +407,7 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
   /// The app is going: nothing it is waiting for is said, nor a reason, until it is back.
   const away = (): void => {
     left = true
+    if (currentId >= 0) void deps.core.call('linkAway', JSON.stringify({ link: currentId })).catch(() => {})
     if (over || status.state === 'live' || status.state === 'stopped') return
     if (status.state === 'lost') return rest()
     front = null
@@ -443,13 +458,21 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
     },
     hear(link, json) {
       if (link !== currentId || !current) return
+      // The component's own word about the path, and not the runner's news.
+      if (json === '{"kind":"held"}') return moving?.held()
+      if (json.startsWith('{"kind":"path"')) {
+        // In the background it waits for the return, which asks anyway.
+        if (moving || left || deps.presence?.away()) return
+        deps.log?.('runner: path', { link, event: json })
+        return move(0, 'lost')
+      }
       current.hear(json)
       // The transport has let this link go (push.ts's `lost`): the session is done, and another is dialed.
       if (json.includes('"kind":"lost"')) {
         const gone = currentId
         current = null
         currentId = -1
-        close(gone)
+        close(gone, (JSON.parse(json) as { cause?: string }).cause)
         deps.log?.('runner: lost', { link: gone, event: json })
         // While it is being asked for, that is its answer.
         if (moving) unheld()
@@ -465,7 +488,7 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
     async swap(open) {
       const dialed = await open()
       if (over) {
-        close(dialed.link)
+        close(dialed.link, 'not-needed')
         throw new Error('closed')
       }
       turn += 1
@@ -473,7 +496,7 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
       cancel = null
       const gone = currentId
       take(dialed)
-      if (gone >= 0) close(gone)
+      if (gone >= 0) close(gone, 'replaced')
     },
     dispose() {
       over = true

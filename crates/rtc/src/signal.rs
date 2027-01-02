@@ -238,6 +238,19 @@ pub mod reason {
     /// `farcooler_protocol::link_ending::REPLACED`.
     pub const REPLACED: &str = "replaced";
 
+    /// The page's words for letting a link go that it took for dead, or a
+    /// move that failed (ov-2382): the protocol's, and the app's two.
+    const GIVEN_UP: [&str; 6] = [
+        farcooler_protocol::link_ending::SILENCE,
+        farcooler_protocol::link_ending::PROBE_TIMEOUT,
+        farcooler_protocol::link_ending::SOCKET_CLOSE,
+        farcooler_protocol::link_ending::SIGN_OUT,
+        // A return to it failed, so the phone signs in again.
+        "not-moved",
+        // Dialed beside one that answered first.
+        "not-needed",
+    ];
+
     /// The browser refused the sign-in's passkey prompt, with this exception
     /// (ov-1903; services/web `passkey-errors.ts`).
     const PASSKEY: [&str; 9] = [
@@ -257,8 +270,25 @@ pub mod reason {
     /// for why it let the link go. Any other text is logged as `other`: the
     /// log takes none of a page's own text.
     pub fn from_peer(reason: &str) -> &'static str {
-        [CLOSED, PAGE_LEAVE, REPLACED].into_iter().chain(PASSKEY).find(|w| *w == reason).unwrap_or("other")
+        [CLOSED, PAGE_LEAVE, REPLACED].into_iter().chain(GIVEN_UP).chain(PASSKEY).find(|w| *w == reason).unwrap_or("other")
     }
+}
+
+/// Who ended a session, for the runner's log (ov-2382). `reason` has what the
+/// page is told or said; one `closed` was every one of these.
+pub mod ended_by {
+    /// The phone or the page: it said so, or closed its end.
+    pub const PHONE: &str = "phone";
+    /// Nothing more was heard from the phone, and nothing was held.
+    pub const SILENCE: &str = "phone-silent";
+    /// sshd ended the stream, or never answered.
+    pub const SSHD: &str = "sshd";
+    /// It was held for a phone that didn't come back in time.
+    pub const HOLD: &str = "hold-over";
+    /// It was held, and gave its place to a new session.
+    pub const EVICTED: &str = "hold-given-up";
+    /// The runner's own rule: a limit, a revoke, a stop.
+    pub const RUNNER: &str = "runner";
 }
 
 #[cfg(test)]
@@ -272,6 +302,9 @@ mod tests {
         assert_eq!(reason::from_peer("closed"), "closed");
         assert_eq!(reason::from_peer("page-leave"), "page-leave");
         assert_eq!(reason::from_peer("replaced"), "replaced");
+        for word in ["silence", "probe-timeout", "socket-close", "sign-out", "not-moved", "not-needed"] {
+            assert_eq!(reason::from_peer(word), word);
+        }
         assert_eq!(reason::from_peer("token=sk-secret\nforged"), "other");
         assert_eq!(reason::from_peer("passkey-NotAllowedError"), "passkey-NotAllowedError");
         assert_eq!(reason::from_peer("passkey-anything"), "other");
