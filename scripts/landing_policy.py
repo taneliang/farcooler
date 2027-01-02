@@ -886,6 +886,16 @@ def token_lint_read(path):
     return path.startswith("services/native/src/") or (path.startswith("services/web/src/") and path.endswith(".css"))
 
 
+# The app's UI test, which only a Mac runs, built on the stand-ins that the Linux tests compile it against: ov-2343
+# used what they didn't have, and `ios-frame`, which would have said so, is Native's alone (ov-2356). Seconds, so it
+# is quick. With no Swift compiler it says it did not check, and passes.
+FRAME_TYPES = "bash test/frame-check/compile.sh typecheck\n"
+FRAME_TYPES_READS = (
+    "services/native/scripts/ios-frame/", "services/native/test/frame-check/",
+    "services/native/modules/fc-device/ios/RiseLook.swift", "services/native/modules/fc-device/ios/TypedLook.swift",
+)
+
+
 def workflow_checks(plans, files, step_type, landing=False, repo=None, changes=None):
     """Keep workflow validation without selecting a platform build for it, and the web job's browser walks to
     the changes they cover. Returns what it chose for the walks, or None with no web job."""
@@ -896,6 +906,8 @@ def workflow_checks(plans, files, step_type, landing=False, repo=None, changes=N
         plans["wire"].append(step_type("wire", "Colors come from the theme", TOKEN_LINT, "services/web"))
     if any(path in WORKFLOW_TEST_READS for path in files):
         plans["wire"].append(step_type("wire", "The app's update and TestFlight workflows", WORKFLOW_TEST + "\n"))
+    if any(_listed(path, FRAME_TYPES_READS) for path in files):
+        plans["wire"].append(step_type("wire", "The app's UI test builds on its stand-ins", FRAME_TYPES, "services/native"))
     if any(native_tests_read(path) for path in files):
         plans["wire"].append(step_type("wire", "The app's type check and tests", NATIVE_TEST, "services/native"))
     if any(path.startswith("services/native/test/") for path in files):

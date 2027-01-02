@@ -66,6 +66,8 @@ public enum Fault: String {
   case late
   /// Its list's column is given the system's width at the far side of the window too (ov-2284).
   case setin
+  /// The Board's title starts inside the edge that its search field and rows start at (ov-2343).
+  case ragged
   /// The trial's split view (Split.swift): a tap on a ticket opens nothing, or the columns say nothing.
   case unopened, mute
   /// XCTest can't quit the app, as on a tired Mac, and `simctl terminate` can (ov-2330); or does only when asked twice; or can't.
@@ -279,6 +281,12 @@ public enum Fault: String {
   }
   /// A list's column: the whole of one screen, and on iPhone Duo's inner display the first of two.
   var column: CGRect { acrossTheFold ? CGRect(x: 0, y: 0, width: wide ? 320 : 300, height: screen.height) : screen }
+  /// The Board's title, search field and first row (ov-2343), which are there on the Board only.
+  static let edged = ["navigation-bar:Board", "search-field", "ticket-row"]
+  func edge(_ id: String) -> CGRect? {
+    guard let at = Pane.edged.firstIndex(of: id) else { return nil }
+    return CGRect(x: id.hasPrefix("navigation-bar") && fault == .ragged ? 20 : 16, y: [40, 80, 180][at], width: 200, height: 44)
+  }
   /// The Board's search field and its list's scroll bar.
   func board() -> XCUIElementSnapshot {
     let short: CGFloat = fault == .setin ? 84 : 0

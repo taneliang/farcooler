@@ -323,6 +323,22 @@ class LandingTests(unittest.TestCase):
         named = policy.NATIVE_PATHS_CHECK.split()[-1].split(".")
         self.assertTrue(callable(getattr(globals()[named[0]], named[1])))
 
+    def test_a_change_to_the_ui_test_or_its_stand_ins_compiles_them(self):
+        """ov-2356: ov-2343 used what the stand-in for XCTest lacked, and only Native compiled it."""
+        def steps(path, review=False):
+            plans = {"wire": []}
+            policy.workflow_checks(plans, [path], lane.Step, True)
+            quick, _ = policy.split_quick(plans, ["wire"], "HEAD", lane.Step, typeshare_ready=True, review=review)
+            return [s for s in quick["wire"] if s.run == policy.FRAME_TYPES]
+        for path in ("services/native/scripts/ios-frame/FrameTests.swift", "services/native/test/frame-check/XCTest.swift",
+                     "services/native/modules/fc-device/ios/TypedLook.swift"):
+            for review in (False, True):
+                [step] = steps(path, review)
+                self.assertEqual((step.cwd, step.skip), ("services/native", None), path)
+            self.assertTrue((ROOT / path).is_file(), path)
+        self.assertEqual(steps("services/native/src/shared/Board.tsx"), [])
+        self.assertTrue((ROOT / "services/native" / policy.FRAME_TYPES.split()[1]).is_file())
+
     def test_the_app_step_runs_every_test_but_the_named_ones(self):
         """ov-2211: the shell loop in NATIVE_TEST, run for real, with `node` and npm's tools only saying their words."""
         for name in policy.NATIVE_ONLY_TESTS:

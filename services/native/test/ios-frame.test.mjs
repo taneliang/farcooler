@@ -579,7 +579,7 @@ for (const [kind, skip] of [['a stand-in for the UI test', false], ['the UI test
         }
         return { codes, log, taken: () => taken(join(artifacts, 'shell-shots'), 'duo'), out: join(artifacts, 'shell-shots') }
       }
-      const [all, unfolding, hung, setin] = await Promise.all([
+      const [all, unfolding, hung, setin, ragged] = await Promise.all([
         go('all', {}),
         // The helper that folds it didn't build: the inner display, unturned, is what there is.
         go('unfolding', {}, products => rmSync(join(products, 'duo-pose'))),
@@ -587,6 +587,8 @@ for (const [kind, skip] of [['a stand-in for the UI test', false], ['the UI test
         go('hung', { FC_HANG: 'picture:duo:30' }),
         // The Board's list given the system's width at its far side (ov-2284). Only the real UI test measures.
         go('setin', { FC_PANE: 'setin' }),
+        // The Board's title off the edge of its search field and rows (ov-2343). Only the real UI test measures.
+        go('ragged', { FC_PANE: 'ragged' }),
       ])
       assert.deepEqual([all.codes, all.taken()], [[0, 0], 40], all.log)
       assert.equal(all.taken(), SCREENS.length * 2 * 2 * 2)
@@ -601,6 +603,8 @@ for (const [kind, skip] of [['a stand-in for the UI test', false], ['the UI test
           assert.match(setin.log, new RegExp(`${when}: the search field ends 100 pt short`), when)
           assert.match(setin.log, new RegExp(`${when}: the scroll bar ends 87 pt short`), when)
         }
+        assert.deepEqual([ragged.codes, ragged.taken()], [[0, 1], 40], ragged.log)
+        assert.match(ragged.log, /open-side: the title starts at 20\.0, the search field at 16\.0 and the rows at 16\.0/)
       }
     } finally {
       rmSync(scratch, { recursive: true, force: true })

@@ -53,6 +53,12 @@ public func XCTUnwrap<T>(_ value: T?, _ message: @autoclosure () -> String = "",
 /// In place of Foundation's: the modelled pane has settled by the time it is asked.
 public enum Thread { public static func sleep(forTimeInterval: TimeInterval) { usleep(2000) } }
 
+/// In place of Foundation's, which Linux's can't make from a format. The one format that is asked for is modelled.
+public struct NSPredicate {
+  let format: String
+  public init(format: String) { self.format = format }
+}
+
 /// FC_HANG=<what>:<size>[:<nth>] never comes back from a turn, or from the nth picture of a run (ov-2137).
 @MainActor private var asked: [String: Int] = [:]
 @MainActor func hang(_ what: String) {
@@ -100,8 +106,8 @@ struct Node: XCUIElementSnapshot {
   let id: String
   init(id: String) { self.id = id }
   public var isHittable: Bool { split?.shows(id) ?? true }
-  public func waitForExistence(timeout: TimeInterval) -> Bool { id == "ticket-box" && pane.fault == .cramped && pane.wide && pane.risen ? false : split != nil || ["pane-box", "column-list", "chat", "rows-said", "tabs-made", "slide-said", "ticket-box", "Paste"].contains(id) || id == "Nothing is waiting on you." && pane.nothing }
-  public var exists: Bool { if split == nil, id == "keyboard" { return pane.risen }; return split.map { $0.shows(id) } ?? (id == "Nothing is waiting on you." ? pane.nothing : id == "pane-thread" ? pane.fault != .bare : id != "pane-box" || pane.tab == 0 || pane.fault == .over) }
+  public func waitForExistence(timeout: TimeInterval) -> Bool { id == "ticket-box" && pane.fault == .cramped && pane.wide && pane.risen ? false : Pane.edged.contains(id) ? exists : split != nil || ["pane-box", "column-list", "chat", "rows-said", "tabs-made", "slide-said", "ticket-box", "Paste"].contains(id) || id == "Nothing is waiting on you." && pane.nothing }
+  public var exists: Bool { if Pane.edged.contains(id) { return pane.opened == "board" }; if split == nil, id == "keyboard" { return pane.risen }; return split.map { $0.shows(id) } ?? (id == "Nothing is waiting on you." ? pane.nothing : id == "pane-thread" ? pane.fault != .bare : id != "pane-box" || pane.tab == 0 || pane.fault == .over) }
   public var label: String { id == "tabs-made" ? "made \(pane.made)" : id == "slide-said" ? pane.slideSays() : id == "rise-said" ? pane.riseSays() : id == "typed-said" ? pane.typedSays() : pane.listSays() }
   public func tap() { if let split { split.tap(id) } else if id == "pane-box" || id == "ticket-box" { pane.keys(true) } else if id == "Paste" { pane.paste() } else if id.hasSuffix("-send") { pane.send() } else if id == "strip-chat" { pane.choose(0) } else if id == "to-work", pane.slides { pane.choose(1) } else if let tab = Int(id) { pane.choose(tab + 1) } }
   public func typeText(_ text: String) { pane.type(text) }
@@ -109,7 +115,7 @@ struct Node: XCUIElementSnapshot {
   public var value: Any? { id.hasSuffix("-box") ? pane.typed : nil }
   public func snapshot() throws -> XCUIElementSnapshot { pane.sync(); if id == "ticket-activity", let split { return split.ticket() }; return id == "pane-thread" ? pane.list() : pane.snapshot() }
   public var debugDescription: String { "what XCTest saw" }
-  public var frame: CGRect { pane.sync(); return split?.frame(id) ?? (id.hasSuffix("-box") ? CGRect(x: pane.box.minX, y: pane.box.maxY - pane.boxTall, width: pane.box.width, height: pane.boxTall) : id == "rows-said" ? pane.rowsSaid : id == "column-list" ? pane.column : pane.screen) }
+  public var frame: CGRect { pane.sync(); return split?.frame(id) ?? pane.edge(id) ?? (id.hasSuffix("-box") ? CGRect(x: pane.box.minX, y: pane.box.maxY - pane.boxTall, width: pane.box.width, height: pane.boxTall) : id == "rows-said" ? pane.rowsSaid : id == "column-list" ? pane.column : pane.screen) }
   /// Where a finger takes the chat by is its foot, and its head.
   public func coordinate(withNormalizedOffset: CGVector) -> XCUICoordinate { XCUICoordinate(at: CGPoint(x: pane.screen.midX, y: id == "strip-chat" ? pane.screen.maxY - 40 : id == "chat-title" ? 40 : 0)) }
   public func descendants(matching: ElementType) -> XCUIElementQuery { XCUIElementQuery(id: "") }
@@ -119,7 +125,14 @@ struct Node: XCUIElementSnapshot {
   public func matching(identifier: String) -> XCUIElementQuery { XCUIElementQuery(id: identifier) }
   public var allElementsBoundByIndex: [XCUIElement] { [firstMatch] }
   public var firstMatch: XCUIElement { XCUIElement(id: id) }
+  public func matching(_ predicate: NSPredicate) -> XCUIElementQuery {
+    precondition(predicate.format == "identifier BEGINSWITH 'ticket:'", "not modelled: \(predicate.format)")
+    return XCUIElementQuery(id: "ticket-row")
+  }
   public var count: Int { 1 }
+  public var staticTexts: XCUIElementQuery { self }
+  /// A navigation bar's title, by its words.
+  public subscript(_ label: String) -> XCUIElementQuery { XCUIElementQuery(id: "\(id):\(label)") }
   public var buttons: XCUIElementQuery { self }
   public func element(boundBy: Int) -> XCUIElement { XCUIElement(id: String(boundBy)) }
 }
@@ -138,6 +151,8 @@ struct Node: XCUIElementSnapshot {
   }
   public var keyboards: XCUIElementQuery { XCUIElementQuery(id: "keyboard") }
   public var tabBars: XCUIElementQuery { XCUIElementQuery(id: "") }
+  public var navigationBars: XCUIElementQuery { XCUIElementQuery(id: "navigation-bar") }
+  public var searchFields: XCUIElementQuery { XCUIElementQuery(id: "search-field") }
   public override func coordinate(withNormalizedOffset by: CGVector) -> XCUICoordinate { XCUICoordinate(at: CGPoint(x: frame.width * by.dx, y: frame.height * by.dy)) }
   public override var frame: CGRect {
     let real = super.frame

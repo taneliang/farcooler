@@ -64,6 +64,11 @@ review. These run only in Native, after landing (`NATIVE_ONLY_TESTS`):
 - `ios-frame`: the picture and frame jobs' stand-ins.
 - `sign`, `sign-proof`: the release sandbox, which the landing machine's `bwrap` may not make.
 
+A change to the UI test (`services/native/scripts/ios-frame`), its stand-ins (`services/native/test/frame-check`) or
+the two Swift files compiled with them also type-checks them together, with `test/frame-check/compile.sh typecheck`
+(ov-2356). It takes seconds and runs before the reviews too. It needs `FC_SWIFTC` or `swiftc` on PATH: **with
+neither it says `NOT CHECKED` and passes**, and the first compile is Native's, after landing.
+
 A test that needs the core's wasm or a Swift compiler skips where there is none. Numbers, and which past red mains
 this would have stopped: reports/ov-2211/README.md.
 
