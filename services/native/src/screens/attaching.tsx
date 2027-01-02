@@ -52,7 +52,7 @@ export function Waiting({ draftKey, files, words }: { draftKey: string; files: r
   const s = stylesFor(useTheme())
   if (!files.length) return null
   return (
-    <ScrollView style={s.list} contentContainerStyle={s.files} keyboardShouldPersistTaps="handled" accessibilityLabel={words.attached}>
+    <ScrollView style={s.list} contentContainerStyle={s.files} keyboardShouldPersistTaps="handled" accessibilityLabel={words.attached} testID="files-waiting">
       {files.map(file => {
         const name = <Text style={[s.name, s.alone]} numberOfLines={1} ellipsizeMode="middle">{file.name}</Text>
         return <View key={file.id} style={s.file}>

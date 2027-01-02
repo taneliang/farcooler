@@ -278,58 +278,11 @@ public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteract
 
   @objc private func pasteFiles() { take(pasted()) }
 
-  /// Copies each into the app's own temporary folder, and says what it got. A folder is left out.
   private func take(_ providers: [NSItemProvider]) {
     guard !providers.isEmpty else { return }
-    let group = DispatchGroup(), lock = NSLock()
-    var files = [Int: [String: Any]](), unreadable = 0
-    for (index, provider) in providers.enumerated() {
-      group.enter()
-      let done: (URL?) -> Void = { url in
-        let file = url.flatMap(Self.keep)
-        lock.lock()
-        if let file { files[index] = file } else { unreadable += 1 }
-        lock.unlock()
-        group.leave()
-      }
-      let type = provider.registeredTypeIdentifiers.first { $0 != UTType.fileURL.identifier && (UTType($0)?.conforms(to: .data) ?? false) }
-      if let type {
-        // The system's copy is gone when this returns, so ours is made inside it.
-        provider.loadFileRepresentation(forTypeIdentifier: type) { url, _ in done(url) }
-      } else {
-        provider.loadDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier) { data, _ in
-          done(data.flatMap { URL(dataRepresentation: $0, relativeTo: nil) })
-        }
-      }
-    }
-    group.notify(queue: .main) { [weak self] in
-      self?.onFiles(["files": files.sorted { $0.key < $1.key }.map(\.value), "unreadable": unreadable])
-    }
-  }
-
-  private static func keep(_ from: URL) -> [String: Any]? {
-    let scoped = from.startAccessingSecurityScopedResource()
-    defer { if scoped { from.stopAccessingSecurityScopedResource() } }
-    var folder: ObjCBool = false
-    guard FileManager.default.fileExists(atPath: from.path, isDirectory: &folder), !folder.boolValue else { return nil }
-    let room = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-    var to = room.appendingPathComponent(from.lastPathComponent)
-    var type = UTType(filenameExtension: from.pathExtension)
-    do {
-      try FileManager.default.createDirectory(at: room, withIntermediateDirectories: true)
-      // No agent reads HEIC or TIFF, which a photo or a screenshot can come as: such a picture goes as JPEG.
-      if let type, type.conforms(to: .image), ![UTType.png, .jpeg, .gif, .webP, .svg].contains(type), let jpeg = UIImage(contentsOfFile: from.path)?.jpegData(compressionQuality: 0.9) {
-        to = to.deletingPathExtension().appendingPathExtension("jpg")
-        try jpeg.write(to: to)
-      } else {
-        try FileManager.default.copyItem(at: from, to: to)
-      }
-      type = UTType(filenameExtension: to.pathExtension)
-      let size = try to.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-      return ["uri": to.absoluteString, "name": to.lastPathComponent, "type": type?.preferredMIMEType ?? "", "size": size]
-    } catch {
-      return nil
-    }
+    let taken = TakenFiles()
+    for provider in providers { taken.add(provider) }
+    taken.tell { [weak self] in self?.onFiles($0) }
   }
 }
 #endif

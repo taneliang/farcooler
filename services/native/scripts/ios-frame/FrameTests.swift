@@ -340,14 +340,73 @@ final class FrameTests: XCTestCase {
     var description: String { "\(keys) keys in \(String(format: "%.2f", typing)) s, and still \(String(format: "%.2f", after)) s after the last" }
   }
 
+  /// What is pasted in the message box goes in whole (ov-2385), of the chat and of a ticket: by the system's own menu, from a long
+  /// press on the words' line and on the field's padding over it, empty and not, and by the keyboard's ⌘V. A picture waits
+  /// beside the message and puts nothing into the words, and one that is none is said.
+  func testTheBoxPastes() throws {
+    let board = UIPasteboard.general, many = (1...200).map { "line \($0)" }.joined(separator: "\n")
+    let picture = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40), format: UIGraphicsImageRendererFormat()).pngData { _ in }
+    for (screen, id) in [("orchestrator", "pane"), ("ticket/t-1951", "ticket")] {
+      step("turn upright")
+      XCUIDevice.shared.orientation = .portrait
+      launch(screen, until: "\(id)-box")
+      let box = found("\(id)-box"), field = found("\(id)-field")
+      func place(_ padding: Bool) -> XCUICoordinate {
+        let words = box.frame
+        return app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: words.minX + 20, dy: padding ? (field.frame.minY + words.minY) / 2 : words.minY + 10))
+      }
+      let one = tall(box), empty = box.value as? String
+      for (what, words) in [("one line", "a line"), ("an emoji", "👩‍👩‍👧‍👦"), ("200 lines", many)] {
+        for padding in [false, true] {
+          let at = "\(id), \(what) by the \(padding ? "padding" : "words")"
+          board.string = words
+          paste(at: place(padding), at)
+          XCTAssertEqual(box.value as? String, words, at)
+          XCTAssertTrue(found("\(id)-send").waitForExistence(timeout: 5), "\(at): no Send")
+          let now = tall(box)
+          print("the box, \(at): \(now) tall")
+          XCTAssertTrue(words == many ? now > one * 1.7 : abs(now - one) <= 2, "\(at): the box is \(now) tall, and one line is \(one)")
+          // With words in it too. Where in them is the system's to say.
+          board.string = "+"
+          paste(at: place(padding), "\(at), once more")
+          XCTAssertTrue((box.value as? String)?.contains("+") ?? false, "\(at), once more: what was pasted isn't in the words")
+          step("type Send")
+          found("\(id)-send").tap()
+          XCTAssertEqual(tall(box, becomes: one, "\(at), sent"), one, accuracy: 1, "\(at), sent")
+        }
+      }
+      let waiting = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Remove '"))
+      func waits(_ count: Int, _ what: String) {
+        let end = Date().addingTimeInterval(10)
+        while waiting.count != count, Date() < end { Thread.sleep(forTimeInterval: 0.2) }
+        XCTAssertEqual(waiting.count, count, "\(id), \(what): the pictures that wait")
+        XCTAssertEqual(box.value as? String, empty, "\(id), \(what): the words")
+      }
+      board.setData(picture, forPasteboardType: "public.png")
+      paste(at: place(false), "\(id), a picture by the words")
+      waits(1, "a picture by the words")
+      XCTAssertTrue(found("\(id)-send").exists, "\(id): no Send for a picture")
+      paste(at: place(true), "\(id), a picture by the padding")
+      waits(2, "a picture by the padding")
+      step("type ⌘V")
+      box.typeKey("v", modifierFlags: .command)
+      waits(3, "a picture by the keyboard")
+      board.setData(Data("no picture".utf8), forPasteboardType: "public.png")
+      paste(at: place(false), "\(id), one that is no picture")
+      XCTAssertTrue(found("That file couldn’t be read, so it wasn’t attached.").waitForExistence(timeout: 10), "\(id): nothing says that the picture wasn't taken")
+      waits(3, "one that is no picture")
+    }
+  }
+
   /// By the system's own menu, which a long press brings.
-  private func paste(in box: XCUIElement) {
+  private func paste(in box: XCUIElement) { paste(at: box.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)), "the box") }
+  private func paste(at place: XCUICoordinate, _ what: String) {
     for _ in 1...3 {
       step("type by pasting")
-      box.press(forDuration: 1)
+      place.press(forDuration: 1)
       if found("Paste").waitForExistence(timeout: 5) { return found("Paste").tap() }
     }
-    XCTFail("no Paste in the box's menu")
+    XCTFail("\(what): no Paste in the box's menu")
   }
 
   /// The Board's 600 live rows, by our list and by SwiftUI's (ov-2088, src/test-setup/Rows.tsx): scrolled while tickets

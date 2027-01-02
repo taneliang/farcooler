@@ -1,4 +1,4 @@
-// UIKit as the Mac run 53085987046 showed it, for test/mac-chain.test.mjs: as little as Keys.swift and MacHand.swift use, with
+// UIKit as the Mac run 53085987046 showed it, for test/mac-chain.test.mjs and test/words-room.test.mjs: as little as Keys.swift and MacHand.swift use, with
 // the two things the run turned on. A key is asked of what has the keyboard, then of each thing round it, and then of the menu bar, and the
 // first with a command for it has it, the system's own among them: so run 53101244585 had it too. A file let go is for what it is over.
 // It is ours, so it can't show that UIKit does either: native.yml's `mac` job does.
@@ -45,6 +45,8 @@ class UIView: UIResponder {
   var bounds: CGRect { CGRect(origin: .zero, size: frame.size) }
   var subviews: [UIView] = [], layer = CALayer(), backgroundColor: UIColor?, autoresizingMask: AutoresizingMask = [], accessibilityElementsHidden = false
   weak var superview: UIView?
+  var window: UIView?, isUserInteractionEnabled = true
+  func didMoveToWindow() {}
   var interactions: [UIInteraction] = []
   init(frame: CGRect) { self.frame = frame }
   override var next: UIResponder? { superview }
@@ -76,6 +78,8 @@ protocol UITextInput: AnyObject { var markedTextRange: Int? { get } }
 class UITextView: UIScrollView, UITextInput {
   var isEditable = true, markedTextRange: Int?
   weak var textDropDelegate: UITextDropDelegate?
+  var pasteConfiguration: UIPasteConfiguration?
+  weak var pasteDelegate: UITextPasteDelegate?
   var isScrollEnabled = true
   var canBecomeFirstResponder: Bool { true }
   init(frame: CGRect, textContainer: NSTextContainer?) { super.init(frame: frame) }
@@ -150,20 +154,34 @@ protocol UITextDropDelegate: AnyObject {
 protocol UIDropInteractionDelegate: AnyObject {}
 class UIDropInteraction: UIInteraction { weak var delegate: UIDropInteractionDelegate?; init(delegate: UIDropInteractionDelegate) { self.delegate = delegate } }
 
+// Pasting.
+class UIPasteConfiguration { let acceptableTypeIdentifiers: [String]; init(acceptableTypeIdentifiers: [String]) { self.acceptableTypeIdentifiers = acceptableTypeIdentifiers } }
+protocol UITextPasteConfigurationSupporting: AnyObject {}
+extension UITextView: UITextPasteConfigurationSupporting {}
+protocol UITextPasteItem: AnyObject { var itemProvider: NSItemProvider { get }; func setDefaultResult(); func setNoResult() }
+protocol UITextPasteDelegate: AnyObject { func textPasteConfigurationSupporting(_ textPasteConfigurationSupporting: UITextPasteConfigurationSupporting, transform item: UITextPasteItem) }
+
 // Files.
-struct UTType { let identifier: String; init?(_ name: String) { identifier = name }; init?(filenameExtension: String) { identifier = "public.data" }
-  static let fileURL = UTType("public.file-url")!, image = UTType("public.image")!, data = UTType("public.data")!, png = image, jpeg = image, gif = image, webP = image, svg = image
-  var preferredMIMEType: String? { "text/plain" }
-  func conforms(to other: UTType) -> Bool { identifier == other.identifier } }
-extension UTType: Equatable {}
+struct UTType: Equatable {
+  /// What each is, of the few that are named here.
+  static let kinds = ["public.png": ["public.image"], "public.jpeg": ["public.image"], "public.heic": ["public.image"], "public.svg-image": ["public.image", "public.text"], "public.image": ["public.data"], "public.html": ["public.text"], "public.utf8-plain-text": ["public.text"], "public.text": ["public.data"], "public.url": ["public.data"]]
+  let identifier: String
+  init?(_ name: String) { identifier = name }
+  init?(filenameExtension: String) { identifier = ["png": "public.png", "heic": "public.heic", "jpg": "public.jpeg"][filenameExtension] ?? "public.data" }
+  static let fileURL = UTType("public.file-url")!, image = UTType("public.image")!, data = UTType("public.data")!, text = UTType("public.text")!, url = UTType("public.url")!
+  static let png = UTType("public.png")!, jpeg = UTType("public.jpeg")!, gif = UTType("com.compuserve.gif")!, webP = UTType("org.webmproject.webp")!, svg = UTType("public.svg-image")!
+  var preferredMIMEType: String? { ["public.png": "image/png", "public.jpeg": "image/jpeg"][identifier] ?? "text/plain" }
+  func conforms(to other: UTType) -> Bool { self == other || (Self.kinds[identifier] ?? []).contains { UTType($0)!.conforms(to: other) } }
+}
 class NSItemProvider {
   let registeredTypeIdentifiers: [String], file: URL?
   var suggestedName: String? { file?.lastPathComponent }
-  init(file: URL?) { self.file = file; registeredTypeIdentifiers = [file == nil ? "public.utf8-plain-text" : "public.file-url"] }
-  func hasItemConformingToTypeIdentifier(_ name: String) -> Bool { registeredTypeIdentifiers.contains(name) }
-  func loadFileRepresentation(forTypeIdentifier: String, _ done: @escaping (URL?, Error?) -> Void) { done(file, nil) }
+  init(file: URL?, types: [String]? = nil) { self.file = file; registeredTypeIdentifiers = types ?? [file == nil ? "public.utf8-plain-text" : "public.file-url"] }
+  func hasItemConformingToTypeIdentifier(_ name: String) -> Bool { registeredTypeIdentifiers.contains { UTType($0)!.conforms(to: UTType(name)!) } }
+  func loadFileRepresentation(forTypeIdentifier: String, _ done: @escaping (URL?, Error?) -> Void) { DispatchQueue.global().async { [file] in done(file, nil) } }
   func loadDataRepresentation(forTypeIdentifier: String, _ done: @escaping (Data?, Error?) -> Void) { done(file?.dataRepresentation, nil) }
 }
 class UIPasteboard { static let general = UIPasteboard(); var itemProviders: [NSItemProvider] = [], hasStrings = false, string: String? }
-class UIImage { init?(contentsOfFile: String) { nil }; func jpegData(compressionQuality: CGFloat) -> Data? { nil } }
+/// A picture is a file that says so.
+class UIImage { init?(contentsOfFile: String) { guard (try? String(contentsOfFile: contentsOfFile, encoding: .utf8))?.hasPrefix("a picture") == true else { return nil } }; func jpegData(compressionQuality: CGFloat) -> Data? { Data("a picture, as JPEG".utf8) } }
 extension URL { func startAccessingSecurityScopedResource() -> Bool { false }; func stopAccessingSecurityScopedResource() {} }

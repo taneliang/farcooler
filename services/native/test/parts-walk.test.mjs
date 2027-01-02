@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after, describe, test } from 'node:test'
 
-import { crashOf, FRAMES_SAY, lostBy, MOST_ROWS, paneOf, rowProblems, samePlace, slideProblems, stripAt } from '../scripts/parts-walk.mjs'
+import { crashOf, FRAMES_SAY, lostBy, MOST_ROWS, paneOf, rowProblems, samePlace, slideProblems, stripAt, UNREAD } from '../scripts/parts-walk.mjs'
 import { manyTickets, RowCounts } from '../src/test-setup/rows-board.ts'
 
 const app = resolve(import.meta.dirname, '..')
@@ -60,6 +60,11 @@ test('the limit is the web Board\'s own, in both walks', () => {
   assert.ok(readFileSync(join(app, 'scripts/ios-frame/FrameTests.swift'), 'utf8').includes(`mostMounted <= ${MOST_ROWS}`))
   assert.deepEqual(rowProblems({ tickets: 600, deepest: 300, mostMounted: 120, changes: 9, mostDrawn: 1, leastDrawn: 1 }), [])
   assert.equal(rowProblems({ tickets: 60, deepest: 20, mostMounted: 121, changes: 0, mostDrawn: 0, leastDrawn: 0 }).length, 5)
+})
+
+test('what is said of a file that couldn\'t be read is the core\'s', () => {
+  const core = readFileSync(join(app, '../../crates/client/src/glacier_thread.rs'), 'utf8')
+  for (const said of [UNREAD, /found\("(That file[^"]*)"\)/.exec(readFileSync(join(app, 'scripts/ios-frame/FrameTests.swift'), 'utf8'))[1]]) assert.ok(core.includes(`"unreadable": "${said}"`), said)
 })
 
 test('a crash is the app\'s own, the last one, in Java or below it', () => {
@@ -158,17 +163,20 @@ describe('Android\'s walk', { concurrency: 3 }, () => {
       const { code, said, results, failures } = await walk(is)
       assert.equal(code, 0, said)
       assert.deepEqual(failures, [])
-      assert.deepEqual(Object.keys(results), ['tabs', 'slide', 'slide-writing', 'rows-list', 'rows-native'])
+      assert.deepEqual(Object.keys(results), ['tabs', 'paste', 'slide', 'slide-writing', 'rows-list', 'rows-native'])
       assert.equal(results['slide-writing']['open by drag'], '24 frames at 60, 1 missed, longest 33.4 ms')
       assert.equal(results.slide['open by tap'], '24 frames at 60, 1 missed, longest 33.4 ms')
       assert.ok(said.includes(FRAMES_SAY), said)
       assert.equal(results.tabs.made, 1)
+      assert.deepEqual(results.paste, { tall: { 'one line': 40, 'an emoji': 40, '200 lines': 160 }, waits: 2 })
       assert.equal(results['rows-native'].jankyPercent, 2)
     })
   }
   for (const [fault, why] of [
     ['moved', /^tabs: back from the Board, the thread moved/], ['two', /^tabs: back from the Board, the thread moved/], ['forgot', /^tabs: back from the Board, the box says "Message the orchestrator"/], ['remade', /^tabs: on its side, the box says "Message the orchestrator"/],
     ['over', /^tabs: the chat is still over the Board/], ['stuck', /^tabs: the thread did not scroll/],
+    ['roomless', /^paste: one line by the padding: Paste: not on the screen/], ['addressed', /^paste: a picture by the words: the box says "content:\/\/picture\.png"/],
+    ['unsaid', /^paste: a picture that can't be read: nothing says so: not on the screen/], ['cut', /^paste: 200 lines by the words: all of it in the box, and Send: not on the screen/],
     ['many', /^rows-native: 600 rows at once, more than 120/], ['redraws', /^rows-native: one ticket's change drew 1 to 90 rows/],
   ]) {
     test(`fails one that is ${fault}`, async () => {
@@ -216,7 +224,7 @@ describe('Android\'s walk', { concurrency: 3 }, () => {
   test('keeps what it found when the emulator goes at the very end', async () => {
     const { code, said, results, lost } = await walk({ fault: 'end' })
     assert.equal(code, 0, said)
-    assert.deepEqual([Object.keys(results).length, lost], [5, [`the phone upright again: ${GONE}`]])
+    assert.deepEqual([Object.keys(results).length, lost], [6, [`the phone upright again: ${GONE}`]])
   })
 
   test('fails lists that take no swipe', async () => {

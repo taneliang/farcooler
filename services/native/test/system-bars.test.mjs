@@ -185,6 +185,10 @@ test('the Android module declares every library its Kotlin imports, as no other 
     [/^com\.facebook\.react\./, 'com.facebook.react:react-android'],
     // React Native's `api` androidx.appcompat brings it.
     [/^androidx\.activity\./, 'com.facebook.react:react-android'],
+    // androidx.appcompat's `api` in its turn (ov-2385).
+    [/^androidx\.core\./, 'com.facebook.react:react-android'],
+    // expo-modules-core's own `api`, whose scope a module starts its work in.
+    [/^kotlinx\.coroutines\./, null],
     [/^androidx\.credentials\./, 'androidx.credentials:credentials'],
   ]
   const sources = readdirSync(join(app, at, 'src/main'), { recursive: true }).filter(file => /\.(kt|java)$/.test(file))

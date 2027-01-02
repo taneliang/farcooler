@@ -152,8 +152,8 @@ jobs:
     env:
       FC_TEST_BUILD: '1'
     # The first run took 28 minutes, 11 of them Xcode and 8 the Simulator's
-    # boot (reports/ov-1972). The native parts' UI test (ov-2088) adds its build and three tests.
-    timeout-minutes: 65
+    # boot (reports/ov-1972). The native parts' UI test (ov-2088) adds its build and seven tests.
+    timeout-minutes: 70
     defaults:
       run:
         working-directory: services/native
@@ -283,7 +283,7 @@ jobs:
           node scripts/lap.mjs smoke
       # A red one here is the spike's answer, not a landing's: the part takes its fallback (reports/ov-2088).
       - name: The native tab bar and list
-        timeout-minutes: 20
+        timeout-minutes: 25
         run: |
           scripts/ios-shell-shots.sh parts "$UDID" "$RUNNER_TEMP/frame-tests" "$RUNNER_TEMP/parts"
           node scripts/lap.mjs parts
@@ -838,6 +838,14 @@ jobs:
           fi
           grep -m1 'Dependency verification failed' "$RUNNER_TEMP/walk/gradle-pin.log" || { tail -40 "$RUNNER_TEMP/walk/gradle-pin.log"; exit 1; }
           cp "$RUNNER_TEMP/pins.xml" "$pins"
+      # Another app, for a passkey (ov-2043) and for what is pasted (ov-2385).
+      - name: The test provider
+        id: provider
+        run: |
+          android/gradlew -p test/passkey-provider assembleDebug --no-daemon --console plain > "$RUNNER_TEMP/walk/gradle-provider.log" 2>&1 \
+            || { tail -60 "$RUNNER_TEMP/walk/gradle-provider.log"; exit 1; }
+          cp test/passkey-provider/build/outputs/apk/debug/passkey-provider-debug.apk "$RUNNER_TEMP/provider.apk"
+          node scripts/lap.mjs provider
       - name: Boot the phone
         id: phone
         run: |
@@ -856,15 +864,13 @@ jobs:
       - name: Native tab bar and list, phone
         if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
         run: |
-          scripts/android-emulator.sh parts phone "$RUNNER_TEMP/app.apk" "$RUNNER_TEMP/walk/parts"
+          scripts/android-emulator.sh parts phone "$RUNNER_TEMP/app.apk" "$RUNNER_TEMP/walk/parts" "$RUNNER_TEMP/provider.apk"
           node scripts/lap.mjs parts-phone
       - name: Passkey through a test provider
         if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
         run: |
-          android/gradlew -p test/passkey-provider assembleDebug --no-daemon --console plain > "$RUNNER_TEMP/walk/gradle-provider.log" 2>&1 \
-            || { tail -60 "$RUNNER_TEMP/walk/gradle-provider.log"; exit 1; }
           scripts/signin-walk.sh "$RUNNER_TEMP/app.apk" "$RUNNER_TEMP/walk/passkey" \
-            --provider test/passkey-provider/build/outputs/apk/debug/passkey-provider-debug.apk
+            --provider "$RUNNER_TEMP/provider.apk"
           node scripts/lap.mjs passkey
       # A DOM page that tries to get out (ov-2046), from the installed build's pages
       # and from an update's, where Android keeps file access on. Both are tried
@@ -891,7 +897,7 @@ jobs:
       - name: Native tab bar and list, tablet
         if: ${{ !cancelled() && steps.tablet.outcome == 'success' }}
         run: |
-          scripts/android-emulator.sh parts tablet "$RUNNER_TEMP/app.apk" "$RUNNER_TEMP/walk/parts"
+          scripts/android-emulator.sh parts tablet "$RUNNER_TEMP/app.apk" "$RUNNER_TEMP/walk/parts" "$RUNNER_TEMP/provider.apk"
           node scripts/lap.mjs parts-tablet
       - name: Summary
         if: always()

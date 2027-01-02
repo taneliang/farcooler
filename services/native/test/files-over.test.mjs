@@ -19,11 +19,14 @@ function drawn({ mac = true } = {}) {
     useState: value => { const i = next(() => value), own = slots; return [own[i], to => { own[i] = typeof to === 'function' ? to(own[i]) : to }] },
     useEffect: run => { const i = next(() => null), own = slots; own[i]?.(); own[i] = run() ?? null },
   }
+  const { useTake } = load('src/screens/taken.ts', {
+    react, './pick': { picked: (uri, name) => ({ name, drop() {} }) },
+    '@farcooler/glacier-core/select/hooks': { useGlacier: () => ({ actions: { attach: async (key, files) => attached.push([key, ...files.map(file => file.name)]), draft: (key, what) => said.push([key, what]) } }) },
+  })
   const { FilesIn, FilesOver } = load('src/mac/hands.tsx', {
     react, 'react-native': { StyleSheet: {}, View: 'View' },
     '../../modules/fc-device/mac-hand': { MacHand: mac ? 'MacHand' : null },
-    '../screens/pick': { picked: (uri, name) => ({ name, drop() {} }) },
-    '@farcooler/glacier-core/select/hooks': { useGlacier: () => ({ actions: { attach: async (key, files) => attached.push([key, ...files.map(file => file.name)]), draft: (key, what) => said.push([key, what]) } }) },
+    '../screens/taken': { useTake },
   })
   const part = Of => { const own = []; return props => { slots = own; at = 0; return Of(props) } }
   return { page: part(FilesOver), box: part(FilesIn), into: join => { chat = join }, attached, said }

@@ -22,7 +22,7 @@
 # tar, since an artifact's own zip drops the bit that lets the app run: `App.app` and `tests`. scripts/ios-shoot.mjs is `shoot` and `turn`, and holds each
 # step's time limit (ov-2137).
 #
-# `parts` runs the native parts' checks (ov-2088), how the message box grows (ov-2313), how the chat slides (ov-2271) and how
+# `parts` runs the native parts' checks (ov-2088), how the message box grows (ov-2313) and what is pasted in it (ov-2385), how the chat slides (ov-2271) and how
 # the message box goes with the keyboard (ov-2314), on a Simulator that is up, with
 # the test build installed: native.yml's Simulator job runs it on every build.
 #
@@ -83,6 +83,7 @@ run() {
   TEST_RUNNER_FC_QUIT=$out/quit TEST_RUNNER_FC_OUT=$out xcodebuild test-without-building -xctestrun "$tests" -destination "id=$udid" "$@" >> "$log" 2>&1
 }
 run -only-testing:Frame/FrameTests/testTheBoxGrows || code=1
+run -only-testing:Frame/FrameTests/testTheBoxPastes || code=1
 # The keyboard on the screen, which a Simulator leaves out while it takes the Mac's own. That setting is the Mac's, so only a
 # CI Mac's is changed: elsewhere it is Simulator's I/O, Keyboard, Connect Hardware Keyboard, and the test says when none came.
 xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || true

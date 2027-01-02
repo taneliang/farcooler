@@ -101,6 +101,13 @@ public class FcDeviceModule: Module {
       Prop("back") { (view: MacHand, on: Bool) in view.back = on }
     }
     Constant("hands") { () -> Bool in true }
+    #else
+    /// The room round a message box's words, and the pictures pasted into them (WordsRoom.swift, ov-2385).
+    View(WordsRoom.self) {
+      Events("onFiles")
+      Prop("takes") { (view: WordsRoom, takes: Bool) in view.takes = takes }
+    }
+    Constant("rooms") { () -> Bool in true }
     #endif
     /// The key commands there are now, as JSON (Keys.swift, ov-2262).
     Function("setKeys") { (json: String) in DispatchQueue.main.async { FcKeys.shared.set(json) } }

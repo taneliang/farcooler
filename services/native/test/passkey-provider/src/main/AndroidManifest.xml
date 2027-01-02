@@ -8,5 +8,8 @@
     </service>
     <activity android:name=".AnswerActivity" android:exported="false" android:excludeFromRecents="true"
       android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
+    <!-- What is pasted in the walk of the native parts (ov-2385). -->
+    <activity android:name=".CopyActivity" android:exported="true" android:excludeFromRecents="true" android:theme="@android:style/Theme.NoDisplay"/>
+    <provider android:name=".PictureProvider" android:authorities="dev.farcooler.testprovider.pictures" android:exported="false" android:grantUriPermissions="true"/>
   </application>
 </manifest>

@@ -44,9 +44,10 @@ function field(os, { height, keyboard, room }, own = SYSTEMS[os].own) {
     },
     'react-native': {
       Animated: { View: 'Sent', Value: class { interpolate() {} } }, Easing: { bezier() {} }, LayoutAnimation: { configureNext() { moved++ } }, PixelRatio: { roundToNearestPixel: n => Math.round(n * 3) / 3 }, Platform: { OS: os },
-      Pressable: 'Pressable', TextInput: 'TextInput', View: 'View', StyleSheet: { create: styles => styles }, useWindowDimensions: () => ({ height, fontScale: 1 }),
+      Pressable: 'Pressable', TextInput: 'TextInput', View: 'View', StyleSheet: { create: styles => styles, absoluteFill: { position: 'absolute', top: 0, left: 0, width: '100%' } }, useWindowDimensions: () => ({ height, fontScale: 1 }),
     },
     '../pane': { boxPad, tallestBox },
+    '../../modules/fc-device/words-room': { WordsRoom: 'WordsRoom' }, '../shared/text': { Text: 'Text' }, '../shared/words': { NO_PICTURES: 'none here' },
     '../shared/theme': { space: { 1: 4, 2: 8, 4: 16 }, useTheme: () => t },
     './field-touch': { useFieldTouch: () => ({ layer: null, touch: {} }) },
     './follows': { PageRoom: {} },
@@ -82,7 +83,7 @@ function field(os, { height, keyboard, room }, own = SYSTEMS[os].own) {
     walk({ type: MessageField, props: { onChange() {}, label: 'Message', onSend() {}, box: { current: null }, testID: 'pane', ...more } }, 1, '')
     const laid = layout(said, 3).map((box, i) => ({ ...box, ...boxes[i] }))
     const input = laid.findIndex(box => box.type === 'TextInput')
-    return { text: laid[input], window: laid[input - 1], field: laid.find(box => box.props?.testID === 'pane-field') }
+    return { text: laid[input], window: laid[input - 1], field: laid.find(box => box.props?.testID === 'pane-field'), room: laid.find(box => box.type === 'WordsRoom'), said: laid.filter(box => box.type === 'Text').map(box => box.props.children) }
   }
   let told = 0
   return {
@@ -103,7 +104,7 @@ function field(os, { height, keyboard, room }, own = SYSTEMS[os].own) {
         const now = draw(measure, more)
         for (const run of laidOut.splice(0)) run()
         if (now.text.height !== told) now.text.props.onLayout({ nativeEvent: { layout: { height: told = now.text.height } } })
-        if (!stale) return { text: now.text, window: now.window.height, field: now.field.height }
+        if (!stale) return { text: now.text, window: now.window.height, field: now.field.height, room: now.room, said: now.said }
       }
       assert.fail('it never settles')
     },
@@ -236,6 +237,25 @@ test('keys that come faster than they are drawn: the page hears of the last, and
   assert.deepEqual(box.told, ['ab', 'sent ab'])
   t.mock.timers.tick(100)
   assert.equal(box.told.length, 2)
+})
+
+test('a picture pasted is the box\'s to take, and a box that takes none says so until the next key', () => {
+  for (const os of ['ios', 'android']) {
+    const box = field(os, PLACES['the chat, iPhone Duo open']), took = [], sent = { nativeEvent: { files: ['a picture'], unreadable: 1 } }
+    const takes = box.is({ value: '', onFiles: (...what) => took.push(what) }, () => 1)
+    assert.equal(takes.room.props.takes, true)
+    takes.room.props.onFiles(sent)
+    assert.deepEqual(took, [[['a picture'], 1]])
+    const none = field(os, PLACES['a reply, a small iPhone'])
+    let now = none.is({ value: '' }, () => 1)
+    assert.deepEqual([now.room.props.takes, now.said], [false, []])
+    now.room.props.onFiles(sent)
+    now = none.is({ value: '' }, () => 1)
+    assert.deepEqual(now.said, ['none here'])
+    now.text.props.onChangeText('a')
+    assert.deepEqual(none.is({ value: 'a' }, () => 1).said, [])
+    assert.equal(none.is({ value: '', editable: false }, () => 1).room, undefined, 'one that is off takes nothing')
+  }
 })
 
 // The model above is React Native's own order: a release that measures the words it is given may need none of this.

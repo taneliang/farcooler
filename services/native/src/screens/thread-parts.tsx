@@ -33,6 +33,7 @@ import { LINE_MARK, LineGlyph } from './needs-kit'
 import { State } from './outgoing'
 import { Picture } from './pictures'
 import { Blocks } from './reply'
+import { useTake } from './taken'
 
 /// What a question's card is told by the thread around it.
 export interface Asking {
@@ -68,14 +69,14 @@ export function MessageBox(props: {
 }): ReactNode {
   const { compose: { draftKey, draft, box, submit }, styles, label, files: words, testID } = props
   const { actions } = useGlacier()
-  const waiting = draft.files ?? []
+  const waiting = draft.files ?? [], takes = !!words && !!props.attach, take = useTake(draftKey)
   return (
     <View>
       <KeptNote unsure={!!draft.unsure} dropped={draft.dropped} onDismiss={() => actions.draft(draftKey, { unsure: false, dropped: undefined })} styles={styles} />
       {words && <Waiting draftKey={draftKey} files={waiting} words={words} />}
-      <FilesIn draftKey={draftKey} on={!!words && !!props.attach && props.editable !== false} style={styles.composer}>
+      <FilesIn draftKey={draftKey} on={takes && props.editable !== false} style={styles.composer}>
         <MessageField box={box} testID={testID} value={draft.text} onChange={text => actions.draft(draftKey, { text, pasted: [] })} label={label} sendLabel={props.sendLabel} onSend={submit} onBlur={props.onBlur}
-          ready={!!draft.text.trim() || !!waiting.length} disabled={props.disabled} editable={props.editable} instead={props.instead}
+          ready={!!draft.text.trim() || !!waiting.length} disabled={props.disabled} editable={props.editable} instead={props.instead} onFiles={takes ? take : undefined}
           before={words && props.attach && <AttachButton draftKey={draftKey} words={words} disabled={props.editable === false} testID={`${testID}-attach`} />} />
       </FilesIn>
     </View>

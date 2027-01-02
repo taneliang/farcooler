@@ -4,39 +4,27 @@
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { after, test } from 'node:test'
 
 import { appKeys } from '@farcooler/glacier-core/select/keys'
+import { plain } from './mac-chain/plain.mjs'
 
-const app = resolve(import.meta.dirname, '..')
 // On a Mac the stand-in's names are Apple's own.
 const swiftc = process.platform === 'linux' && process.env.FC_SWIFTC
 const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-chain-'))
 after(() => rmSync(scratch, { recursive: true, force: true }))
 
-/// The Mac's lines of a file, with what only Apple's compiler knows said in Swift's own words.
-function plain(name) {
-  const open = []
-  return readFileSync(join(app, 'modules/fc-device/ios', name), 'utf8').split('\n').filter(line => {
-    const [, word, what] = /^\s*#(if|else|endif)\b\s*(\S*)/.exec(line) ?? []
-    if (word === 'if') open.push(/^(targetEnvironment\(macCatalyst\)|os\(iOS\))$/.test(what))
-    else if (word === 'else') open.push(!open.pop())
-    else if (word === 'endif') open.pop()
-    return !word && open.every(Boolean) && !/^import (?!Foundation)/.test(line)
-  }).join('\n').replaceAll('@objc ', '').replaceAll(/#selector\(([\w.]+(?:\(\w*:?\))?)\)/g, '"$1"').replaceAll('if #available(iOS 16.0, *) ', 'do ').replaceAll('public ', '').replaceAll('textDroppableView?(', 'textDroppableView(')
-}
-
 const WORDS = { needs: 'Needs you', board: 'Board', landings: 'Landings', home: 'Home', plan: 'Plan' }
 const STATE = { palette: false, workspaces: [{ id: 'a', label: 'alpha' }, { id: 'b', label: 'beta' }], workspace: 'a', canBack: true, canClose: true, list: true, box: false, onMac: true }
 
 test('the app\'s keys are none that the system has, and a file is taken anywhere on the chat', { skip: !swiftc && 'FC_SWIFTC names no Swift compiler on Linux', timeout: 120_000 }, () => {
-  for (const name of ['Keys.swift', 'MacHand.swift']) writeFileSync(join(scratch, name), 'import Foundation\n' + plain(name))
+  for (const name of ['Keys.swift', 'MacHand.swift', 'TakenFiles.swift']) writeFileSync(join(scratch, name), 'import Foundation\n' + plain(name, true))
   const program = join(scratch, 'chain'), file = join(scratch, 'dropped.txt')
   writeFileSync(file, 'words')
-  execFileSync(swiftc, ['-swift-version', '5', '-suppress-warnings', '-module-name', 'chain', '-o', program, join(scratch, 'Keys.swift'), join(scratch, 'MacHand.swift'), join(import.meta.dirname, 'mac-chain/UIKit.swift'), join(import.meta.dirname, 'mac-chain/main.swift')], { stdio: 'inherit' })
+  execFileSync(swiftc, ['-swift-version', '5', '-suppress-warnings', '-module-name', 'chain', '-o', program, join(scratch, 'Keys.swift'), join(scratch, 'MacHand.swift'), join(scratch, 'TakenFiles.swift'), join(import.meta.dirname, 'mac-chain/UIKit.swift'), join(import.meta.dirname, 'mac-chain/main.swift')], { stdio: 'inherit' })
   const run = state => Object.fromEntries(execFileSync(program, [JSON.stringify(appKeys({ ...STATE, ...state }, WORDS)), file], { encoding: 'utf8' }).trim().split('\n').map(line => { const at = line.indexOf(': '); return [line.slice(0, at), line.slice(at + 2).trim()] }))
   assert.deepEqual(run({}), {
     next: 'workspace:next', previous: 'workspace:previous', 'next, reading': 'workspace:next', 'next, writing': 'workspace:next',

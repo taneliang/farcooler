@@ -10,16 +10,21 @@
 ///   it, move there together, and the words never scroll on the way.
 /// - Send comes with the first character. On iOS its room is there before it, so the words don't wrap anew.
 /// - Typing draws the box alone. Its page is told once all the keys that wait are in (`useTyped`, ov-2322).
+/// - The field's padding is the words' too (`WordsRoom`, ov-2385): a long press there brings the system's menu. What is pasted
+///   that is a picture waits beside the message, or the box says that it takes none.
 /// - The keyboard's Return is a new line, as in both. So it isn't drawn as Send, which it was. A Mac's Return sends, and
 ///   Shift-Return makes the line: there the key command takes Return alone (wiring/keys.tsx, ov-2262).
 
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react'
 import { Animated, Easing, LayoutAnimation, PixelRatio, Platform, Pressable, StyleSheet, TextInput, useWindowDimensions, View, type StyleProp, type TextStyle } from 'react-native'
 
+import { WordsRoom } from '../../modules/fc-device/words-room'
 import { Icon } from '../icons/Icon'
 import { boxPad, tallestBox } from '../pane'
 import type { IconName } from '../shared/icons'
+import { Text } from '../shared/text'
 import { space, useTheme, type Theme } from '../shared/theme'
+import { NO_PICTURES } from '../shared/words'
 import { useFieldTouch } from './field-touch'
 import { PageRoom } from './follows'
 import { Glass, GLASS, GlassGroup } from './glass'
@@ -27,6 +32,7 @@ import { useKeyboard } from './keyboard'
 import { keysHere } from './keys-here'
 import { useStill } from './motion'
 import { Spinner } from './spinner'
+import type { Take } from './taken'
 
 const MOVE_MS = 200
 
@@ -86,7 +92,7 @@ function useMeasured(text: string, typed: RefObject<string>): number {
 }
 const RESTS_MS = 100
 
-export function MessageField({ value, onChange, label, sendLabel, onSend, onBlur, ready, disabled, busy, editable, before, instead, inCard, box, testID }: {
+export function MessageField({ value, onChange, label, sendLabel, onSend, onBlur, ready, disabled, busy, editable, before, instead, inCard, onFiles, box, testID }: {
   value: string
   onChange(value: string): void
   label: string
@@ -105,6 +111,8 @@ export function MessageField({ value, onChange, label, sendLabel, onSend, onBlur
   instead?: ReactNode
   /// On a card, whose fill the field's would be lost in.
   inCard?: boolean
+  /// Takes the files pasted here. None: this box has no way to send one, and says so.
+  onFiles?: Take
   box: RefObject<ComponentRef<typeof TextInput> | null>
   testID: string
 }): ReactNode {
@@ -121,10 +129,12 @@ export function MessageField({ value, onChange, label, sendLabel, onSend, onBlur
     if (!sendInside && !!next.trim() !== !!value.trim()) moveNext(still)
     onChange(next)
   })
+  const [refused, setRefused] = useState(false)
   const typed = useRef(text)
   const measured = useMeasured(text, typed)
   const change = (next: string): void => {
     typed.current = next
+    setRefused(false)
     type(next)
   }
   // What is sent is the page's. One that is only now told of the last key sends it once it is drawn with that.
@@ -153,6 +163,9 @@ export function MessageField({ value, onChange, label, sendLabel, onSend, onBlur
         {sendInside && GLASS && inCard && <View pointerEvents="none" style={styles.cardFill} />}
         {!sendInside && before}
         <Pressable accessible={false} focusable={false} onPress={() => box.current?.focus()} {...touch} style={[styles.words, { paddingVertical: pad }, !(before && !sendInside) && styles.alone]}>
+          {/* Under the words, which have their own touches. */}
+          {WordsRoom && editable !== false && <WordsRoom takes={!!onFiles} style={StyleSheet.absoluteFill}
+            onFiles={({ nativeEvent: { files, unreadable } }) => { if (onFiles) void onFiles(files, unreadable); else setRefused(true) }} />}
           <Growing line={lineHeight} still={still}>{(onLayout, held) => (
             <TextInput ref={box} testID={`${testID}-box`} nativeID={Platform.OS === 'ios' ? `${testID}-box-${measured}` : undefined} value={text} onChangeText={change} onLayout={onLayout} onFocus={() => keysHere.focused(keys)} onBlur={() => { keysHere.blurred(keys); tell(); onBlur?.() }} {...touch}
               style={[styles.text, WEB, WEB && { lineHeight }, { fontSize, maxHeight: tallest }, held]}
@@ -163,18 +176,18 @@ export function MessageField({ value, onChange, label, sendLabel, onSend, onBlur
     </>
   )
   // On iOS the + and the field are two pieces of glass side by side, in one group.
-  if (sendInside) return (
+  const row = sendInside ? (
     <GlassGroup spacing={space['1']} style={styles.row}>
       {before}
       <Glass style={[styles.field, inCard && !GLASS && styles.inCard]} testID={`${testID}-field`}>{inside}</Glass>
     </GlassGroup>
-  )
-  return (
+  ) : (
     <View style={styles.row}>
       <View style={[styles.field, inCard && styles.inCard]} testID={`${testID}-field`}>{inside}</View>
       {send}
     </View>
   )
+  return <>{refused && <Text style={styles.refused} accessibilityRole="alert">{NO_PICTURES}</Text>}{row}</>
 }
 
 /// A browser's text view grows with its words by this, in the app's web export (the pictures). A phone's does by itself,
@@ -192,7 +205,8 @@ function Growing({ line, still, children }: { line: number; still: boolean; chil
   const [tall, setTall] = useState<number | null>(null)
   const was = useRef<number | null>(null)
   return (
-    <View style={[gone.window, { height: tall === null ? undefined : Math.max(tall, line), minHeight: line }]}>
+    // What of it is round the words is the room's under it.
+    <View pointerEvents="box-none" style={[gone.window, { height: tall === null ? undefined : Math.max(tall, line), minHeight: line }]}>
       {children(({ nativeEvent: { layout: { height } } }) => {
         if (!height || height === was.current) return
         if (was.current !== null) moveNext(still)
@@ -257,6 +271,7 @@ const make = (t: Theme) => {
   const fill = !t.message.sendInside ? t.fill : glass ? 'transparent' : t.bgCard
   const clip = glass ? 'visible' : 'hidden'
   return StyleSheet.create({
+    refused: { ...t.type.detail, color: t.dangerText, marginBottom: space['2'] },
     row: { flexDirection: 'row', alignItems: 'flex-end', gap: space['2'] },
     field: { flex: 1, minWidth: 0, minHeight: t.touch, flexDirection: 'row', alignItems: 'flex-end', borderRadius: t.radius.box, borderCurve: 'continuous', overflow: clip, backgroundColor: fill },
     inCard: { backgroundColor: t.fill },

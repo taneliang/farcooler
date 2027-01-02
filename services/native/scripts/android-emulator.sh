@@ -4,7 +4,7 @@
 #
 #   scripts/android-emulator.sh start phone|tablet <out dir>
 #   scripts/android-emulator.sh pane  phone|tablet <release apk> <out dir>
-#   scripts/android-emulator.sh parts phone|tablet <release apk> <out dir>
+#   scripts/android-emulator.sh parts phone|tablet <release apk> <out dir> <test provider apk>
 #   scripts/android-emulator.sh stop
 #
 # start  makes the AVD, boots it and waits until it is up.
@@ -13,7 +13,8 @@
 # pane   puts the orchestrator pane on a real runner (scripts/workday.mjs, from
 #        $CARGO_TARGET_DIR/debug or $FC_BIN) and shoots it upright and
 #        landscape (scripts/pane-device-shots.sh).
-# parts  checks the native tab bar and the native list (ov-2088, scripts/parts-walk.mjs).
+# parts  checks the native tab bar, the native list (ov-2088) and pasting (ov-2385): scripts/parts-walk.mjs. The test
+#        provider (test/passkey-provider) is the app that copies what is pasted.
 #
 # The image is AOSP's Android 16, with no Play services: its Credential
 # Manager answers "no provider" until one is turned on, which is what
@@ -171,7 +172,7 @@ pane() {
 }
 
 parts() {
-  local form=$1 apk=$2 out=$3 status=0
+  local form=$1 apk=$2 out=$3 copies=$4 status=0
   mkdir -p "$out"
   local server
   local_setup "$out/server-$form.log" || return 1
@@ -179,6 +180,7 @@ parts() {
   trap "kill $server 2>/dev/null || true" EXIT
   adb reverse tcp:8787 "tcp:$LOCAL_PORT"
   adb install -r "$apk"
+  adb install -r "$copies"
   adb shell pm clear dev.farcooler.spike.test >/dev/null
   adb shell pm grant dev.farcooler.spike.test android.permission.POST_NOTIFICATIONS || true
   node "$here/scripts/parts-walk.mjs" "$out" "$form" || status=$?
@@ -190,7 +192,7 @@ parts() {
 case ${1:-} in
   start) start "$2" "$3" ;;
   pane) pane "$2" "$3" "$4" ;;
-  parts) parts "$2" "$3" "$4" ;;
+  parts) parts "$2" "$3" "$4" "$5" ;;
   stop) stop ;;
-  *) echo "usage: $0 start phone|tablet OUT | pane phone|tablet APK OUT | parts phone|tablet APK OUT | stop" >&2; exit 2 ;;
+  *) echo "usage: $0 start phone|tablet OUT | pane phone|tablet APK OUT | parts phone|tablet APK OUT PROVIDER | stop" >&2; exit 2 ;;
 esac

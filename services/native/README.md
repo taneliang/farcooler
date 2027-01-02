@@ -121,7 +121,7 @@ Two of them are tried in a test build, on every Native run:
     farcooler-spike-test://tabs                        the app, saying where its tabs are
     farcooler-spike-test://rows-list?run=1             600 live tickets in our list
     farcooler-spike-test://rows-native?run=1           the same in SwiftUI's List or Compose's LazyColumn
-    scripts/android-emulator.sh parts phone APK OUT    the check on an emulator (scripts/parts-walk.mjs)
+    scripts/android-emulator.sh parts phone APK OUT PROVIDER    the check on an emulator (scripts/parts-walk.mjs)
     scripts/ios-shell-shots.sh parts UDID TESTS OUT    and on a Simulator, with the app installed
 
 `test/board-search.test.mjs` types into the app's Board in Chrome. Its search field is the system's, which only a
@@ -194,6 +194,14 @@ On an iPhone UIKit keeps the box and the conversation on the keyboard, in the ke
 there: `src/screens/follows.tsx` says what a page is told and when. `scripts/ios-shell-shots.sh parts` measures each
 frame of it on a Simulator. An animation added in the middle of a move has to say when it begins, or it is behind by as long as
 the main thread is busy (`test/keyboard-follow.test.mjs`, ov-2333). Android still makes room by React Native's `KeyboardAvoidingView`.
+
+What is copied is pasted by the system's own menu and keyboard (ov-2385), which needs a new build: one from before says so by
+having no `FcDevice.rooms`, and works as it did. `WordsRoom` (`modules/fc-device`) lies under the words and fills the field. It
+gives a press on the field's padding to the system's text view, whose menu a long press then brings, and takes a pasted
+picture by `UITextPasteDelegate` or `OnReceiveContentListener`. The picture waits above the box like one that was chosen.
+Words are left to the text view. A reply on Needs you takes no files: an iPhone offers no Paste for a picture there, and
+Android says that it can't be sent. The native parts' UI tests paste on each Native run (`FrameTests.swift`'s
+`testTheBoxPastes`, and `paste` in `scripts/parts-walk.mjs`, for which the test passkey provider is the app that copies).
 `scripts/duo-shots.mjs` draws the box over a stand-in keyboard.
 
 ## Pictures in a conversation (ov-2205)

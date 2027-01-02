@@ -18,6 +18,10 @@
 //       this check alone (ov-2327). With them off the app has the chat simply
 //       there, as the person asked, which is 0 frames. How many frames were missed
 //       is reported and judges nothing (FRAMES_SAY).
+// paste  what another app copied (test/passkey-provider's CopyActivity) is pasted in the message box by the system's menu
+//       (ov-2385), from a long press on the words' line and on the padding over it, empty and not. Words go in whole, with
+//       the box as tall as they need and Send there. A picture waits beside the message, with nothing put into the words,
+//       and one that can't be read is said.
 // rows  the Board's 600 live rows, by our FlatList and by Compose's LazyColumn
 //       (src/test-setup/Rows.tsx): scrolled hard while tickets change, each
 //       keeps ov-1754's counts. Times are reported and judge nothing (ov-1773).
@@ -91,7 +95,7 @@ export function nodesOf(xml) {
     if (!body.endsWith('/')) open++
     const node = Object.fromEntries([...body.matchAll(/([\w-]+)="([^"]*)"/g)].map(m => [m[1], plain(m[2])]))
     const at = /^\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]$/.exec(node.bounds ?? '')
-    return at ? [{ id: node['resource-id'], text: node.text, app: node.package, focused: node.focused === 'true', depth, box: at.slice(1).map(Number) }] : []
+    return at ? [{ id: node['resource-id'], text: node.text, desc: node['content-desc'] ?? '', app: node.package, focused: node.focused === 'true', depth, box: at.slice(1).map(Number) }] : []
   })
 }
 
@@ -120,6 +124,9 @@ export function samePlace(was, now) {
     return text === to.text && box.every((edge, side) => Math.abs(to.box[side] - edge) <= 1)
   })
 }
+
+/// The core's words for a file that couldn't be read (crates/client/src/glacier_thread.rs).
+export const UNREAD = 'That file couldn’t be read, so it wasn’t attached.'
 
 /// The middle of the lowest thing on the screen that says `text`: the bar's own label, under any page that says it too.
 export function lowest(xml, text) {
@@ -199,26 +206,27 @@ async function main(out, form) {
       await sleep(500)
     }
   }
-  const views = () => {
-    const said = shell('rm -f /sdcard/fc-ui.xml; uiautomator dump /sdcard/fc-ui.xml 2>&1 || true').trim()
+  /// `all`: every window, as the system's Paste is in one of its own.
+  const views = (all = false) => {
+    const said = shell(`rm -f /sdcard/fc-ui.xml; uiautomator dump ${all ? '--windows ' : ''}/sdcard/fc-ui.xml 2>&1 || true`).trim()
     const xml = adb('exec-out', 'cat /sdcard/fc-ui.xml 2>/dev/null || true')
-    if (!xml.includes('<hierarchy')) throw new Error(`uiautomator had no screen to give: ${said}`)
+    if (!/<(hierarchy|displays)/.test(xml)) throw new Error(`uiautomator had no screen to give: ${said}`)
     return xml
   }
-  const dump = () => { clear(); return views() }
+  const dump = all => { clear(); return views(all) }
   /// The app's process. Another one, or none, and the app that was being looked at has stopped.
   const running = () => shell(`pidof ${pkg} || true`).trim()
   let started = null
   /// What `read` makes of the screen, once it makes something: a dump fails while something moves.
-  const look = async (why, read) => {
-    const end = Date.now() + wait * 1000
+  const look = async (why, read, { all = false, within = wait } = {}) => {
+    const end = Date.now() + within * 1000
     for (;;) {
       let last = ''
-      try { const found = read(dump()); if (found) return found } catch (e) { if (e instanceof Behind || lostBy(e)) throw e; last = `, and the last look failed: ${e.message.split('\n')[0]}` }
+      try { const found = read(dump(all)); if (found) return found } catch (e) { if (e instanceof Behind || lostBy(e)) throw e; last = `, and the last look failed: ${e.message.split('\n')[0]}` }
       let now = started
       try { now = running() } catch (e) { if (lostBy(e)) throw e }
       if (started && now !== started) throw new Error(`${why}: the app stopped${now ? ' and was started again' : ''}`)
-      if (Date.now() > end) throw new Error(`${why}: not on the screen in ${wait} s${last}`)
+      if (Date.now() > end) throw new Error(`${why}: not on the screen in ${within} s${last}`)
       await sleep(500)
     }
   }
@@ -314,6 +322,65 @@ async function main(out, form) {
     const last = (await log('parts: tabs')).slice(at).at(-1)
     if (last.made !== 1) throw new Error(`the chat was made ${last.made} times`)
     return { made: last.made, kept: was.lines.length }
+  })
+
+  await check('paste', async () => {
+    turn(0)
+    open('tabs')
+    const shown = xml => {
+      const nodes = nodesOf(xml).filter(sized), box = nodes.find(node => node.id === 'pane-box'), field = nodes.find(node => node.id === 'pane-field')
+      return box && field && { typed: box.text, box: box.box, field: field.box, send: nodes.find(node => node.id === 'pane-send')?.box, waits: nodes.filter(node => node.desc.startsWith('Remove ')).length, refused: nodes.some(node => node.text === UNREAD) }
+    }
+    const empty = await look('the message box', shown), one = empty.box[3] - empty.box[1]
+    started = running()
+    const copy = what => shell(`am start -W -n dev.farcooler.testprovider/.CopyActivity ${what}`)
+    const middle = ([a, b, c, d]) => [(a + c) >> 1, (b + d) >> 1]
+    const paste = async (on, why) => {
+      for (let tries = 3; ; tries--) {
+        await sleep(settle)
+        const { box: [x, y, , foot], field } = await look(`${why}: the message box`, shown)
+        const at = `${x + 40} ${on === 'padding' ? (field[1] + y) >> 1 : Math.min(y + (one >> 1), foot - 1)}`
+        shell(`input swipe ${at} ${at} 900`)
+        try {
+          return tap(await look(`${why}: Paste`, xml => { const found = nodesOf(xml).find(node => node.text === 'Paste' && sized(node)); return found && middle(found.box) }, { all: true, within: Math.min(wait, 10) }))
+        } catch (e) { if (lostBy(e) || tries === 1) throw e }
+      }
+    }
+    const until = (why, is) => look(why, xml => { const now = shown(xml); return now && is(now) && now }, { within: Math.min(wait, 20) })
+    const tall = {}
+    for (const [what, args, words] of [['one line', "--es words 'a line'", 'a line'], ['an emoji', "--es words '✅'", '✅'], ['200 lines', '--ei lines 200', Array.from({ length: 200 }, (_, i) => `line ${i + 1}`).join('\n')]]) {
+      for (const on of ['words', 'padding']) {
+        const why = `${what} by the ${on}`
+        copy(args)
+        await paste(on, why)
+        await until(`${why}: all of it in the box, and Send`, now => now.typed === words && now.send)
+        await sleep(settle)
+        const now = await look(why, shown), high = now.box[3] - now.box[1]
+        tall[what] = high
+        if (what === '200 lines' ? high < one * 1.7 : Math.abs(high - one) > 6) throw new Error(`${why}: the box is ${high} px tall, and one line is ${one}`)
+        // With words in it too. Android has the word under the finger chosen, which goes for what is pasted.
+        copy("--es words '+'")
+        await paste(on, `${why}, once more`)
+        const { send } = await until(`${why}, once more: what was pasted`, now => now.typed.includes('+'))
+        tap(middle(send))
+        await until(`${why}: an empty box, once sent`, now => now.typed === empty.typed)
+      }
+    }
+    let waits = 0
+    for (const on of ['words', 'padding']) {
+      copy('--es file picture.png')
+      await paste(on, `a picture by the ${on}`)
+      waits++
+      const now = await until(`a picture by the ${on}: it waits beside the message`, now => now.waits === waits || now.typed !== empty.typed)
+      if (now.typed !== empty.typed) throw new Error(`a picture by the ${on}: the box says "${now.typed}"`)
+      if (!now.send) throw new Error(`a picture by the ${on}: no Send`)
+    }
+    shot('paste')
+    copy('--es file broken.png')
+    await paste('words', 'a picture that can\'t be read')
+    const now = await until('a picture that can\'t be read: nothing says so', now => now.refused)
+    if (now.waits !== waits || now.typed !== empty.typed) throw new Error(`a picture that can't be read: ${now.waits} wait, and the box says "${now.typed}"`)
+    return { tall, waits }
   })
 
   for (const writing of [false, true]) {

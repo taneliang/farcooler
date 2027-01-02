@@ -38,6 +38,9 @@ public enum Fault: String {
   case over
   /// Its message box stays one line tall (ov-2313), or does only for what is pasted, or has no limit, or stays tall once sent.
   case short, unpasted, endless, left
+  /// A long press on its padding brings no menu, or a picture no Paste, or no key pastes one, or one that can't be taken is
+  /// left unsaid, or its name is put into the words (ov-2385).
+  case roomless, wordsonly, keyless, unsaid, named
   /// Its message box keeps its old height for a second after its words are deleted, which is too long (ov-2321, ov-2322).
   case tardy
   /// The same, and the app had its last key only as it was one line: XCTest had typed faster than the app was told (ov-2333).
@@ -141,8 +144,22 @@ public enum Fault: String {
     }
     return #"{"n":\#(typings - 1)}"#
   }
-  func paste() { typed += UIPasteboard.general.string ?? ""; pasted = true; sent = false }
-  func send() { typed = ""; pasted = false; sent = true }
+  /// A long press on the words or on the padding over them, and whether Paste was in what came.
+  var menu = false
+  func press(at place: CGPoint) {
+    let words = box.maxY - boxTall, picture = UIPasteboard.general.picture != nil
+    menu = (place.y >= words || (place.y > words - 12 && fault != .roomless)) && !(picture && fault == .wordsonly)
+  }
+  /// The pictures that wait, and whether the last was none.
+  var waiting = 0, refused = false
+  func paste() {
+    menu = false
+    guard let picture = UIPasteboard.general.picture else { typed += UIPasteboard.general.string ?? ""; pasted = true; sent = false; return }
+    if fault == .named { typed += "picture.png" }
+    refused = picture == Data("no picture".utf8)
+    if !refused { waiting += 1 }
+  }
+  func send() { typed = ""; pasted = false; sent = true; waiting = 0 }
   var turned = false
   /// How often the pane was made.
   var made = 1
@@ -189,7 +206,7 @@ public enum Fault: String {
     ProcessInfo.processInfo.environment["FC_POSES"].flatMap { try? String(contentsOfFile: "\($0)/\(name)", encoding: .utf8) }?.trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
-  func launch(_ screen: String, quiet: Bool) { answered = quiet ? said.answers.count : 0; sync(); opened = screen; typed = ""; offset = 0; turned = false; made = 1; tab = 0; back = false; swipes = 0; asked = 0; moves = 0; rises = 0; risen = false }
+  func launch(_ screen: String, quiet: Bool) { answered = quiet ? said.answers.count : 0; sync(); opened = screen; typed = ""; waiting = 0; refused = false; offset = 0; turned = false; made = 1; tab = 0; back = false; swipes = 0; asked = 0; moves = 0; rises = 0; risen = false }
 
   /// The app says what each move of the chat was like, and how many there were.
   var slides: Bool { opened.hasPrefix("slide") }

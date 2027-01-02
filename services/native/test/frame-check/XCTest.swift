@@ -106,18 +106,19 @@ struct Node: XCUIElementSnapshot {
   let id: String
   init(id: String) { self.id = id }
   public var isHittable: Bool { split?.shows(id) ?? true }
-  public func waitForExistence(timeout: TimeInterval) -> Bool { id == "ticket-box" && pane.fault == .cramped && pane.wide && pane.risen ? false : Pane.edged.contains(id) ? exists : split != nil || ["pane-box", "column-list", "chat", "rows-said", "tabs-made", "slide-said", "ticket-box", "Paste"].contains(id) || id == "Nothing is waiting on you." && pane.nothing }
+  public func waitForExistence(timeout: TimeInterval) -> Bool { id == "ticket-box" && pane.fault == .cramped && pane.wide && pane.risen ? false : Pane.edged.contains(id) ? exists : split != nil || ["pane-box", "column-list", "chat", "rows-said", "tabs-made", "slide-said", "ticket-box"].contains(id) || id == "Paste" && pane.menu || id.hasSuffix("-send") && (!pane.typed.isEmpty || pane.waiting > 0) || id.hasPrefix("That file") && pane.refused && pane.fault != .unsaid || id == "Nothing is waiting on you." && pane.nothing }
   public var exists: Bool { if Pane.edged.contains(id) { return pane.opened == "board" }; if split == nil, id == "keyboard" { return pane.risen }; return split.map { $0.shows(id) } ?? (id == "Nothing is waiting on you." ? pane.nothing : id == "pane-thread" ? pane.fault != .bare : id != "pane-box" || pane.tab == 0 || pane.fault == .over) }
   public var label: String { id == "tabs-made" ? "made \(pane.made)" : id == "slide-said" ? pane.slideSays() : id == "rise-said" ? pane.riseSays() : id == "typed-said" ? pane.typedSays() : pane.listSays() }
   public func tap() { if let split { split.tap(id) } else if id == "pane-box" || id == "ticket-box" { pane.keys(true) } else if id == "Paste" { pane.paste() } else if id.hasSuffix("-send") { pane.send() } else if id == "strip-chat" { pane.choose(0) } else if id == "to-work", pane.slides { pane.choose(1) } else if let tab = Int(id) { pane.choose(tab + 1) } }
   public func typeText(_ text: String) { pane.type(text) }
-  public func press(forDuration: TimeInterval) {}
+  public func typeKey(_ key: String, modifierFlags: KeyModifierFlags) { if pane.fault != .keyless { pane.paste() } }
+  public struct KeyModifierFlags: Sendable { public static let command = KeyModifierFlags() }
   public var value: Any? { id.hasSuffix("-box") ? pane.typed : nil }
   public func snapshot() throws -> XCUIElementSnapshot { pane.sync(); if id == "ticket-activity", let split { return split.ticket() }; return id == "pane-thread" ? pane.list() : pane.snapshot() }
   public var debugDescription: String { "what XCTest saw" }
-  public var frame: CGRect { pane.sync(); return split?.frame(id) ?? pane.edge(id) ?? (id.hasSuffix("-box") ? CGRect(x: pane.box.minX, y: pane.box.maxY - pane.boxTall, width: pane.box.width, height: pane.boxTall) : id == "rows-said" ? pane.rowsSaid : id == "column-list" ? pane.column : pane.screen) }
+  public var frame: CGRect { pane.sync(); return split?.frame(id) ?? pane.edge(id) ?? (id.hasSuffix("-box") ? CGRect(x: pane.box.minX, y: pane.box.maxY - pane.boxTall, width: pane.box.width, height: pane.boxTall) : id.hasSuffix("-field") ? CGRect(x: pane.box.minX, y: pane.box.maxY - pane.boxTall - 12, width: pane.box.width, height: pane.boxTall + 24) : id == "rows-said" ? pane.rowsSaid : id == "column-list" ? pane.column : pane.screen) }
   /// Where a finger takes the chat by is its foot, and its head.
-  public func coordinate(withNormalizedOffset: CGVector) -> XCUICoordinate { XCUICoordinate(at: CGPoint(x: pane.screen.midX, y: id == "strip-chat" ? pane.screen.maxY - 40 : id == "chat-title" ? 40 : 0)) }
+  public func coordinate(withNormalizedOffset: CGVector) -> XCUICoordinate { XCUICoordinate(at: CGPoint(x: pane.screen.midX, y: id.hasSuffix("-box") ? frame.midY : id == "strip-chat" ? pane.screen.maxY - 40 : id == "chat-title" ? 40 : 0)) }
   public func descendants(matching: ElementType) -> XCUIElementQuery { XCUIElementQuery(id: "") }
 }
 @MainActor public struct XCUIElementQuery {
@@ -126,10 +127,11 @@ struct Node: XCUIElementSnapshot {
   public var allElementsBoundByIndex: [XCUIElement] { [firstMatch] }
   public var firstMatch: XCUIElement { XCUIElement(id: id) }
   public func matching(_ predicate: NSPredicate) -> XCUIElementQuery {
+    if predicate.format == "label BEGINSWITH 'Remove '" { return XCUIElementQuery(id: "waiting") }
     precondition(predicate.format == "identifier BEGINSWITH 'ticket:'", "not modelled: \(predicate.format)")
     return XCUIElementQuery(id: "ticket-row")
   }
-  public var count: Int { 1 }
+  public var count: Int { id == "waiting" ? pane.waiting : 1 }
   public var staticTexts: XCUIElementQuery { self }
   /// A navigation bar's title, by its words.
   public subscript(_ label: String) -> XCUIElementQuery { XCUIElementQuery(id: "\(id):\(label)") }
@@ -171,13 +173,14 @@ struct Node: XCUIElementSnapshot {
 
 /// Its key for deleting is a letter that a person can't type.
 public struct XCUIKeyboardKey: Sendable { public static let delete = XCUIKeyboardKey(rawValue: "\u{8}"); public let rawValue: String }
-@MainActor public final class UIPasteboard { public static let general = UIPasteboard(); public var string: String? }
+@MainActor public final class UIPasteboard { public static let general = UIPasteboard(); public var string: String? { didSet { picture = nil } }; var picture: Data?; public func setData(_ data: Data, forPasteboardType: String) { picture = data } }
 
 public struct XCUIGestureVelocity: Sendable { public static let `default` = XCUIGestureVelocity(), fast = XCUIGestureVelocity() }
 @MainActor public final class XCUICoordinate {
   let at: CGPoint
   init(at: CGPoint) { self.at = at }
   public func tap() { pane.keys(false) }
+  public func press(forDuration: TimeInterval) { pane.press(at: at) }
   public func withOffset(_ by: CGVector) -> XCUICoordinate { XCUICoordinate(at: CGPoint(x: at.x + by.dx, y: at.y + by.dy)) }
   public func press(forDuration: TimeInterval, thenDragTo to: XCUICoordinate) { split?.drag(from: at, to: to.at) }
   public func press(forDuration: TimeInterval, thenDragTo to: XCUICoordinate, withVelocity: XCUIGestureVelocity, thenHoldForDuration: TimeInterval) {

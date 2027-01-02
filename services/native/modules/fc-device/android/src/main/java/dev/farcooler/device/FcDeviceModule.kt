@@ -73,6 +73,12 @@ class FcDeviceModule : Module() {
     }
     Constant("slides") { true }
 
+    /// The room round a message box's words, and the pictures pasted into them (WordsRoom.kt, ov-2385).
+    View(WordsRoom::class) {
+      Events("onFiles")
+    }
+    Constant("rooms") { true }
+
     /// `account`: whose key it will be, for the phone's id its certificate is made with (PhoneKeys.kt).
     Function("sessionKey") { alias: String, account: String? ->
       val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
