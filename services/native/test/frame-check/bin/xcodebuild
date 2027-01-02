@@ -17,7 +17,9 @@ for arg in "$@"; do
   was=$arg
 done
 if [ "$1" = build-for-testing ]; then
-  "$here/compile.sh" build "$products" && cd "$products"
+  # Apart, not with `&&`: `set -e` lets a failure on the left of one go by.
+  "$here/compile.sh" build "$products"
+  cd "$products"
   : > Frame.xctestrun
   exit
 fi

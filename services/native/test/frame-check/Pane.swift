@@ -58,6 +58,8 @@ public enum Fault: String {
   case cramped
   /// The message box takes a shorter way in the keyboard's own time, and is off it until both are there (ov-2322).
   case early
+  /// The message box is 0.6 pt off its place for a frame, which at rest 8 pt over the keyboard is 8.6 from it; or 3 pt.
+  case jitter, drifts
   /// With the keyboard up the conversation has gone up (ov-2314) without its words; or it stays a little up once that is gone.
   case emptied, stranded
   /// The rows take no swipe.
@@ -224,6 +226,7 @@ public enum Fault: String {
       if fault == .early { box = foot - (tall - 26) * far(step) }
       if fault == .wavers, step == 10 { box += risen ? 25 : -25 }
       if fault == .leaps, risen, step == 30 { box -= 40 }
+      if step == 10 { box -= fault == .jitter ? 0.6 : fault == .drifts ? 3 : 0 }
       return RiseLook(at: Double(step) / 60, top: top, foot: box, newest: box - 60 - (fault == .parts && step > 20 ? 12 : 0), moving: "KeyboardFollow [CAKeyframeAnimation from \(step < 10 ? 0 : 1) s]")
     }
     var said = riseOf(looks)

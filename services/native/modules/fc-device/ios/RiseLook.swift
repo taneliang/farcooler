@@ -21,7 +21,7 @@ struct RiseLook {
 /// the conversation moved against the box. The frames are those that the main thread was free to look at.
 ///
 /// `parted` has a line for each frame in which the box was more than 8 points off, or went back by more than 1, which is what
-/// testTheBoxRises fails, or more than 8.5 from a keyboard that had it up, as it fails too: when it was, how long it took to read,
+/// testTheBoxRises fails, or more than 1 off and 8.5 from a keyboard that had it up, as it fails too: when it was, how long it took to read,
 /// where both were, and what moved the box and all it is in, where that isn't as in the
 /// line before (ov-2333).
 func riseOf(_ looks: [RiseLook]) -> [String: Any] {
@@ -33,7 +33,7 @@ func riseOf(_ looks: [RiseLook]) -> [String: Any] {
   for look in looks {
     let from = look.foot - min(low.foot, look.top - rest), behind = up ? look.foot - furthest : furthest - look.foot
     let held = look.top - rest <= low.foot, over = abs(look.top - look.foot)
-    if abs(from) > 8 || behind > 1 || (held && over > 8.5) {
+    if abs(from) > 8 || behind > 1 || (held && over > 8.5 && abs(from) > 1) {
       func said(_ points: CGFloat) -> String { String(format: "%.1f", Double(points)) }
       parted.append("at \(String(format: "%.3f", look.at - first.at)) s, read in \(String(format: "%.2f", look.took * 1000)) ms, the keyboard's top is at \(said(look.top)) and the box's foot at \(said(look.foot)), \(said(from)) off and \(said(max(0, behind))) back\(look.moving == moving ? "" : ": \(look.moving)")")
       moving = look.moving

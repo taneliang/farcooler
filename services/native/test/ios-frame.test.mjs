@@ -121,6 +121,9 @@ test('the native parts: a tab bar and lists that keep to it pass, and ones that 
       ['leaps', all.slice(5), /part: chat, up by a tap: 40\.0 pt off at most, 48\.0 from the keyboard, 40\.0 back/],
       ['parts', all.slice(5), /part: chat, up by a tap: 0\.0 pt off at most, 8\.0 from the keyboard, 0\.0 back, the conversation 12\.0 apart/],
       ['hardware', all.slice(5), /chat, up by a tap: it went 0 pt, so no keyboard came or went/],
+      // A point off is the screen's rounding, though it reads more than 8.5 from the keyboard. Three are late (ov-2356).
+      ['jitter', [], /the box, chat, down by a tap: 0\.6 pt off at most, 8\.6 from the keyboard, 0\.0 back/],
+      ['drifts', all.slice(5), /part: chat, up by a tap: 3\.0 pt off at most, 11\.0 from the keyboard, 0\.0 back/],
       // It keeps to its place the whole way, and its place is behind the keyboard, or far over it.
       ['sunk', all.slice(5), /part: chat, up by a tap: the box rests behind the keyboard: 0\.0 pt off at most, 50\.0 from the keyboard, 0\.0 back, .*-50\.0 over the keyboard; .*ticket, down by a drag: the box rests behind/],
       ['high', all.slice(5), /part: chat, up by a tap: the box rests high over the keyboard: 0\.0 pt off at most, 200\.0 from the keyboard, 0\.0 back, .* 200\.0 over the keyboard; .*ticket, down by a drag: the box rests high/],
