@@ -165,6 +165,31 @@ do {
   print("held over:", seen.joined(separator: " "))
   print("windows' interactions:", window.interactions.count)
 }
+// Before the drop a Mac may say no items, or items with no types: the window takes those, and judges when let go (ov-2352).
+do {
+  /// What the window says of a drag over a row, and what the chat then got: `known` is what its items are by the drop.
+  func drag(_ items: [NSItemProvider], known: () -> Void = {}) -> String {
+    let (whole, _, _, _) = chat(on: true)
+    let window = whole.window!, one = window.interactions.compactMap { $0 as? UIDropInteraction }.first!
+    let session = UIDropSession(items.map { UIDragItem($0) })
+    session.at = CGPoint(x: 50, y: 30)
+    guard one.delegate!.dropInteraction(one, canHandle: session) else { return "refused" }
+    let operation = one.delegate!.dropInteraction(one, sessionDidUpdate: session).operation
+    let mark = whole.layer.borderWidth > 0 ? "marked" : "plain"
+    known()
+    one.delegate!.dropInteraction(one, performDrop: session)
+    one.delegate!.dropInteraction(one, sessionDidEnd: session)
+    let files = got(whole)
+    return "\(operation == .copy ? "copy" : "cancel") \(mark) \(files.isEmpty ? "nothing" : files)"
+  }
+  let late = NSItemProvider(types: [])
+  print("types that come with the drop:", drag([late]) { late.file = file; late.registeredTypeIdentifiers = ["public.file-url"] })
+  let words = NSItemProvider(types: [])
+  print("and are words:", drag([words]) { words.registeredTypeIdentifiers = ["public.utf8-plain-text"] })
+  print("no items:", drag([]))
+  print("a picture with no name:", drag([NSItemProvider(types: ["public.image"])]).split(separator: " ").prefix(2).joined(separator: " "))
+  print("words known from the start:", drag([NSItemProvider(types: ["public.utf8-plain-text"])]))
+}
 do {
   let (whole, _, _, _) = chat(on: false)
   print("file where none is taken:", let_go(at: CGPoint(x: 50, y: 30), of: whole, NSItemProvider(file: file)))

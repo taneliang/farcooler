@@ -41,10 +41,15 @@ test('the app\'s keys are none that the system has, and a file is taken anywhere
     'file on a row': 'taken by the window dropped.txt', 'file on read-only words': 'taken by the window dropped.txt', 'file on between rows': 'taken by the window dropped.txt',
     'file on the box': 'taken  dropped.txt', 'words on a row': 'nothing took it', 'words on the box': 'the words',
     'a click on a row': 'true', 'a click on the box': 'true', 'swipe over what scrolls': 'false', 'a press that says no event on words': 'true',
+    'types that come with the drop': 'copy marked dropped.txt', 'and are words': 'copy marked nothing', 'no items': 'copy marked nothing',
+    'a picture with no name': 'copy marked', 'words known from the start': 'refused',
     'held over': 'plain marked marked plain', "windows' interactions": '1', 'file where none is taken': 'nothing took it',
   })
   // A run that fails says which views were asked (ov-2352).
-  assert.match(asked, /^fc-drop: the window asked of a held file over UIView < MacHand < UIWindow\+drop: a chat's$/m)
+  assert.match(asked, /^fc-drop: the window, sessionDidUpdate, over UIView < MacHand < UIWindow\+drop: a chat's; 1 items \[public\.file-url\] named$/m)
+  assert.match(asked, /^fc-drop: the window asked whether it can take it: true; 1 items \[\]$/m)
+  assert.match(asked, /^fc-drop: the window, performDrop, over .*: a chat's; 1 items \[public\.file-url\] named$/m)
+  assert.match(asked, /^fc-drop: the window asked whether it can take it: true; 0 items $/m)
   assert.match(asked, /^fc-drop: UITextView asked of a held file$/m)
   // With one workspace there is none to go to, and what can't be done does nothing.
   const one = run({ workspaces: [{ id: 'a', label: 'alpha' }], canBack: false })

@@ -188,9 +188,10 @@ struct UTType: Equatable {
   func conforms(to other: UTType) -> Bool { self == other || (Self.kinds[identifier] ?? []).contains { UTType($0)!.conforms(to: other) } }
 }
 class NSItemProvider {
-  let registeredTypeIdentifiers: [String], file: URL?
+  var registeredTypeIdentifiers: [String], file: URL?
   var suggestedName: String? { file?.lastPathComponent }
   init(file: URL?, types: [String]? = nil) { self.file = file; registeredTypeIdentifiers = types ?? [file == nil ? "public.utf8-plain-text" : "public.file-url"] }
+  init(types: [String], file: URL? = nil) { self.file = file; registeredTypeIdentifiers = types }
   func hasItemConformingToTypeIdentifier(_ name: String) -> Bool { registeredTypeIdentifiers.contains { UTType($0)!.conforms(to: UTType(name)!) } }
   func loadFileRepresentation(forTypeIdentifier: String, _ done: @escaping (URL?, Error?) -> Void) { DispatchQueue.global().async { [file] in done(file, nil) } }
   func loadDataRepresentation(forTypeIdentifier: String, _ done: @escaping (Data?, Error?) -> Void) { done(file?.dataRepresentation, nil) }

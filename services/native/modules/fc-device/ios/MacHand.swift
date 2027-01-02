@@ -82,7 +82,7 @@ public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteract
     var at: UIView? = self
     while let here = at {
       if let chat = here as? MacHand, chat.drop, !chat.box {
-        if !over { chat.held.remove(ObjectIdentifier(view)) } else if session.items.contains(where: { Self.isFile($0.itemProvider) }) { chat.held.insert(ObjectIdentifier(view)) }
+        if !over { chat.held.remove(ObjectIdentifier(view)) } else if Self.mayHoldFile(session) { chat.held.insert(ObjectIdentifier(view)) }
         return
       }
       at = here.superview
@@ -217,6 +217,13 @@ public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteract
     return board.hasStrings ? [] : board.itemProviders.filter { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }
   }
 
+  /// Whether a held drag holds a file, or can't yet be told not to. Before the drop, Mac Catalyst can give an item provider
+  /// no type identifiers at all, which come with the drop (FB21911058: https://developer.apple.com/forums/thread/814720).
+  /// Run 53218093158 had the window refuse a file that way, or with no items: which, isn't known.
+  fileprivate static func mayHoldFile(_ session: UIDropSession) -> Bool {
+    session.items.isEmpty || session.items.contains { $0.itemProvider.registeredTypeIdentifiers.isEmpty || isFile($0.itemProvider) }
+  }
+
   fileprivate static func isFile(_ provider: NSItemProvider) -> Bool {
     provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) || provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) || provider.suggestedName != nil
   }
@@ -266,12 +273,12 @@ private final class WindowDrop: NSObject, UIDropInteractionDelegate {
   }
 
   /// The chat on show under the file, found as a press there would be: one put away, or under something else, isn't hit.
-  private func chat(_ interaction: UIDropInteraction, _ session: UIDropSession) -> MacHand? {
+  private func chat(_ interaction: UIDropInteraction, _ session: UIDropSession, _ asked: String) -> MacHand? {
     guard let window = interaction.view else { return nil }
     let point = session.location(in: window), hit = window.hitTest(point, with: nil)
     var at = hit
     while let view = at, (view as? MacHand)?.drop != true { at = view.superview }
-    DropLog.say("the window asked of a held file over \(DropLog.chain(hit)): \(at == nil ? "no chat there" : "a chat's")")
+    DropLog.say("the window, \(asked), over \(DropLog.chain(hit)): \(at == nil ? "no chat there" : "a chat's"); \(DropLog.items(session))")
     return at as? MacHand
   }
 
@@ -282,13 +289,14 @@ private final class WindowDrop: NSObject, UIDropInteractionDelegate {
   }
 
   func dropInteraction(_ interaction: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
-    let takes = session.items.contains { MacHand.isFile($0.itemProvider) }
-    DropLog.say("the window asked whether it can take it: \(takes)")
+    // Only a drag known to hold no file is refused, as this is asked once: the drop judges the rest.
+    let takes = MacHand.mayHoldFile(session)
+    DropLog.say("the window asked whether it can take it: \(takes); \(DropLog.items(session))")
     return takes
   }
 
   func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {
-    let found = chat(interaction, session)
+    let found = chat(interaction, session, "sessionDidUpdate")
     mark(found, session)
     return UIDropProposal(operation: found == nil ? .cancel : .copy)
   }
@@ -297,7 +305,7 @@ private final class WindowDrop: NSObject, UIDropInteractionDelegate {
   func dropInteraction(_ interaction: UIDropInteraction, sessionDidEnd session: UIDropSession) { mark(nil, session) }
 
   func dropInteraction(_ interaction: UIDropInteraction, performDrop session: UIDropSession) {
-    guard let found = chat(interaction, session) else { return }
+    guard let found = chat(interaction, session, "performDrop") else { return }
     let files = session.items.map(\.itemProvider).filter(MacHand.isFile)
     DropLog.say("the window handed \(files.count) files to the chat")
     found.take(files)
@@ -305,7 +313,7 @@ private final class WindowDrop: NSObject, UIDropInteractionDelegate {
 }
 
 /// Which views were asked about a held file, on standard error, where a launch says `-fcDrops 1`: the Mac's walk does, and
-/// says them of a drop that failed (scripts/mac-hands.mjs). Class names alone, and no file's.
+/// says them of a drop that failed (scripts/mac-hands.mjs). Class names and type identifiers, and no file's name.
 private enum DropLog {
   static var last = ""
 
@@ -316,6 +324,12 @@ private enum DropLog {
     guard line != last else { return }
     last = line
     FileHandle.standardError.write(Data("fc-drop: \(line)\n".utf8))
+  }
+
+  /// How many items a drag has, what types each says it is, and whether it has a name.
+  static func items(_ session: UIDropSession) -> String {
+    let each = session.items.map { "[\($0.itemProvider.registeredTypeIdentifiers.joined(separator: " "))]\($0.itemProvider.suggestedName == nil ? "" : " named")" }
+    return "\(each.count) items \(each.joined(separator: ", "))"
   }
 
   /// A view and what is round it, and which of them take drops.
