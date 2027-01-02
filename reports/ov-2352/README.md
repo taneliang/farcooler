@@ -52,3 +52,12 @@ Nothing lies over the chat's rows, so a right-click on words reaches them again.
 The `mac-*`, `held-press` and `files-over` tests (56), with Swift 6.4.4 downloaded into the build folder. The new case,
 `[public.plain-text]` with no name, was seen to fail as the Mac did (`refused`) before the change. The stand-in UIKit can't
 show what Apple's does.
+
+## Rebased onto 0ac602e91 (ov-2385)
+
+ov-2385 moved the copying of taken files into `TakenFiles.swift`, which the window's drop now uses through `take`. The
+stand-in UIKit keeps ov-2385's type tree, with the types this ticket's cases ask about. Its `window` is the one a view is
+under, so `words-room/main.swift` now puts its field in a `UIWindow`.
+
+After the rebase, the `mac*`, `words-room`, `held-press`, `files-over` and `message-field` tests pass (99) with Swift 6.2
+on Linux, and `tsc` is clean. Still no Mac has run it.
