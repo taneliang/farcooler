@@ -86,7 +86,7 @@ row("The chat's arrow", columns => {
   // None on the lists. Those are behind the chat as they were.
   const lists = board(columns)
   assert.equal(toWorkspaces(lists), lists)
-  shows(toWork(tapWorkspace(toWorkspaces(tapStrip(board(columns))), 'fc')), either(columns, 'board fc', 'board fc | nothing'))
+  shows(toWork(tapWorkspace(toWorkspaces(tapStrip(board(columns))), 'fc')), 'board fc')
 })
 
 row("The chat's button", columns => {

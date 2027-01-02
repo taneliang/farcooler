@@ -94,7 +94,7 @@ test('from every state, at one, two and three columns, buttons in sight lead to 
 })
 
 test('the walk does every action of the model', () => {
-  const reads = ['levelOf', 'isOver', 'countOf', 'needRows', 'placeOf', 'pageOf', 'screenOf', 'waysOf', 'openIn', 'shown', 'askable']
+  const reads = ['levelOf', 'isOver', 'countOf', 'needRows', 'placeOf', 'pageOf', 'screenOf', 'waysOf', 'openIn', 'shown', 'askable', 'isTable']
   const code = Object.values(ACTIONS).map(act => act.toString()).join(), missing = Object.keys(nav).filter(name => typeof nav[name] === 'function' && !reads.includes(name) && !(name in ACTIONS) && !(name in ASIDE)
     && !new RegExp(`\\b${name}\\(`).test(code))
   assert.deepEqual(missing, [])
