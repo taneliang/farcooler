@@ -186,9 +186,12 @@ do {
   print("types that come with the drop:", drag([late]) { late.file = file; late.registeredTypeIdentifiers = ["public.file-url"] })
   let words = NSItemProvider(types: [])
   print("and are words:", drag([words]) { words.registeredTypeIdentifiers = ["public.utf8-plain-text"] })
+  // Run 53255765857: Finder's .txt is offered by its content's type alone, with no name, before the drop and perhaps at it.
+  print("a file by its content's type alone:", drag([NSItemProvider(types: ["public.plain-text"], file: file, named: false)]))
   print("no items:", drag([]))
   print("a picture with no name:", drag([NSItemProvider(types: ["public.image"])]).split(separator: " ").prefix(2).joined(separator: " "))
-  print("words known from the start:", drag([NSItemProvider(types: ["public.utf8-plain-text"])]))
+  print("words known from the start:", drag([NSItemProvider(types: ["public.utf8-plain-text"], file: file, named: false)]))
+  print("a link:", drag([NSItemProvider(types: ["public.url"], file: file, named: false)]))
 }
 do {
   let (whole, _, _, _) = chat(on: false)

@@ -1,22 +1,24 @@
 # Mac: a file dropped on the chat's questions (ov-2352)
 
-**Changed again after a Mac run failed, and no Mac has run this change.** The `mac` run of native.yml decides, by "a file
-dropped on the chat is attached" (R-179).
+**Changed again after a second Mac run failed, and no Mac has run this change.** The `mac` run of native.yml decides, by
+"a file dropped on the chat is attached" (R-179).
 
-## Run 53218093158
+## Run 53255765857
 
-The window took drops and was asked, and said no: `the window asked whether it can take it: false`, and no more. So no item
-passed `MacHand.isFile` when it was asked. A file dropped on the message box works; that goes through its text view's own
-drop delegate.
+`the window asked whether it can take it: false; 1 items [public.plain-text]`. Before the drop, Finder's `.txt` is offered by
+its content's type alone, with no file URL and no name, so it was taken for words. The run before (53218093158) said `false`
+and no more; the guess then, that the types were empty (FB21911058,
+[thread 814720](https://developer.apple.com/forums/thread/814720)), wasn't the cause here.
 
-What the items were then **is not known**. An Apple developer forum post
-([thread 814720](https://developer.apple.com/forums/thread/814720), FB21911058) says that on Mac Catalyst an item provider's
-type identifiers are empty in `canHandle` and `sessionDidUpdate` and come in `performDrop`. It asked about
-`registeredTypeIdentifiers(fileOptions:)`, and Apple's engineer only asked for a report. It fits; it isn't proof.
+Now:
 
-So the window now refuses only a drag known to hold no file: one with no items, or with an item of no types, is taken, and
-`performDrop` judges it. One that turns out to hold no file changes nothing. The cost: such a drag of something else marks
-the chat, and shows the copy pointer over it.
+- `canHandle` refuses nothing. Any drag over a chat is taken, marks it and shows the copy pointer.
+- `performDrop` alone judges. A file URL, a picture or a name is a file, as before. With none of them, the first type is
+  tried as a file (`loadFileRepresentation`), unless it is words or a link.
+- **Words are told by `public.utf8-plain-text`** among the types, and a link by its type being a URL. The system would make a
+  file of either if asked. Words offered as `public.plain-text` alone, with no name, would be attached as a text file.
+
+Not known until a Mac runs it: what Finder's item is by the drop, and what the system names the copy if it has no name.
 
 ## The way it is taken now
 
@@ -47,6 +49,6 @@ Nothing lies over the chat's rows, so a right-click on words reaches them again.
 
 ## Tested on Linux
 
-The `mac-*`, `held-press` and `files-over` tests, with Swift 6.2. The stand-in UIKit can't show what Apple's does. It covers a
-drag with no items, one whose types come with the drop (a file, and words), and `public.file-url`, `public.image` and
-`public.utf8-plain-text` known from the start.
+The `mac-*`, `held-press` and `files-over` tests (56), with Swift 6.4.4 downloaded into the build folder. The new case,
+`[public.plain-text]` with no name, was seen to fail as the Mac did (`refused`) before the change. The stand-in UIKit can't
+show what Apple's does.

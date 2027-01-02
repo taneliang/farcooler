@@ -39,10 +39,11 @@ test('the app\'s keys are none that the system has, and a file is taken anywhere
     'copy, reading': 'the system’s own', 'down, writing': 'nothing',
     sidebar: 'hidden, Show Sidebar then shown, Hide Sidebar', 'no sidebar': 'none, Show Sidebar',
     'file on a row': 'taken by the window dropped.txt', 'file on read-only words': 'taken by the window dropped.txt', 'file on between rows': 'taken by the window dropped.txt',
-    'file on the box': 'taken  dropped.txt', 'words on a row': 'nothing took it', 'words on the box': 'the words',
+    'file on the box': 'taken  dropped.txt', 'words on a row': 'taken by the window', 'words on the box': 'the words',
     'a click on a row': 'true', 'a click on the box': 'true', 'swipe over what scrolls': 'false', 'a press that says no event on words': 'true',
     'types that come with the drop': 'copy marked dropped.txt', 'and are words': 'copy marked nothing', 'no items': 'copy marked nothing',
-    'a picture with no name': 'copy marked', 'words known from the start': 'refused',
+    'a picture with no name': 'copy marked', 'words known from the start': 'copy marked nothing', 'a link': 'copy marked nothing',
+    'a file by its content\'s type alone': 'copy marked dropped.txt',
     'held over': 'plain marked marked plain', "windows' interactions": '1', 'file where none is taken': 'nothing took it',
   })
   // A run that fails says which views were asked (ov-2352).

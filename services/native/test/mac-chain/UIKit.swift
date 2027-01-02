@@ -178,23 +178,24 @@ protocol UITextPasteDelegate: AnyObject { func textPasteConfigurationSupporting(
 // Files.
 struct UTType: Equatable {
   /// What each is, of the few that are named here.
-  static let kinds = ["public.png": ["public.image"], "public.jpeg": ["public.image"], "public.heic": ["public.image"], "public.svg-image": ["public.image", "public.text"], "public.image": ["public.data"], "public.html": ["public.text"], "public.utf8-plain-text": ["public.text"], "public.text": ["public.data"], "public.url": ["public.data"]]
+  static let kinds = ["public.png": ["public.image"], "public.jpeg": ["public.image"], "public.heic": ["public.image"], "public.svg-image": ["public.image", "public.text"], "public.image": ["public.data"], "public.html": ["public.text"], "public.utf8-plain-text": ["public.plain-text"], "public.plain-text": ["public.text"], "public.file-url": ["public.url"], "public.text": ["public.data"], "public.url": ["public.data"]]
   let identifier: String
   init?(_ name: String) { identifier = name }
   init?(filenameExtension: String) { identifier = ["png": "public.png", "heic": "public.heic", "jpg": "public.jpeg"][filenameExtension] ?? "public.data" }
-  static let fileURL = UTType("public.file-url")!, image = UTType("public.image")!, data = UTType("public.data")!, text = UTType("public.text")!, url = UTType("public.url")!
+  static let fileURL = UTType("public.file-url")!, image = UTType("public.image")!, data = UTType("public.data")!, text = UTType("public.text")!, url = UTType("public.url")!, utf8PlainText = UTType("public.utf8-plain-text")!
   static let png = UTType("public.png")!, jpeg = UTType("public.jpeg")!, gif = UTType("com.compuserve.gif")!, webP = UTType("org.webmproject.webp")!, svg = UTType("public.svg-image")!
   var preferredMIMEType: String? { ["public.png": "image/png", "public.jpeg": "image/jpeg"][identifier] ?? "text/plain" }
   func conforms(to other: UTType) -> Bool { self == other || (Self.kinds[identifier] ?? []).contains { UTType($0)!.conforms(to: other) } }
 }
 class NSItemProvider {
   var registeredTypeIdentifiers: [String], file: URL?
-  var suggestedName: String? { file?.lastPathComponent }
+  var named = true
+  var suggestedName: String? { named ? file?.lastPathComponent : nil }
   init(file: URL?, types: [String]? = nil) { self.file = file; registeredTypeIdentifiers = types ?? [file == nil ? "public.utf8-plain-text" : "public.file-url"] }
-  init(types: [String], file: URL? = nil) { self.file = file; registeredTypeIdentifiers = types }
+  init(types: [String], file: URL? = nil, named: Bool = true) { self.file = file; registeredTypeIdentifiers = types; self.named = named }
   func hasItemConformingToTypeIdentifier(_ name: String) -> Bool { registeredTypeIdentifiers.contains { UTType($0)!.conforms(to: UTType(name)!) } }
   func loadFileRepresentation(forTypeIdentifier: String, _ done: @escaping (URL?, Error?) -> Void) { DispatchQueue.global().async { [file] in done(file, nil) } }
-  func loadDataRepresentation(forTypeIdentifier: String, _ done: @escaping (Data?, Error?) -> Void) { done(file?.dataRepresentation, nil) }
+  func loadDataRepresentation(forTypeIdentifier: String, _ done: @escaping (Data?, Error?) -> Void) { done(hasItemConformingToTypeIdentifier("public.file-url") ? file?.dataRepresentation : nil, nil) }
 }
 class UIPasteboard { static let general = UIPasteboard(); var itemProviders: [NSItemProvider] = [], hasStrings = false, string: String? }
 /// A picture is a file that says so.
