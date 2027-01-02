@@ -29,6 +29,7 @@ What is left of the 3.0 s at 700 is probably UIKit folding its columns, which is
   or the row being gone ends that.
 - It is out of sight until then. On a Mac as slow as that run, the Activity is blank for that long, where it used to show the newest notes.
 - Until then a ticket's Activity and the chat make only the rows up to the place. That should shorten the wait; the next Mac run says by how much.
+  Where the row that was read has moved or gone, they make all of them: the row that stands for it is further on, and the list would have stayed out of sight for good.
 - If its height changes while it is being put back, it is put back again at once, and not 0.6 s later.
 
 | Earlier change | Now |

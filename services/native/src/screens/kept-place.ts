@@ -85,7 +85,7 @@ function stayed(lines: readonly string[], now: Map<string, number>): string[] {
 /// The row that says where `place` is now. Its own, while that is where it was among the others. One that has gone, or has
 /// itself moved among them (a ticket that changes group), is stood for by the next that stayed, else by the `end` of the one
 /// before: what was read round it is still there. Null with none of them left.
-function markOf({ lines }: Rows, { line, lines: were }: Place): { line: string; own?: true; end?: true } | null {
+function markOf({ lines }: Pick<Rows, 'lines'>, { line, lines: were }: Place): { line: string; own?: true; end?: true } | null {
   if (lines === were) return { line, own: true }
   const now = new Map(lines.map((each, i) => [each, i]))
   const others = stayed(were.filter(each => each !== line), now)
@@ -131,6 +131,12 @@ export function drawnTo(rows: Rows, place: Place): boolean {
     if (line === mark.line) return true
   }
   return true
+}
+
+/// How many of `lines` are enough to put a list at `place`, or 0 where only all of them are sure to be. Another row that stands for its
+/// own comes after it, and may end before what was read, as its own does where the place is `past` it: a list cut there never got to it (ov-2351).
+export function enoughFor(lines: readonly string[], place: Place): number {
+  return !place.past && markOf({ lines }, place)?.own ? lines.indexOf(place.line) + 1 : 0
 }
 
 /// Whether the rows before `line` are the ones that were there. What comes after it doesn't move it.

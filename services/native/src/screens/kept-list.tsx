@@ -36,8 +36,9 @@
 ///   before that, and stayed at its newest (ov-2351). Until then no scroll is the person's but a finger's, and it is out of sight.
 /// - A scroll that no finger made, just before the list's width changes or it is taken down, is the system's: it has resized its views
 ///   before the app hears of it, and nothing then told that scroll from a person's. So the place is the one from before it (ov-2341).
-/// - An inverted one makes no row past its place until it is there. Each of a Mac's rows is a text view (shared/selectable.tsx), which
-///   are slow to make, and while the app hears no sizes React Native goes on making them, to the end of the list.
+/// - An inverted one makes no row past its place until it is there, unless its row moved meanwhile. Each of a Mac's rows is a text
+///   view (shared/selectable.tsx), which are slow to make, and while the app hears no sizes React Native goes on making them, to the
+///   end of the list.
 /// - A list at rest has no row to be put back by, and was left alone in a turn. On a Mac, made wider or taller, the Board and
 ///   Landings stayed scrolled by what the system had moved them as their headers were laid out again, and at a hundred
 ///   milliseconds between scrolls not all of those are heard. So rest under a header is held as a row is (ov-2305).
@@ -50,7 +51,7 @@ import { FlatList, Platform, View, type FlatListProps, type LayoutChangeEvent, t
 
 import { PaneShows } from '../shared/shows'
 import { useCovered } from './header'
-import { drawnTo, edgeOf, placeAt, resized, revealAt, sameBefore, type Drawn, type Place, type Rows } from './kept-place'
+import { drawnTo, edgeOf, enoughFor, placeAt, resized, revealAt, sameBefore, type Drawn, type Place, type Rows } from './kept-place'
 import { STOOD_MS, useLeft } from './left-at'
 import { listLog } from './list-log'
 import { Near, NearRow } from './near'
@@ -403,8 +404,8 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
     near.seen(at.rows.lines, viewableItems.flatMap(({ index }) => index ?? [])))
   const renderItem = useCallback(({ item, index }: { item: string; index: number }) => <NearRow.Provider value={{ near, line: item }}>{row(index)}</NearRow.Provider>, [row, near])
   const itemLayout = useCallback((_: unknown, index: number) => ({ index, offset: tops![index], length: (tops![index + 1] ?? tops![index]) - tops![index] }), [tops])
-  /// The rows up to the place it is due at: what is read there is over those, in an inverted list.
-  const upTo = coming && at.inverted && at.place ? lines.indexOf(at.place.line) + 1 : 0
+  /// The rows up to the place it is due at: what is read there is over those, in an inverted list. 0 where it needs them all.
+  const upTo = coming && at.inverted && at.place ? enoughFor(lines, at.place) : 0
   const most = Math.max(FIRST_ROWS, upTo), part = upTo > 0 && most < lines.length
   const data = useMemo(() => part ? lines.slice(0, most) : lines, [lines, part, most])
   return (

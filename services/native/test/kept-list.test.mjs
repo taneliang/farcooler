@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import ts from 'typescript'
 
-import { drawnTo, edgeOf, placeAt, resized, revealAt, sameBefore } from '../src/screens/kept-place.ts'
+import { drawnTo, edgeOf, enoughFor, placeAt, resized, revealAt, sameBefore } from '../src/screens/kept-place.ts'
 
 const app = resolve(import.meta.dirname, '..')
 const THE_LIST = 'src/screens/kept-list.tsx'
@@ -198,6 +198,16 @@ test('a place is known once every row before it is drawn, also one that draws no
   assert.equal(drawnTo(rows(lines, { a: 50, b: 50, c: 50 }), place), false, 'a question has come, and is not laid out')
   assert.equal(drawnTo(rows(lines, { question: 0, a: 50 }), place), true)
   assert.equal(drawnTo(rows(lines, { question: 200, a: 50, b: 50 }), place), true, 'what is after it says nothing')
+})
+
+test('the rows up to a place are enough for it, unless another stands for its own or it is past that one\'s end', () => {
+  const lines = ['a', 'b', 'c', 'd', 'e', 'f'], place = { line: 'd', through: 0.5, into: 25, past: 0, lines }
+  assert.equal(enoughFor(lines, place), 4)
+  assert.equal(enoughFor(['new', ...lines, 'older'], place), 5)
+  assert.equal(enoughFor(['a', 'd', 'b', 'c', 'e', 'f'], place), 0, 'moved to before the one that stands for it')
+  assert.equal(enoughFor(['a', 'b', 'c', 'e', 'f', 'd'], place), 0, 'or after it')
+  assert.equal(enoughFor(['a', 'b', 'c', 'e', 'f'], place), 0, 'gone')
+  assert.equal(enoughFor([...lines, 'older'], { ...place, line: 'f', through: 1, past: 5 }), 0)
 })
 
 test('only what comes, goes or moves before a row can move it', () => {
