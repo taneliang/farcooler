@@ -1,0 +1,40 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[38;5;244m───────────────────────────────────────────────────────────────────────── Landing checks and CI speed ─
+[39m❯ made-up line 01 about paper lanterns and a slow ferry
+  made-up line 02 about paper lanterns and a slow ferry
+  made-up line 03 about paper lanterns and a slow ferry
+  made-up line 04 about paper lanterns and a slow ferry
+  made-up line 05 about paper lanterns and a slow ferry
+  made-up line 06 about paper lanterns and a slow ferry
+  made-up line 07 about paper lanterns and a slow ferry
+  made-up line 08 about paper lanterns and a slow ferry
+  made-up line 09 about paper lanterns and a slow ferry
+  made-up line 10 about paper lanterns and a slow ferry
+  made-up line 11 about paper lanterns and a slow ferry
+  made-up line 12 about paper lanterns and a slow ferry
+  made-up line 13 about paper lanterns and a slow ferry
+  made-up line 14 about paper lanterns and a slow ferry
+  made-up line 15 about paper lanterns and a slow ferry
+[38;5;244m───[39m [38;5;248m↓ 3 more [38;5;244m──────────────────────────────────────────────────────────────────────────────────────────
+  [38;5;220m⏵⏵ auto mode on[39m [38;5;248m(shift+tab to cycle)[39m

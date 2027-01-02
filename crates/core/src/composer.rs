@@ -45,6 +45,8 @@ pub mod typed;
 #[cfg(test)]
 mod scrolled_tests;
 #[cfg(test)]
+mod scrolled_titled_tests;
+#[cfg(test)]
 mod titled_rule_tests;
 
 pub use suggestion::{hint, suggestion};
@@ -242,9 +244,12 @@ pub(crate) fn is_rule_text(row: &str) -> bool {
         return false;
     }
     let rest = &t[t.char_indices().nth(lead).map_or(t.len(), |(i, _)| i)..];
-    if rest.is_empty() {
-        return true;
-    }
+    rest.is_empty() || is_title_text(rest)
+}
+
+/// Whether `rest`, what follows a rule's first run of `─`, is the session's
+/// title and the run the rule goes on with.
+fn is_title_text(rest: &str) -> bool {
     let tail = rest.trim_end_matches('─');
     rest.starts_with(' ') && tail.len() < rest.len() && tail.ends_with(' ') && !tail.trim().is_empty()
 }
@@ -253,8 +258,21 @@ fn indented(row: &[(char, bool)]) -> bool {
     row.len() >= 2 && row[0].0 == ' ' && row[1].0 == ' '
 }
 
+/// What a box with rows out of sight below holds ends with this: it's never
+/// the whole of what's there, so nothing compared with it matches, and nothing
+/// is sent or cleared as though it did.
+const MORE_BELOW: &str = "↓…";
+
 fn claude(lines: &[Vec<(char, bool)>]) -> Composer {
-    claude_box(lines).map_or(Composer::Unrecognized, |rows| content(&rows))
+    let Some((_, end)) = claude_box_at(lines) else { return Composer::Unrecognized };
+    let read = claude_box(lines).map_or(Composer::Unrecognized, |rows| content(&rows));
+    if !is_more_below_text(&text(&lines[end])) {
+        return read;
+    }
+    Composer::Holds(match read {
+        Composer::Holds(held) => format!("{held} {MORE_BELOW}"),
+        _ => MORE_BELOW.into(),
+    })
 }
 
 /// How many rows claude's box takes on `screen`, from its `❯` row to the
@@ -304,18 +322,35 @@ pub fn claude_box_has_keys(screen: &str) -> bool {
 /// Whether a printed row is the rule claude 2.1.339 draws above a box that
 /// has scrolled, `─── ↑ 17 more ───…`: the rows above are out of sight, and
 /// no `❯` is drawn (`claude-2.1.339-typed-scrolled-80x23-e.txt`, ov-1739).
+/// 2.1.358 writes a named session's title into it, `─── ↑ 3 more ───… Title ─`,
+/// and in a narrow pane nothing but spaces sets the title off from the count
+/// (`claude-2.1.358-scrolled-*-title*-e.txt`, ov-2380).
 pub(crate) fn is_scrolled_rule_text(row: &str) -> bool {
-    let Some(rest) = row.trim_end().strip_prefix("─── ↑ ") else { return false };
-    let digits = rest.chars().take_while(char::is_ascii_digit).count();
-    let tail = rest[digits..].strip_prefix(" more ");
-    digits > 0 && tail.is_some_and(|t| !t.is_empty() && t.chars().all(|c| c == '─'))
+    let Some(tail) = after_count(row, "─── ↑ ") else { return false };
+    let after = tail.trim_start_matches('─');
+    !tail.is_empty() && (after.is_empty() || is_title_text(after))
 }
 
-/// Whether `screen`'s box is one claude says has scrolled
-/// (`is_scrolled_rule_text`).
+/// Whether a printed row is the rule that closes a box with rows out of sight
+/// below, `─── ↓ 2 more ───…`: claude draws it when the cursor has moved up.
+fn is_more_below_text(row: &str) -> bool {
+    after_count(row, "─── ↓ ").is_some_and(|tail| !tail.is_empty() && tail.chars().all(|c| c == '─'))
+}
+
+/// What follows `<start><count> more ` on `row`.
+fn after_count<'a>(row: &'a str, start: &str) -> Option<&'a str> {
+    let rest = row.trim_end().strip_prefix(start)?;
+    let digits = rest.chars().take_while(char::is_ascii_digit).count();
+    rest[digits..].strip_prefix(" more ").filter(|_| digits > 0)
+}
+
+/// Whether `screen`'s box is one claude says has scrolled, rows out of sight
+/// above it or below.
 pub fn claude_scrolled(screen: &str) -> bool {
     let lines: Vec<Vec<(char, bool)>> = screen.lines().map(cells).collect();
-    claude_box_at(&lines).is_some_and(|(start, _)| start > 0 && is_scrolled_rule_text(&text(&lines[start - 1])))
+    claude_box_at(&lines).is_some_and(|(start, end)| {
+        start > 0 && is_scrolled_rule_text(&text(&lines[start - 1])) || is_more_below_text(&text(&lines[end]))
+    })
 }
 
 /// Where claude's box sits in `lines`: its first row (the prompt line, or
@@ -335,7 +370,8 @@ fn claude_box_at(lines: &[Vec<(char, bool)>]) -> Option<(usize, usize)> {
     };
     // A scrolled box's first row is indented like any other.
     let mut end = if prompt == Some(start) { start + 1 } else { start };
-    while end < lines.len() && !is_rule(&lines[end]) {
+    let closes = |row: &[(char, bool)]| is_rule(row) || is_more_below_text(&text(row));
+    while end < lines.len() && !closes(&lines[end]) {
         if !indented(&lines[end]) && !text(&lines[end]).trim().is_empty() {
             return None;
         }

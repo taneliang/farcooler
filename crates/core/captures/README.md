@@ -253,3 +253,10 @@ was rewritten to `/home/u/work`.
 2.1.358 with a permission dialog, and a question, that came up while its box held a pasted line. Taken with
 `capture-pane -p -e` against a stand-in model; the scratch folder in the first is rewritten to `/home/u`. The box
 stays, and keeps the keyboard, as `Send or clear your message to answer · ctrl+s to stash` says; no option is marked.
+
+`claude-2.1.358-scrolled-*-title*-e.txt` are claude 2.1.358's box scrolled, in a session named with `--name`
+(ov-2380), holding made-up lines typed with `send-keys` and `C-j`, never sent; `capture-pane -p -e`, the banner
+rows above the box blanked. The top rule carries the count of rows above and the title, `─── ↑ 3 more ───… Title ─`,
+and at 44 columns no `─` between them. With the cursor moved up (`title-below`, `title-both`) the closing rule is
+`─── ↓ 2 more ───…`. Up past the first row recalls history instead (`─── History 1/1 · ↑ 27 more lines ───…`),
+which isn't read as a box.

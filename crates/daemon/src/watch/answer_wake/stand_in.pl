@@ -385,10 +385,12 @@ sub draw {
     }
     my @rows;
     my @box = box_rows();
+    my $hidden = 0;
     if ($draft) {
         # STAND_IN_WINDOW: fewer rows than claude's, a later claude's window.
         my $most = $ENV{STAND_IN_WINDOW} || int($rows_tall / 2) - 5;
-        @box = @box[-$most .. -1] if $most > 0 && @box > $most;
+        $hidden = $most > 0 && @box > $most ? @box - $most : 0;
+        @box = @box[-$most .. -1] if $hidden;
         # STAND_IN_CURSOR_BACK: the cursor moved that many characters back.
         my $back = $ENV{STAND_IN_CURSOR_BACK} || 0;
         if ($back > 0 && $back <= length $box[-1]) {
@@ -428,7 +430,15 @@ sub draw {
             }
             my $first = shift(@box);
             $first = "\e[7mP\e[0;2mress up to edit queued messages\e[0m" if $composer eq "" && @queued;
-            push @rows, $rule, "❯\x{a0}" . $first, (map { "  $_" } @box), $rule;
+            # STAND_IN_TITLE: claude 2.1.358 in a named session: the title in
+            # the box's top rule, after the rows out of sight, and no `❯` then
+            # (ov-2380).
+            my ($top, $marker) = ($rule, "❯\x{a0}");
+            if (defined $ENV{STAND_IN_TITLE}) {
+                $top = ($hidden ? "─── ↑ $hidden more " : "") . "─" x 20 . " $ENV{STAND_IN_TITLE} ─";
+                $marker = "  " if $hidden;
+            }
+            push @rows, $top, $marker . $first, (map { "  $_" } @box), $rule;
             # claude drops `esc to interrupt` while its box holds something.
             # After a long paste claude 2.1.290 keeps `paste again to expand`
             # there, working or not: `working-long`, with its spinner row

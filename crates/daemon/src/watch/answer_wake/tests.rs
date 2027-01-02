@@ -1373,6 +1373,8 @@ mod compose_empty_box_tests;
 
 #[path = "compose_scrolled_tests.rs"]
 mod compose_scrolled_tests;
+#[path = "compose_titled_tests.rs"]
+mod compose_titled_tests;
 #[path = "viewer_resize_tests.rs"] mod viewer_resize_tests;
 
 #[path = "hidden_turn_tests.rs"]
