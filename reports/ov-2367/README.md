@@ -3,9 +3,14 @@
 **Most of what you met has one root: screens work out their own heights and edges.** Nothing in the code stops two
 screens from answering differently, and the browser checks that measure whole pages are only run by hand.
 
+- **Of the six tickets you met of that kind, five have a fix and a check of their own already.** But no check on
+  an iPhone Duo's Simulator runs unless asked for. The sixth, ov-2362, is fixed too, and only ticket 3 below would catch
+  the next one like it.
 - **The dead end you reported is closed.** Since ov-2366, a kind of screen with no way out doesn't compile. One gap is left:
   a hidden list, which the model doesn't know of (kind 4).
-- **Parts of five kinds are still open.** Six tickets, below, close or check the parts you meet.
+- **Parts of five kinds are still open.** The six tickets below close some. Each finding says which change or check is
+  its own, or that it has none. Nothing would catch two small ones of kind 1: a header of another height than we guess, and
+  a line behind the message box for one frame.
 - **Two new faults, neither met by you.** In the app, three sheets stay up over the chat when a tapped notification leads
   there (kind 4). On the web, a message can be on its way and "not sent" at once (kind 5).
 
@@ -19,7 +24,7 @@ commit.
 
 | | Kind | You met | After this |
 |---|---|---|---|
-| 1 | Heights and edges worked out by each screen | 6 tickets | Part impossible, the rest checked |
+| 1 | Heights and edges worked out by each screen | 6 tickets | The mixed window size and the forgotten header impossible. Pages at rest checked in a browser. On the Duo, and for a single frame, little or nothing |
 | 2 | Timers standing in for events | 2, and part of 1 | Two tickets, and a check or a reason for each other |
 | 3 | Screens choosing what the model should say | 1, the dead end | Impossible for the buttons since ov-2366, for the drawing with ov-2370 |
 | 4 | The same thing kept in two places | none yet | Sheets impossible, the hidden list with ov-2370 |
@@ -31,7 +36,14 @@ commit.
 - **3:** ov-2366, the sidebar that was gone.
 - **Places lost in a ticket** (ov-2335, 2341, 2348, 2351) are kind 2. The ticket says you found these. The board says Mac
   and GitHub runs did, and that two fixes missed the cause.
-- **Not of these kinds:** ov-2235 (words left in the runner's box) and ov-2316 (a crash in a turn).
+- **Not of these kinds, with their roots:**
+  - **ov-2235**, your messages refused because of words left in the agent's box. You and the runner share that one box, and
+    the runner pasted into it and pressed Enter as two steps, with no note of whose words they were. Its own leftover looked
+    like your draft. Since the fix it notes each paste before making it (`crates/store/src/box_pastes.rs`).
+  - **ov-2316**, a crash in a turn. The list of screens on the app's root was changed while iOS was going through it. iOS
+    and our drawing both change that list. What did it then is **not proven**. The one lead is
+    `services/native/src/screens/behind.tsx:61`: the chat's head is drawn as another tree when the keyboard leaves little
+    room, so the workspace menu in it is made anew in a turn. Nothing would catch it again, except its crash report.
 
 ## 1. Heights and edges worked out by each screen
 
@@ -43,15 +55,35 @@ commit.
 | `screens/ticket-page.tsx:35`, `reveal.tsx:41`, `message-field.tsx:114`, `sheet-page.tsx:17`, `ticket-kit.tsx:135`, `keyboard-closed.ts:26`, `wiring/chat.tsx:91` | Turning an iPhone. They read React Native's window size. `room.ts:16` says that on iOS it comes apart from the app's real frame. For a moment the chat has the new width and the old height |
 | `screens/header.tsx:58`, used at `App.tsx:169` | A new page that scrolls, left out of `SCROLLS`. It is a plain set of names, so nothing complains, and the page is laid out as one that doesn't scroll |
 | `header.tsx:51` and `TicketScreen.tsx:82` | Both decide if a ticket's title is large. The comment says "the two must agree". If one changes, the title changes size as the page opens |
-| `ticket-page.tsx:39` | `BOTH = 306` is four heights added by hand. A taller tab row makes it wrong, and the message box is cut off |
-| `header.tsx:54` | `HEAD` is 64, 54 or 44, a guess at the system's bar. The chat, the workspace menu and our drawn Workspaces sit by it |
-| `NativeOrchestrator.tsx:186-192` | Four measured heights added up. Each comes a layout after the last, so for a frame a banner can cover the line under it |
+| `ticket-page.tsx:39` | `BOTH = 306` is four heights added by hand, and says when the tabs give way to the keyboard. With a taller tab row, a Duo open on its side can keep its tabs and cut off the message box. A phone on its side always has less than 306 left, so its tabs always go |
+| `header.tsx:54` | `HEAD` is 64, 54 or 44, a guess at the system's bar. The chat's head and the workspace menu under it use the one number, so they agree. If iOS's bar is another height, the chat's head isn't level with the list's where the two are side by side |
+| `NativeOrchestrator.tsx:186-192` | Measured heights added up, each heard after it is drawn. As the message box grows, the newest line can be behind it for a frame |
 
-**What makes it impossible:** one source for the window's size (ticket 1), and one table where every page must say how it
-sits under the header, or it doesn't compile (ticket 2).
+**What ends each row:**
 
-**What can only be checked:** whether what is left is enough to use. `scripts/question-page.mjs` and `every-screen.mjs`
-already measure a page in a browser. No workflow runs either (ticket 3).
+| | What makes it impossible, or the one check | Cost |
+|---|---|---|
+| The window's size | Impossible with ticket 1 | Small |
+| `SCROLLS`, and the large title | Impossible with ticket 2: a page that doesn't say doesn't compile | Small |
+| `BOTH` | Check, in ticket 3's walk: a ticket on the Duo's side, told of a keyboard, has its whole message box. `scripts/shell-shots.mjs:499` does this for a phone's side, by hand | About 15 lines and a few seconds. The Duo's real keyboard height isn't known here |
+| `HEAD` | **Nothing catches it today, and no ticket here does.** The check would be in `testPictures`: on the open Duo, an opened ticket's bar is as tall as `HEAD` says | About 5 lines in Swift. Runs only when the Duo's pictures are asked for. Not worth a ticket: it covers nothing up |
+| The added heights | **Nothing catches the frame, and I propose nothing for it.** It puts itself right at the next draw. Ticket 3 sees only where they end up at rest | To end it, the box would be laid out under the list and not over it, which undoes the look of ov-2255 |
+
+**The six you met, and what holds each now:**
+
+"Each Native run" is after a landing or on a pull request that touches the app. It holds up no landing.
+
+| | What was changed at its root | The check, when it runs, and what it can't see |
+|---|---|---|
+| ov-2240, ov-2284: scroll bar | iOS gives a column the whole window's edges. One native rule takes them off every column (`modules/fc-device/ios/TitleEdge.swift:46`) | `column-insets.test.mjs`: the rule alone, each Native run, seconds. The bar itself: `testPictures` on the Duo's Board, **only when asked for**, up to half an hour of a Mac. I found no run on record that shows iOS obeys the rule |
+| ov-2256: a flash at each tab | The shell never uses a room that reaches past the window's own edges (`shell.tsx`) | `shell-room.test.mjs`, each Native run, seconds. **Nothing looks at the frames on a screen**, and a report with the window's edges but not yet the tab bar's would pass |
+| ov-2313: one-line box | The text is measured by its words, no longer inside a box of one line (`message-field.tsx`) | `message-field.test.mjs`, in React Native's own layout code at the Duo's sizes too, and `testTheBoxGrows` on a phone's Simulator. Both each Native run, at no added cost. On a Duo's Simulator only by hand: no workflow runs it |
+| ov-2314: behind the keyboard | iOS moves the box with its own keyboard, and we add no height (`follows.tsx`) | `testTheBoxRises`, on a phone upright, each Native run, at no added cost: it reads every frame. **Nothing checks it on the Duo**, or for a reply on Needs you |
+| ov-2362: 40-point Activity | One page that scrolls, in place of boxes that share what is left (`ticket-page.tsx`). Another page can still be built the old way | `question-page.mjs`, **only by hand**. Ticket 3 runs it after each landing |
+| ov-2362: covered heading | The first row was drawn up over the heading, which only happened with one group. It now knows if a group's head is there (`needs-kit.tsx`) | The same script looks at that heading at eight sizes, **only by hand**. Ticket 3 |
+
+So tickets 1 and 2 close gaps I found by reading, and you haven't reported either. Of the tickets below, only
+ticket 3 adds to what you met here. For the Duo, the cheapest gain isn't a ticket: ask for its pictures after a change to the columns.
 
 ## 2. Timers standing in for events
 
@@ -72,7 +104,7 @@ I went through every timer in `services/native/src` and in glacier-core's `selec
 | `screens/kept-list.tsx:261-268` | The header's new height is heard, and the list's new size over 600 ms after it. The place is read in the old shape, a row off (as in ov-2300) | The same check |
 | `screens/left-at.ts:52`, `:122` | A page's words are laid out again over 600 ms after the last time, with no change of width. It is no longer held, and moves | The same check, on a Brief: one more step, about a minute of a Duo run |
 | `screens/landings-kit.tsx:66` | A landing is opened from the chat. The list tries 5 times, 50 ms apart. If its row isn't laid out by then, it gives up, and the landing is out of sight | Change: try again as the row says it is laid out (`:82`), with no clock. Small: about 10 lines and a Node test |
-| `screens/message-field.tsx:82` | iPhone: long words are deleted fast, and the app is busy for over 100 ms after the last key. The box is measured with the old words and stays tall until the next key | Check: `testTheBoxGrows` (`FrameTests.swift:246`) already deletes and times it. It runs on a Simulator only when asked for, up to half an hour |
+| `screens/message-field.tsx:82` | iPhone: long words are deleted fast, and the app is busy for over 100 ms after the last key. The box is measured with the old words and stays tall until the next key | Check: `testTheBoxGrows` (`FrameTests.swift:246`) already deletes and times it, on a phone's Simulator in each Native run. No added cost |
 | `wiring/keys.tsx:90`, `:91` | ⌘F or ⌘J on a slow start: the box is focused after 350 ms. If it isn't there yet, nothing is | Change: note which box is wanted, and focus it as it says it is there (`keys-here.ts`). Small: about 15 lines and a case in `keys.test.mjs` |
 
 **These put themselves right, or nearly:**
@@ -183,12 +215,13 @@ Each is one review, lands by itself and leaves the app working. I checked them a
 |---|---|---|---|
 | 1 | **The window's size comes from one place.** `room.ts` gives it. A Node test fails on `useWindowDimensions` used for a width or height elsewhere. Text size stays allowed | The mixed size in a turn | Small: about 9 files. `left-at.ts` reads both on purpose, and the web's theme needs its own, so both are named exceptions |
 | 2 | **Every page says how it sits under the header.** `SCROLLS` and the large titles become one table over all of `Screens`, and `TicketScreen` reads it | A page under the header because someone forgot | Small: types do the work. The look must not change |
-| 3 | **A browser walk measures every page.** At the Duo, iPhone, iPad and Mac sizes, with the connection lost: the scroll area keeps a set share, no row is covered, answers are in sight | Most of ov-2362's kind, before you see it | Medium. Needs a web export and Chromium on each run, so after landing, not before. Can't see iOS's own header or keyboard |
+| 3 | **A browser walk measures every page.** It starts from `question-page.mjs`. At the Duo, iPhone, iPad and Mac sizes, with the connection lost: the scroll area keeps a set share, no row or heading is covered, answers are in sight. On the Duo's side, told of a keyboard, a ticket's message box is whole | ov-2362's two faults, and `BOTH` | Medium. Needs a web export and Chromium on each run, so after landing, not before. Can't see iOS's own header, its real keyboard, its scroll bars, or what lasts a frame |
 | 4 | **A sheet closes when its page stops showing, the chat included.** `Sheet` asks `useOnShow` itself, and the menu stops asking for it. A test walks each of the three sheets, then the notification, then Back | The new fault in the app | Small: `sheet.tsx`, `choices.tsx` and a test. What was typed has to be there when it comes back. First show it on a Simulator |
 | 5 | **One clock for a lost connection.** Kept where the connection is, read by every page | Pages that say it at different times, and rows that move late | Small. After ov-2365, which changes the same lines |
 | 6 | **A kept place has no time limit.** Lists count their second as pages do, a place waits until its page takes it or is closed, and a ticket sent to its newest line follows until a finger scrolls | Three of the ways to lose a place by the clock. The holds after a turn stay, with ov-2368's walk as their check | Medium. Before ov-2339, which builds on it. Needs a Mac run to prove |
 
-**If you only do two:** 1 and 3. They cover the kind you meet most.
+**If you only do two:** 3 and 5. They follow faults you met: ov-2362, and the lost connection of ov-2239 and ov-2365. 1 and 2
+are first in order because they are small and change what 3 would measure.
 
 ## Not filed, as open tickets have it
 
