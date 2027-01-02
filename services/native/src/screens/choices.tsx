@@ -9,7 +9,6 @@ import { Icon } from '../icons/Icon'
 import type { IconName } from '../shared/icons'
 import { Text } from '../shared/text'
 import { space, useTheme } from '../shared/theme'
-import { useOnShow } from './on-show'
 import { Sheet } from './sheet'
 import { Spinner } from './spinner'
 
@@ -67,8 +66,6 @@ export function Opener({ name, id, disabled, style, round, onPress, children }: 
 export function ChoiceMenu({ name, title = name, entries, onSelect, onOpenChange, cancel, ...opener }: MenuProps): ReactNode {
   const t = useTheme()
   const [open, setOpen] = useState(false)
-  // A pane has no page, and so no route: its sheet goes with its place.
-  const shows = useOnShow()
   const change = (to: boolean): void => { setOpen(to); onOpenChange?.(to) }
   const choose = (id: string): void => {
     setOpen(false)
@@ -79,7 +76,7 @@ export function ChoiceMenu({ name, title = name, entries, onSelect, onOpenChange
   return (
     <>
       <Opener {...opener} name={name} onPress={() => change(true)} />
-      <Sheet open={open && shows} onClose={() => change(false)}>
+      <Sheet open={open} onClose={() => change(false)}>
         <Text style={[t.type.title, { color: t.text }]} accessibilityRole="header">{title}</Text>
         <View style={styles.list} accessibilityRole="menu" accessibilityLabel={title}>
           {entries.map(entry => {

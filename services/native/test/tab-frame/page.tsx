@@ -26,6 +26,7 @@ import { ORCHESTRATOR, orchestratorThread, WORKSPACE } from '../../src/fixture'
 import { readRules } from '../../src/core/terminal-rules'
 import { BUILDER, ticketPages } from '../../src/fixture-ticket'
 import { nativeGlacier } from '../../src/glacier'
+import type { MemoryRunner } from '@farcooler/glacier-core/protocol/memory'
 import { fixtureRunner } from '../../src/runner'
 import { connectRunner } from '../../src/runner/link'
 import type { RunnerSource } from '../../src/runner/source'
@@ -53,7 +54,9 @@ interface Size { width: number; height: number; insets: Insets }
 /// `late`: no size is heard for so many ms from the turn. `jumps`: the system scrolls what is open to its start so many ms before the turn.
 /// `slow`: the app is so many ms at drawing the turned window, in one go.
 /// `asks`: a question comes from a workspace made since the runner was dialed. `follows`: a notification of one there is tapped.
-type Step = { asks: string } | { follows: string } | { turn: Size; link?: string; stray?: Stray; then?: Size; apart?: number; late?: number; jumps?: number; slow?: number } | { pop: true } | { tap: string } | { type: string; into?: string } | { scroll: string; to: number } | { ticket: string; on?: 'terminal' } | { need: string } | { chat: true } | { work: true } | { pick: string } | { go: 'chat' | 'needs' } | { back: true } | { news: string } | { list: ListName; to: number; cutAt?: number } | { arrives: true | ListName[] } | { asked: number } | { moves: 'rank' | 'group'; under: number } | { press: 'needs' | 'landings'; under: number } | { grows: true } | { row: string; in: 'needs' | 'landings' } | { read: number }
+/// `fails`: a landing failed, with repairs in its ⋯. `boxed`: words are left in the agent's box, and a message to it is refused.
+/// `click`: the thing with that name to a screen reader is pressed.
+type Step = { fails: true } | { boxed: string } | { click: string } | { asks: string } | { follows: string } | { turn: Size; link?: string; stray?: Stray; then?: Size; apart?: number; late?: number; jumps?: number; slow?: number } | { pop: true } | { tap: string } | { type: string; into?: string } | { scroll: string; to: number } | { ticket: string; on?: 'terminal' } | { need: string } | { chat: true } | { work: true } | { pick: string } | { go: 'chat' | 'needs' } | { back: true } | { news: string } | { list: ListName; to: number; cutAt?: number } | { arrives: true | ListName[] } | { asked: number } | { moves: 'rank' | 'group'; under: number } | { press: 'needs' | 'landings'; under: number } | { grows: true } | { row: string; in: 'needs' | 'landings' } | { read: number }
 
 /// A scroll that nobody made, to the list's start. `early`: with the size the list had, once its rows have the new one. `held`: while the
 /// list is held. `late`: once it has been let go, which is what an iPhone's list was lost by. `twice`: that, and again a moment later.
@@ -131,14 +134,14 @@ const grow = (): void => {
   runner.push({ kind: 'thread', terminal: ORCHESTRATOR }, { row: { put: wrote.map(row => ({ ...row, v: 2, text: `${row.text}\n\nAnd one more paragraph.\n\nAnd another.` })) } } as Changes)
 }
 
-const thread = { quiet: { one: '{what}, {time}', many: '{n} {what}, {time}', mixed: 'updates' }, openOnNeeds: 'Open on Needs you', openOnTicket: 'On the ticket', reply: 'Reply', thread: 'Thread', composer: 'Message the orchestrator', send: 'Send', stop: 'Stop', attach: 'Attach files', attachFrom: { photos: 'Photos', camera: 'Camera', files: 'Files' }, refused: {}, firstRun: { asks: [] } } as never
+const thread = { quiet: { one: '{what}, {time}', many: '{n} {what}, {time}', mixed: 'updates' }, openOnNeeds: 'Open on Needs you', openOnTicket: 'On the ticket', reply: 'Reply', thread: 'Thread', composer: 'Message the orchestrator', send: 'Send', stop: 'Stop', attach: 'Attach files', attachFrom: { photos: 'Photos', camera: 'Camera', files: 'Files' }, refused: {}, firstRun: { asks: [] }, over: { first: 'Send Theirs First', aside: 'Set Aside', askFirst: 'Send what is in the box first?', askAside: 'Set aside what is in the box?', askHidden: 'Set it aside?', yesFirst: 'Send Both', yesAside: 'Set Aside and Send', cancel: 'Cancel' } } as never
 
 const ticketWords = {
   tabs: 'Ticket', activity: 'Activity', stop: 'Stop', stopTip: 'Stop', loading: 'Loading', empty: '', message: '', note: 'Note on {key}', send: 'Send', notSent: '', retry: '', notAdded: '', output: '', refused: {},
   terminal: { none: '', unread: '', unsent: '', bar: '', typing: '' }, copied: '', menu: { worktree: '', files: 'Files', rename: 'Rename', close: 'Close', copy: '' }, dialog: { cancel: 'Cancel', dismiss: 'Close' }, rename: { title: 'Rename Terminal', save: 'Rename', label: 'Name' }, close: { title: 'Close Terminal', save: 'Close' }, done: 'Done', open: 'Open',
 }
 const rules = readRules({ inputChange: () => '{"changed":false,"flush":false,"discard":false}', keyAction: () => 'send' } as never, name => name)
-const loaded = { words: { ...words, thread, chats: { title: 'Workspaces', label: 'Your workspaces', opening: '', empty: '', none: '', pin: '', unpin: '', pinned: '', read: '', markRead: '', unread: '', back: 'Workspaces', full: 'Full screen', nothing: '', yesterday: '', elsewhere: { one: '', many: '' } }, homePage: { label: 'Home', atWork: 'At work', idle: '', reading: '' }, needs: { refused: '', title: 'Needs you', label: 'Items', ages: { now: '', m: '', h: '', d: '' } } }, boardWords: { label: 'Tickets', tabs: 'Board', loading: '', emptyTitle: {}, empty: {} }, landingsWords: { label: 'Landings' }, ticketWords, rules } as unknown as Wired['loaded']
+const loaded = { words: { ...words, thread, chats: { title: 'Workspaces', label: 'Your workspaces', opening: '', empty: '', none: '', pin: '', unpin: '', pinned: '', read: '', markRead: '', unread: '', back: 'Workspaces', full: 'Full screen', nothing: '', yesterday: '', elsewhere: { one: '', many: '' } }, homePage: { label: 'Home', atWork: 'At work', idle: '', reading: '' }, needs: { refused: '', title: 'Needs you', label: 'Items', ages: { now: '', m: '', h: '', d: '' } } }, boardWords: { label: 'Tickets', tabs: 'Board', loading: '', emptyTitle: {}, empty: {} }, landingsWords: { label: 'Landings', menu: 'More', cancel: 'Cancel', keep: 'Keep', retry: 'Retry', retryHint: '', unconfirmed: '' }, ticketWords, rules } as unknown as Wired['loaded']
 
 /// Two of the stand-in runner's tickets, each with a question that has a marked answer.
 const ASKS = ['t-1949', 't-1940']
@@ -419,7 +422,7 @@ async function run({ first, steps, asks = false, places = false, questions = fal
     died, box: box('pane-field'), pane: box('chat-column'), strip: box('strip'), over: shows('chat-grabber'), thread: threadBox(), typed: (find('pane-box') as HTMLTextAreaElement | null)?.value ?? null, made, left: back.left,
     tab: shows('chat') ? 'Orchestrator' : ['HomeTab', 'NeedsTab', 'BoardTab', 'LandingsTab'].filter(name => shows(`tab-${name}`)).join(), bar: box('system-bar'), rail: box('nav-Needs'),
     ...(asks && { asks: drawn(), read: runner.writes.flatMap(write => write.action === 'seen' ? [`${write.ticket} ${write.through === NEWS ? 'news' : 'opened'}`] : []) }),
-    terminal: { ...embedded.terminal }, drew, sheets: [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].filter(each => each.checkVisibility()).map(each => { const field = each.querySelector('input'); return field ? `field: ${field.value}` : each.querySelector('[role="menuitem"]') ? 'menu' : 'question' }),
+    terminal: { ...embedded.terminal }, drew, sheets: [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].filter(each => each.checkVisibility()).map(each => { const field = each.querySelector<HTMLInputElement>('input, textarea'); return field ? `field: ${field.value}` : each.querySelector('[role="menuitem"]') ? 'menu' : 'question' }),
     ...(dials && { at: at.nav.at, spaces: at.nav.order, open: at.open?.item }),
     ...(places && { held: held(), lists: lists(), pressed: pressedAt(), reading, boardAt: Math.round(listOf('board')?.scrollTop ?? -1) }), ...(questions && { said: said() }), ...(chosen && { opened: openAt() }),
     // What is on the tab, its header's words, and what a page has kept.
@@ -510,8 +513,20 @@ async function run({ first, steps, asks = false, places = false, questions = fal
     else if ('pick' in step) {
       ;[...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(each => each.innerText.includes(step.pick))?.click()
       // iOS opens what was picked once the menu has faded out, and there is nothing on the screen between them.
-      for (const end = Date.now() + 5_000; !document.querySelector('[role="dialog"] input') && Date.now() < end;) await new Promise(done => setTimeout(done, 50))
-    } else if ('follows' in step) at.go({ workspace: step.follows, thing: { kind: 'need', id: 'n-made', ticket: null } })
+      for (const end = Date.now() + 5_000; !document.querySelector('[role="dialog"] :is(input, textarea)') && Date.now() < end;) await new Promise(done => setTimeout(done, 50))
+    } else if ('fails' in step) runner.push({ kind: 'landings', workspace: WORKSPACE }, { landingRow: { put: [{ ...landing(0), v: 2, glyph: 'fail', repairs: true }] } } as Changes)
+    else if ('boxed' in step) {
+      (runner as unknown as MemoryRunner).boxed = step.boxed
+      runner.onWrite = async write => { if (write.action === 'say') throw Object.assign(new Error('draft'), { what: 'draft' }); return null }
+    }
+    else if ('click' in step) {
+      const buttons = [...document.querySelectorAll<HTMLElement>('[role="button"]')].filter(each => each.checkVisibility())
+      const named = (each: HTMLElement): string => each.getAttribute('aria-label') ?? each.innerText
+      const it = buttons.find(each => named(each) === step.click)
+      if (!it) throw new Error(`nothing to press: ${JSON.stringify(step)} ${JSON.stringify(buttons.map(named).filter(each => !each.startsWith("Landed,")))}`)
+      it.click()
+    }
+    else if ('follows' in step) at.go({ workspace: step.follows, thing: { kind: 'need', id: 'n-made', ticket: null } })
     else if ('asks' in step) runner.push({ kind: 'needs' }, { need: { put: [{ ...need(0), id: 'n-made', workspace: step.asks }] } } as Changes)
     else if ('go' in step) at.link(step.go === 'chat' ? { kind: 'chat' } : { kind: 'list', place: 'needs' })
     else if ('ticket' in step) at.link({ kind: 'ticket', id: step.ticket }, { part: step.on })
@@ -519,7 +534,7 @@ async function run({ first, steps, asks = false, places = false, questions = fal
     else if ('news' in step) runner.push({ kind: 'ticket', id: step.news }, { page: { put: [{ ...ticketPages(NEWS).find(({ id }) => id === step.news)!.page, v: 2 }] } } as Changes)
     else if ('back' in step) back.heard.at(-1)?.()
     else {
-      const field = (step.into === 'sheet' ? host.querySelector('[role="dialog"] input') : find(step.into ? `type-${step.into}` : 'pane-box')) as HTMLTextAreaElement
+      const field = (step.into === 'sheet' ? host.querySelector('[role="dialog"] :is(input, textarea)') : find(step.into === 'ticket' ? 'ticket-box' : step.into ? `type-${step.into}` : 'pane-box')) as HTMLTextAreaElement
       if (!field) throw new Error(`nothing to type in: ${JSON.stringify(step)} ${JSON.stringify(look())}`)
       Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!.call(field, step.type)
       field.dispatchEvent(new Event('input', { bubbles: true }))

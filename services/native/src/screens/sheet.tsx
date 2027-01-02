@@ -10,9 +10,10 @@
 ///
 /// - The route comes and goes with `open`. One sheet closing as another opens
 ///   changes what is in it: iOS shows no second one while the first is leaving.
-/// - It is over its own page alone. When another tab shows, or a page opens over
-///   this one, the route goes and `open` stays, so the sheet is there again on
-///   the way back.
+/// - It is over its own page alone. When another tab shows, a page opens over
+///   this one, or the chat or Workspaces comes over the work, the route goes and
+///   the page's `open` stays, so the sheet is there again on the way back.
+///   `Sheet` asks that itself (on-show.ts), so no caller has to.
 /// - The orchestrator's pane is on no page, so it has no stack to open one in.
 ///   React Native's Modal is what ov-2088 falls back on, and only this and a
 ///   picture's whole screen (viewer.tsx) are one.
@@ -26,7 +27,7 @@ import { Modal, Platform } from 'react-native'
 
 import { SHEET } from '../wiring/tab-names'
 import { useCover } from './keys-here'
-import { isShowing, onMoves, type Page } from './on-show'
+import { isShowing, onMoves, useOnShow, type Page } from './on-show'
 import { PaletteSlot } from './palette-slot'
 import { SheetPage, WEB_OPTIONS } from './sheet-page'
 
@@ -71,7 +72,10 @@ function settle(page: Dispatching, key: string): void {
 }
 
 export function Sheet(props: SheetProps): ReactNode {
-  return useContext(NavigationContext) ? <OverPage {...props} /> : <OverAll {...props} />
+  // Closed while what it is drawn on doesn't show, and open again once that is back (ov-2373).
+  const shows = useOnShow()
+  const open = props.open && shows
+  return useContext(NavigationContext) ? <OverPage {...props} open={open} /> : <OverAll {...props} open={open} />
 }
 
 function OverPage({ open, onClose, children }: SheetProps): ReactNode {

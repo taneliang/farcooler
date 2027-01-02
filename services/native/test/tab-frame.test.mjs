@@ -80,6 +80,16 @@ const rename = (first, turned) => ({ first, asks: true, steps: [
   { tap: 'ticket-more' }, { pick: 'Rename' }, { pop: true },
 ] })
 const RENAMES = { android: rename(PHONE, PHONE_TURNED), ios: rename(IPHONE, IPHONE_TURNED) }
+/// Each of the sheets that has no menu's button under it (ov-2373): a terminal's new name, why a landing is over, and the
+/// question about words left in the agent's box. With each up, a notification leads to the chat. Android's Back goes from
+/// there to Workspaces (ov-2246), so the way to the page again is the workspace's row, the chat put down and its tab.
+/// iOS, with no Back, puts the chat down and taps the tab.
+const OVER_CHAT = (first, back) => [
+  { asks: true, tab: 'Board', steps: [{ ticket: WORKED }, { tap: 'ticket-more' }, { pick: 'Rename' }, { type: 'a new name', into: 'sheet' }] },
+  { places: true, tab: 'Landings', steps: [{ tap: 'bar-LandingsTab' }, { fails: true }, { click: 'Landed, Landing 0, Why it took a while' }, { click: 'More' }, { pick: 'Close Landing' }, { type: 'done by hand', into: 'sheet' }] },
+  { asks: true, tab: 'Board', steps: [{ ticket: WORKED }, { boxed: 'theirs' }, { type: 'mine', into: 'ticket' }, { tap: 'ticket-send' }, { click: 'Send Theirs First' }] },
+].map(({ tab, ...run }) => ({ ...run, first, steps: [...run.steps, { go: 'chat' }, ...back(tab)] }))
+const OVER_CHATS = { android: OVER_CHAT(PHONE, tab => [{ back: true }, { chat: true }, { work: true }, { tap: `bar-${tab}Tab` }]), ios: OVER_CHAT(IPHONE, tab => [{ work: true }, { tap: `bar-${tab}Tab` }]) }
 /// The app's own pages, each scrolled, left for another tab or the chat while agents write, and come back to (ov-2168).
 const PLACES = { places: true, steps: [
   { list: 'thread', to: 1500 }, { tap: 'bar-NeedsTab' }, { chat: true }, { tap: 'bar-NeedsTab' },
@@ -201,11 +211,12 @@ test('the chat over the tabs, turned and tapped, on each system\'s rules', { ski
   // On a phone so slow that the time a list is held for passes before the questions are laid out.
   const slowly = { ...BEGUN.android, steps: BEGUN.android.steps.slice(0, 3) }
   // Side by side, each in a browser of its own.
-  const [android, ios, askedAndroid, askedIos, slow, turnedIos, turnedAndroid, strayedIos, strayedAndroid, held, newer, listsIos, listsAndroid, besideRead, strayedRead, ...placed] = await Promise.all([
+  const [android, ios, askedAndroid, askedIos, slow, turnedIos, turnedAndroid, strayedIos, strayedAndroid, held, newer, listsIos, listsAndroid, besideRead, strayedRead, overAndroid, overIos, ...placed] = await Promise.all([
     seenOn('android', [...ANDROID, RENAMES.android, TERMINALS.android, READS.android, ASKS.android]), seenOn('ios', [...IOS, RENAMES.ios, TERMINALS.ios, READS.ios, ASKS.ios]),
     seenOn('android', [QUESTIONED.android, { first: TABLET, ...TABLET_PLACES }, BEGUN.android, BEGUN.tablet, BESIDE.android]), seenOn('ios', [QUESTIONED.ios, BEGUN.ios, BESIDE.ios]), seenOn('android', [slowly], 12),
     seenOn('ios', TURNED.ios), seenOn('android', TURNED.android), seenOn('ios', [STRAYED.ios]), seenOn('android', [STRAYED.android]), seenOn('ios', HELD), seenOn('android', NEWER),
     seenOn('ios', LIST_TURNS.ios), seenOn('android', LIST_TURNS.android), seenOn('android', [...BESIDE_READ, SAME_TAB]), Promise.all(STRAYED_READ.map(run => seenOn('android', [run]))),
+    seenOn('android', OVER_CHATS.android), seenOn('ios', OVER_CHATS.ios),
     seenOn('ios', [PLACED.ios, MOVED.ios, OPENED.ios]), seenOn('android', [PLACED.android, MOVED.android, OPENED.android]),
   ])
   const questioned = [['android', askedAndroid], ['ios', askedIos]].flatMap(([os, all]) => [[os, QUESTIONED[os].steps, all[0]], [`${os}, over two columns`, BESIDE[os].steps, all.at(-1)]])
@@ -317,6 +328,17 @@ test('the chat over the tabs, turned and tapped, on each system\'s rules', { ski
     ], os)
   }
   for (const [os, run] of [['android', android.at(-1)], ['ios', ios.at(-1)]]) questions(t, os, run)
+  // No sheet is over the chat or Workspaces, and back on its page each is there with what was typed in it (ov-2373).
+  const got = {}, want = {}
+  for (const [os, all] of [['android', overAndroid], ['ios', overIos]]) all.forEach((run, i) => {
+    const said = ['field: a new name', 'field: done by hand', 'question'][i], after = OVER_CHATS[os][i].steps.findIndex(step => step.go) + 1
+    const seen = run.map(({ died, tab, sheets }) => [died, tab, ...sheets])
+    t.diagnostic(`${os}, over the chat, ${said}: ${JSON.stringify(seen)}`)
+    const [up, ...over] = run.slice(after - 1), back = over.pop()
+    got[`${os}: ${said}`] = { up: up.sheets, over: over.map(({ sheets }) => sheets), back: back.sheets, died: back.died, chat: over[0].tab }
+    want[`${os}: ${said}`] = { up: [said], over: over.map(() => []), back: [said], died: null, chat: 'Orchestrator' }
+  })
+  assert.deepEqual(got, want)
 })
 
 function check(t, os, all, runs, tabs, then) {

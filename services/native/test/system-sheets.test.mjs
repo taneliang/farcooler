@@ -92,10 +92,15 @@ test('a sheet over a page is on that page\'s stack, and off it once the page isn
   const navigation = {
     NavigationContext: 'page', NavigationRouteContext: 'route', CommonActions: { reset: reset => ({ reset }) }, StackActions: { push: (name, params) => ({ push: { name, params } }) },
   }
-  const onShow = load('src/screens/on-show.ts', { '@react-navigation/native': navigation, '../wiring/tab-names': { shownRoute } })
+  // The pane shows, and no list beside what is opened from it.
+  const context = of => (of === 'page' ? page : of === 'shows' ? true : of === 'beside' ? false : { key: 'Ticket-1' })
+  const onShow = load('src/screens/on-show.ts', {
+    '@react-navigation/native': navigation, '../wiring/tab-names': { shownRoute }, '../shared/shows': { PaneShows: 'shows' }, './column': { BesideList: 'beside' },
+    react: { useCallback: made => made, useContext: context, useSyncExternalStore: (_, now) => now() },
+  })
   const { Sheet, SheetScreen } = load('src/screens/sheet.tsx', {
     '@react-navigation/native': navigation, 'react-native': { Platform: { OS: 'ios' } }, './sheet-page': { WEB_OPTIONS: {}, SheetPage: 'SheetPage' }, './on-show': onShow, '../wiring/tab-names': { SHEET },
-    react: { ...hooks(), useState: first => [kept ??= first()], useContext: of => (of === 'page' ? page : { key: 'Ticket-1' }), useEffect: run => { if (!same) effects.push(run()) }, useLayoutEffect: run => { run() }, useSyncExternalStore: (_, now) => now() },
+    react: { ...hooks(), useState: first => [kept ??= first()], useContext: context, useEffect: run => { if (!same) effects.push(run()) }, useLayoutEffect: run => { run() }, useSyncExternalStore: (_, now) => now() },
   })
   let closed = 0
   /// The page drawn again with nothing its effect waits for changed.
