@@ -66,7 +66,7 @@ row('A workspace', columns => {
   shows(tapWorkspace(opens(columns), 'verdela'), either(columns, 'chat verdela', 'workspaces | chat verdela'))
   // Left at its work, it is there still.
   const left = back(back(swipeStrip(board(columns), 1)) ?? board(columns)) ?? swipeStrip(board(columns), 1)
-  shows(tapWorkspace(left, 'fc'), either(columns, 'board fc', 'board fc | nothing'))
+  shows(tapWorkspace(left, 'fc'), 'board fc')
 })
 
 row('Full screen', columns => {
@@ -176,8 +176,8 @@ row('Its swipe sideways', columns => {
 
 row('Its long press', columns => {
   const s = holdStrip(board(columns))
-  shows(s, either(columns, 'board fc | menu', 'board fc | nothing | menu'))
-  shows(back(s), either(columns, 'board fc', 'board fc | nothing'))
+  shows(s, 'board fc | menu')
+  shows(back(s), 'board fc')
   shows(pickWorkspace(s, 'idea'), either(columns, 'needs idea', 'needs idea | nothing'))
 })
 
@@ -223,8 +223,8 @@ row('Back', columns => {
 /// On a Mac ⌘[ from a ticket beside the Board went to the chat, and Escape was not offered (ov-2328, run 53101244585).
 for (const columns of [1, 2]) test(`Back and Escape by a key close what is open and leave the list, ${columns === 1 ? 'one column' : 'two columns'}`, () => {
   for (const close of [backByKey, closeOpen]) {
-    shows(close(tapRow(board(columns), ticket('t5'))), either(columns, 'board fc', 'board fc | nothing'))
-    shows(close(tapStrip(tapRow(board(columns), ticket('t5')))) ?? board(columns), either(columns, close === backByKey ? 'ticket t5' : 'board fc', close === backByKey ? 'board fc | ticket t5' : 'board fc | nothing'))
+    shows(close(tapRow(board(columns), ticket('t5'))), 'board fc')
+    shows(close(tapStrip(tapRow(board(columns), ticket('t5')))) ?? board(columns), either(columns, close === backByKey ? 'ticket t5' : 'board fc', close === backByKey ? 'board fc | ticket t5' : 'board fc'))
   }
   // With nothing open, Back goes up and Escape has nothing to do.
   assert.equal(levelOf(backByKey(board(columns))), 'chat')
@@ -281,7 +281,7 @@ row('Fold', columns => {
 
 row('Open', columns => {
   shows(unfold(tapRow(board(columns), ticket('t5'))), 'board fc | ticket t5')
-  shows(unfold(board(columns)), 'board fc | nothing')
+  shows(unfold(board(columns)), 'board fc')
   shows(unfold(opens(columns)), 'workspaces | chat fc')
   if (columns === 1) shows(unfold(back(opens(1))), 'workspaces | chat fc')
 })
@@ -306,7 +306,7 @@ row('A workspace that is gone', columns => {
 row('A thing that is gone', columns => {
   const moved = gone(tapRow(board(columns), ticket('t5')), 'fc', ticket('t5'))
   shows(moved, either(columns, 'ticket t5 gone', 'board fc | ticket t5 gone'))
-  shows(tapTab(tapTab(moved, 'home'), 'board'), either(columns, 'board fc', 'board fc | nothing'))
+  shows(tapTab(tapTab(moved, 'home'), 'board'), 'board fc')
   // An agent that ended, or a landing withdrawn, leaves the ticket it opened: that one is still there.
   for (const [place, item, page] of [['home', { kind: 'agent', id: 'a1', ticket: 't5' }, 'ticket t5'], ['landings', { kind: 'landing', id: 'l1', ticket: 't5' }, 'ticket t5 landing']]) {
     const s = gone(tapRow(tapTab(board(columns), place), item), 'fc', item)
@@ -318,7 +318,7 @@ row('A thing that is gone', columns => {
   shows(gone(tapRow(tapTab(board(columns), 'landings'), landing), 'fc', landing), either(columns, 'landing l2 gone', 'landings fc | landing l2 gone'))
   // Behind another list it is only closed.
   const behind = gone(tapTab(tapRow(board(columns), ticket('t5')), 'home'), 'fc', ticket('t5'))
-  shows(tapTab(behind, 'board'), either(columns, 'board fc', 'board fc | nothing'))
+  shows(tapTab(behind, 'board'), 'board fc')
   // Answered on another device: the next doesn't come under the finger. Its ticket is only a ticket.
   const asked = tapRow(toWork(opens(columns)), need(login))
   shows(needsNow(asked, 'fc', [photo, key]), either(columns, 'need n3 gone', 'needs fc | need n3 gone'))
@@ -367,11 +367,11 @@ test('a thing that is gone is closed by every way of leaving it', () => {
     is(again(chosen, 'needs'), 'needs fc', 'needs fc | ticket t7 ask n2')
     // On the Board.
     const moved = gone(tapRow(board(columns), ticket('t5')), 'fc', ticket('t5'))
-    is(again(moved, 'board'), 'board fc', 'board fc | nothing')
+    is(again(moved, 'board'), 'board fc', 'board fc')
     // It goes after the person has left.
     if (name === 'a launch') continue
     is(into(needsNow(out(toWork(opens(columns))), 'fc', [key]), 'needs'), 'needs fc', 'needs fc | ticket t7 ask n2')
-    is(into(gone(out(tapRow(board(columns), ticket('t5'))), 'fc', ticket('t5')), 'board'), 'board fc', 'board fc | nothing')
+    is(into(gone(out(tapRow(board(columns), ticket('t5'))), 'fc', ticket('t5')), 'board'), 'board fc', 'board fc')
   }
 })
 
@@ -526,7 +526,7 @@ function holds(s, read) {
   assert.ok(whose.size <= 1 && [...whose].every(w => w === s.at))
   const kinds = columns.map(c => c.kind)
   if (level === 'work') {
-    assert.ok(!kinds.includes('workspaces') && kinds.indexOf('chat') === (s.beside ? 2 : -1), 'the orchestrator is a column in Work only as the last, by itself')
+    assert.ok(!kinds.includes('workspaces') && kinds.indexOf('chat') === (s.beside ? kinds.length - 1 : -1), 'the orchestrator is a column in Work only as the last, by itself')
     assert.equal(now.strip, !s.beside && over === null, 'a strip, but not beside the chat')
     assert.equal(over === null, tab !== null)
     const page = columns.find(c => c.kind === 'page'), list = columns.find(c => c.kind === 'list')
@@ -537,7 +537,7 @@ function holds(s, read) {
       if (page.page.ask) assert.ok(needRows(s.spaces[s.at]).some(({ id }) => id === page.page.ask) || s.spaces[s.at].lists.needs.open.nth > (read[s.at] ?? -1))
     }
     if (s.columns === 2) {
-      assert.deepEqual(kinds.slice(0, 2), ['list', page ? 'page' : 'nothing'])
+      assert.deepEqual(kinds.filter(kind => kind !== 'chat'), ['list', ...(page ? ['page'] : list.place === 'board' ? [] : ['nothing'])])
       assert.deepEqual(list.chosen, page?.item ?? null)
       if (page) assert.equal(page.place, list.place)
       else if (list.place === 'needs') assert.equal(needRows(s.spaces[s.at]).length, 0, 'Needs you has the first one open')
@@ -583,7 +583,7 @@ test('beside the lists the chat has the last column to itself, and every action 
   shows(tapTab(s, 'landings'), 'landings fc | nothing | chat fc')
   // Back has nowhere up to go. By a key it closes the ticket, and leaves the list.
   assert.equal(back(s), null)
-  shows(backByKey(s), 'board fc | nothing | chat fc')
+  shows(backByKey(s), 'board fc | chat fc')
   assert.equal(backByKey(backByKey(s)), null)
 })
 
@@ -613,7 +613,7 @@ test('crossing the size and back keeps what is opened and typed, and shows what 
 test('beside the chat, what a key does in the work is what was used last, with no touch on it', () => {
   const wide = () => besides(opens(2, { kept: { full: true, spaces: {} } }), true)
   for (const start of [wide(), used(wide(), true), used(tapTab(wide(), 'board'), true)]) for (const s of [tapTab(start, 'board'), tapTab(tapTab(start, 'landings'), 'board')]) {
-    shows(besides(s, false), 'board fc | nothing')
+    shows(besides(s, false), 'board fc')
     shows(fold(s), 'board fc')
     shows(turn(s, 1), 'board fc')
   }
@@ -621,7 +621,7 @@ test('beside the chat, what a key does in the work is what was used last, with n
   shows(besides(tapTab(wide(), 'needs'), false), 'needs fc | ticket t5 ask n1')
   const open = used(tapRow(tapTab(wide(), 'board'), ticket('t9')), true)
   assert.equal(shown(besides(showPart(open, 'changes'), false)).over, null)
-  shows(besides(closeOpen(open), false), 'board fc | nothing')
+  shows(besides(closeOpen(open), false), 'board fc')
 })
 
 test('no sequence of actions breaks a rule', () => {

@@ -27,7 +27,7 @@ Everything else is decided as recommended, and is yours to change.
 It opens at 1280 × 800, or as you left it. The sidebar has every workspace, with what its orchestrator
 is doing and how much needs you there. The one you are in is unfolded.
 
-**Large, such as 1440 points wide.** Four columns: sidebar, list 320, detail, chat 380. The rule is the room and not the
+**Large, such as 1440 points wide.** Four columns: sidebar, list 320 (400 in a larger window), detail, chat 380. The rule is the room and not the
 window's width: the chat is there when the sidebar, the list, a detail of 480 and a chat of 360 fit. With the sidebar at 232 that is
 from 1392. With a wider sidebar it takes a wider window, and with the sidebar hidden a narrower one will do. [The navigation's page](app-navigation.md#the-chats-own-column) has the whole rule.
 
@@ -48,6 +48,10 @@ from 1392. With a wider sidebar it takes a wider window, and with the sidebar hi
 ```
 
 **Medium, from 1100 until the chat fits.** Three columns. The chat opens over the list and detail, and closes to them as they were.
+
+**The Board with nothing opened** is a table in the room of both list and detail (ov-2357), at any of these sizes: dot, key, title, now, agent and
+age from 790 wide, without the agent from 670, and without "now" under that. A row is 24 high. A ticket opens over the right-hand columns: the list is
+then 320 or 400 wide with dot, key, title and age, and no row moves up or down.
 
 ```text
 ┌───────────────────┬───────────────────────┬──────────────────────────────┐
@@ -119,7 +123,8 @@ Every command is in it with its key, so Help's search finds it. What can't be do
   of the window until you sign in; signing out afterwards opens on Sign In, not the sample (ov-2302).
 - **The palette (⌘K)** finds workspaces, lists, the open workspace's tickets, agents, terminals and every menu command,
   each with its key. ↑ ↓ choose, Return goes, and ⇧⌘Return opens a new window.
-- **Lists.** The arrows show each item beside the list as you pass it.
+- **Lists.** The arrows show each item beside the list as you pass it. On the Board the first one opens over the table's right-hand
+  columns, and Esc, ⌘[ or the ticket's close button gives the table back where it was.
   Return moves into the item, and ⌥⌘← comes back.
 - **In a page,** Tab goes to the next link or button, starting from what is on show. The Page keys
   (Fn ↑ and Fn ↓) scroll by a screen, also while you type in a message box. ↑ ↓ scroll a little.

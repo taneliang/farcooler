@@ -46,7 +46,7 @@ export function material(colors: Palette, isDark: boolean, strong: boolean, wide
       monoSmall: { fontSize: 12, lineHeight: 16, fontFamily: 'monospace' },
     },
     radius: { control: 24, group: 12, sheet: 28, field: 4, box: 24, bubble: 20, code: 8 },
-    list: { row: 56, corner: 4, gap: 2, line: false },
+    list: { row: 56, corner: 4, gap: 2, line: false, table: 48 },
     primary: { fill: more ? ours.accentPressed : ours.accent, words: ours.onAccent },
     // Material's small button, as tall as a touch.
     answer: { height: 48, radius: 24, type: { fontSize: 14, lineHeight: 20, fontWeight: '500' } },

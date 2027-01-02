@@ -150,11 +150,14 @@ const level = async (page, what) => {
   assert.equal(titles.length, 2, `${what}: two titles at one height: ${JSON.stringify(all)}`)
   assert.deepEqual([titles[0].at, titles[0].style], [titles[1].at, titles[1].style], `${what}: the titles' style and line`)
 }
+/// Where the Board with nothing opened is a table over both columns (ov-2357): not on a fold that is bent.
+const tabled = (name, at) => at === 'board' && !SIZES[name].fold?.active
 /// The list's width: the layout's own while the display is flat, up to the fold while it is partly folded (ov-2272).
-const listed = async (page, name) => {
+const listed = async (page, name, table = false) => {
   if (!two(name)) return
-  const { width, height, fold } = SIZES[name]
+  const { width, height, fold, insets } = SIZES[name]
   const at = await box(page.getByTestId('column-list').filter({ visible: true }))
+  if (table) return assert.ok(Math.abs(at.x + at.width - width + (insets.right ?? 0)) <= 1 && await inOpen(page).count() === 0, `the table has the window: ${JSON.stringify(at)}`)
   if (fold?.active && fold.width > fold.height) return assert.ok(at.y >= fold.y + fold.height - 1, `the list is under the fold: ${at.y}`)
   const own = width < 744 ? 300 : width < 952 ? 320 : null
   if (fold?.active) assert.ok(Math.abs(at.x + at.width - fold.x) <= 1, `the list ends at the fold: ${at.x + at.width}`)
@@ -424,7 +427,7 @@ const nothing = name => test(`${name}: empty lists`, async () => {
     const words = await list.locator('[dir="auto"]').evaluateAll(all => all.filter(n => !n.closest('[data-testid="strip"]')).map(n => n.textContent).filter(text => /^(No|Nothing)\b.*\.$/.test(text)))
     assert.equal(words.length, 1, `${tab} says it is empty: ${words}`)
     await centered(page, list, words[0])
-    assert.equal(await page.getByTestId('nothing-opened').filter({ visible: true }).isVisible(), two(name), tab)
+    assert.equal(await page.getByTestId('nothing-opened').filter({ visible: true }).isVisible(), two(name) && (tab !== 'board' || !!SIZES[name].fold?.active), tab)
   }
   assert.deepEqual(errors, [])
   await context.close()
@@ -450,8 +453,8 @@ const pictures = (name, scheme) => test(`${name}, ${scheme}`, async () => {
     if (!before && at === 'needs') { if (two(name)) await answered(page); await wide(page) }
     // Needs you has its first question beside it, unasked.
     if (!before && two(name)) {
-      assert.equal(await page.getByTestId('nothing-opened').filter({ visible: true }).isVisible(), at !== 'needs', at)
-      await listed(page, name)
+      assert.equal(await page.getByTestId('nothing-opened').filter({ visible: true }).isVisible(), at !== 'needs' && !tabled(name, at), at)
+      await listed(page, name, tabled(name, at))
       if (at === 'needs') { await level(page, at); await margins(page, name) }
     }
     await row(page).tap()
@@ -475,6 +478,8 @@ const folding = (at, from) => test(`${at}: bending, flattening and folding from 
   await page.getByTestId(tab).tap()
   await row(page).tap()
   await shows(page).waitFor()
+  // The list has its width, which the Board's table gives up as a ticket opens (ov-2357).
+  await page.waitForTimeout(200)
   // The list is moved, and words are typed, before anything folds.
   const list = page.getByTestId('column-list').filter({ visible: true })
   const scrolled = () => list.evaluate(node => Math.max(0, ...[...node.querySelectorAll('*')].map(n => n.scrollTop)))

@@ -61,7 +61,7 @@ const WIDTHS = {
 const FOUR = MAC ? 1440 : 1300
 
 /// Always two parts, folded or not: which of them shows then is the system's to do.
-const APART = { columns: { list: 0, gap: 0, stack: null }, left: 0 }
+const APART = { columns: { list: 0, gap: 0, stack: null }, left: 0, width: 0 }
 
 /// What the columns did, for the report. `made` is how often each one's content was made: once, unless its state was lost.
 interface Seen { width: number; height: number; made: number; shows: boolean }

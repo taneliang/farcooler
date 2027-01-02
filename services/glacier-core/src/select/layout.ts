@@ -99,9 +99,11 @@ export function appLayoutOf(width: number, height: number, insets: Pick<Insets, 
 
 /// The chat's own column (ov-2273, docs/app-navigation.md): always the last, with nothing else in it. It is there wherever
 /// the navigation, a list, an item and a chat all have at least this, whatever the device. `most` is what the chat grows to.
-export const BESIDE = Object.freeze({ list: 320, item: 480, chat: 360, most: 380 } as const)
+export const BESIDE = Object.freeze({ list: 320, item: 480, chat: 360, most: 380, /** What the list has once the chat has its most, where that leaves the room. */ wide: 400 } as const)
 const BESIDE_RAIL: Layout = Object.freeze({ band: 'e', nav: 'rail', dock: null, tight: false, list: BESIDE.list })
 const BESIDE_FULL: Layout = Object.freeze({ ...BESIDE_RAIL, nav: 'full' })
+const BESIDE_RAIL_WIDE: Layout = Object.freeze({ ...BESIDE_RAIL, list: BESIDE.wide })
+const BESIDE_FULL_WIDE: Layout = Object.freeze({ ...BESIDE_FULL, list: BESIDE.wide })
 
 /// The layout with the chat beside the lists, and how wide the chat is; null where there is no room. `own` is the window's
 /// layout without it. The navigation folds to icons where that makes the room, but not a Mac's sidebar, which the person
@@ -112,7 +114,8 @@ export function besideOf(own: Layout, width: number, insets: Pick<Insets, 'left'
   const room = width - insets.left - insets.right - BESIDE.list - BESIDE.item - BESIDE.chat
   const full = nav !== null ? nav > NAV_WIDTH.rail : mac || room >= NAV_WIDTH.full
   const left = room - (nav !== null ? Math.max(NAV_WIDTH.rail, nav) : NAV_WIDTH[full ? 'full' : 'rail'])
-  return left < 0 ? null : { layout: full ? BESIDE_FULL : BESIDE_RAIL, chat: Math.min(BESIDE.most, BESIDE.chat + Math.floor(left)) }
+  const wide = left >= BESIDE.most - BESIDE.chat + BESIDE.wide - BESIDE.list
+  return left < 0 ? null : { layout: full ? wide ? BESIDE_FULL_WIDE : BESIDE_FULL : wide ? BESIDE_RAIL_WIDE : BESIDE_RAIL, chat: Math.min(BESIDE.most, BESIDE.chat + Math.floor(left)) }
 }
 
 /// The fold of a display that folds, in the window: the system's own reserved region (screens/fold.ts), with the margin
@@ -160,6 +163,26 @@ export const boardRowHeight = (narrow: boolean, touch: boolean): number => Math.
 
 /// Above this a ticket draws its Brief beside its Activity (ov-1751 §4).
 export const BRIEF_BESIDE_MIN = 1441
+
+/// The Board as a table (ov-2357, reports/ov-2318): the width of its list says which columns a row has, whatever the device.
+/// Each row also has its dot, its title and its age. A Mac's row is one line at any width. Under a finger a list beside
+/// what is opened from it has two: the title and, under it, the key and what the ticket does now (`said`), or a narrower
+/// one's title alone, on both (`wrap`).
+export interface BoardColumns { readonly key: boolean; readonly now: boolean; readonly agent: boolean; readonly two: 'said' | 'wrap' | null }
+const columnsOfBoard = (key: boolean, now: boolean, agent: boolean, two: BoardColumns['two'] = null): BoardColumns => Object.freeze({ key, now, agent, two })
+const WIDEST = columnsOfBoard(true, true, true), WIDE = columnsOfBoard(true, true, false), KEYED = columnsOfBoard(true, false, false), TITLED = columnsOfBoard(false, false, false)
+/// Each set of columns and the width of list it starts at: where the title, and what the ticket does now, still have a
+/// readable width beside the others.
+const BOARD_MAC: readonly (readonly [from: number, columns: BoardColumns])[] = Object.freeze([[790, WIDEST], [670, WIDE], [312, KEYED], [0, TITLED]] as const)
+const BOARD_TOUCH: readonly (readonly [from: number, columns: BoardColumns])[] = Object.freeze([
+  [890, WIDEST], [726, WIDE], [454, KEYED], [360, columnsOfBoard(false, false, false, 'said')], [0, columnsOfBoard(false, false, false, 'wrap')],
+] as const)
+
+/// `scale` is how much larger than usual the person's text is: the larger, the fewer columns.
+export function boardColumns(width: number, mac: boolean, scale = 1): BoardColumns {
+  const steps = mac ? BOARD_MAC : BOARD_TOUCH, room = width / Math.max(1, scale)
+  return (steps.find(([from]) => room >= from) ?? steps[steps.length - 1])[1]
+}
 
 /// How the sidebar is drawn: whole, or folded to icons (the tab bar replaces
 /// it on a phone).

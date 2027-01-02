@@ -15,7 +15,7 @@ import { THREAD_WORDS } from './thread-words'
 import type { TicketHarness } from './ticket-frame'
 
 /// The Board's words, as the core's `glacierBoardWords` says them.
-const BOARD_WORDS = { label: 'Tickets', tabs: 'Show', loading: 'Loading tickets', noMatchTitle: 'No matches', emptyTitle: { active: 'No tickets in play', backlog: 'No backlog', done: 'Nothing done yet' }, empty: { active: 'Nothing is waiting, running or queued.', backlog: 'The backlog is empty.', done: 'Nothing has landed yet.' } }
+const BOARD_WORDS = { label: 'Tickets', tabs: 'Show', loading: 'Loading tickets', noMatchTitle: 'No matches', emptyTitle: { active: 'No tickets in play', backlog: 'No backlog', done: 'Nothing done yet' }, empty: { active: 'Nothing is waiting, running or queued.', backlog: 'The backlog is empty.', done: 'Nothing has landed yet.' }, columns: { key: 'Ticket', title: 'Title', now: 'Now', agent: 'Agent', since: 'Since' } }
 
 const words: ShellWords = {
   sidebar: 'Workspace', page: 'Page', pane: 'Orchestrator', skip: 'Skip to the page',

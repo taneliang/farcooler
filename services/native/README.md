@@ -57,7 +57,8 @@ each box leaves only its own side's inset (`appLayoutOf`, `edgesOf`). On iOS the
 system's bars are in that column.
 
 From 620 wide the app has two columns (ov-2216): a tab's list, and beside it what was
-opened from it, or "Nothing opened". Each tab is still one stack, which
+opened from it, or "Nothing opened". The Board with nothing opened is a table over both (ov-2357), but not on a
+display that is partly folded. Each tab is still one stack, which
 `src/wiring/columns.tsx` draws as two of the system's. On a Mac and iPhone Duo from iOS 26 they are
 the columns of the system's split view (`src/wiring/split.tsx`, [ov-2285](../../reports/ov-2285/README.md)), which
 `split-plugin.js` has react-native-screens compiled with. An iPad keeps our own until a walk there
@@ -82,6 +83,7 @@ Changes is a web page, so it takes the phone's text size from `changes-text.css`
     node --no-warnings --import ./test/ts-resolve.mjs --experimental-transform-types scripts/nav-walk.mjs DIR [--look android]     every row of docs/app-navigation.md about one workspace, at each size
     node scripts/shell-shots.mjs DIR --out SHOTS     every width, light and dark, and turning the window
     node scripts/shell-shots.mjs DIR --out SHOTS --look android     the same in Material's look
+    node scripts/board-table.mjs DIR [--shots OUT]     the Board's table at each size: its columns, and that opening and closing a ticket moves no row
     node scripts/duo-shots.mjs DIR --out SHOTS     iPhone Duo's two columns, the fold, and folding with something open
     FC_TEST_BUILD=1 npx expo export --platform web --output-dir TEST && node scripts/slide-walk.mjs TEST     the chat opened and closed: no row drawn, nothing laid out (ov-2271), the strip still ([ov-2301](../../reports/ov-2301/README.md))
     node --test scripts/table-shots.mjs     a conversation's tables and other Markdown, at iPhone Duo's sizes (ov-2268)

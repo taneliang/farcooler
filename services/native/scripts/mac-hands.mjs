@@ -191,7 +191,8 @@ export async function hands({ launch, ask, call, until, sleep, fail, out, second
     if (!list) return ''
     const edge = edgeOf(held)
     const words = held.filter(line => line.role !== 'AXWindow' && line.frame?.[0] >= edge).flatMap(line => line.words)
-    return words.includes('nothing-opened') ? '' : words.map(word => word.replaceAll(AGES, '')).sort().join('|')
+    // With nothing opened the Board has the window (ov-2357), and to its right is at most the chat.
+    return !words.some(word => word === 'ticket-box') ? '' : words.map(word => word.replaceAll(AGES, '')).sort().join('|')
   }
   /// The read-only words of a page: a text view that is no message box.
   /// On show: a click on what is scrolled away, or is behind the message box, is a click on something else.

@@ -117,7 +117,7 @@ function useSideways(on: boolean, next: (step: 1 | -1) => void): { x: Animated.V
 /// and ours is at the side: there only the bar itself counts (`interface`), which is as tall as what the system has under it.
 export function DrawnStrip(props: StripProps): ReactNode {
   const t = useTheme(), sides = useContext(ColumnSides), card = useRef<ComponentRef<typeof View>>(null)
-  const strip = <View ref={card} testID="strip-card" collapsable={false} style={[styles.card, { marginHorizontal: t.edge, backgroundColor: t.bgCard, borderColor: t.border }]}><Strip {...props} card={card} /></View>
+  const strip = <View ref={card} testID="strip-card" collapsable={false} style={[styles.card, { marginHorizontal: t.edge, backgroundColor: t.bgCard, borderColor: t.border }, sides && styles.most]}><Strip {...props} card={card} /></View>
   if (Platform.OS === 'web') return strip
   return Platform.OS === 'ios' ? <SafeAreaView edges={{ bottom: true, left: !sides || sides.left, right: !sides || sides.right }} style={styles.own}>{strip}</SafeAreaView>
     : <SafeAreaView edges={FOOT} insetType="interface" style={styles.own}>{strip}</SafeAreaView>
@@ -137,7 +137,7 @@ export function ListStrip({ bottom, ...props }: StripProps & { bottom: number })
       {/* It takes the touches too: a row that is out of sight isn't opened by one. */}
       <View testID="strip-ground" style={[styles.ground, { backgroundColor: bgPanel }]} collapsable={false} />
       <SafeAreaView edges={SIDES} style={[styles.over, { bottom: bottom + STRIP.gap }]} pointerEvents="box-none">
-        <Glass testID="list-strip" style={[styles.glass, { marginHorizontal: edge }]}><Strip {...props} /></Glass>
+        <Glass testID="list-strip" style={[styles.glass, styles.most, { marginHorizontal: edge }]}><Strip {...props} /></Glass>
       </SafeAreaView>
     </View>
   )
@@ -145,6 +145,8 @@ export function ListStrip({ bottom, ...props }: StripProps & { bottom: number })
 const SIDES = { left: true, right: true }
 
 const styles = StyleSheet.create({
+  // Under a table it is no wider than a line of words is read at.
+  most: { maxWidth: 520 },
   foot: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   fade: { position: 'absolute', left: 0, right: 0, top: 0, height: STRIP.gap },
   ground: { position: 'absolute', left: 0, right: 0, top: STRIP.gap, bottom: 0 },

@@ -77,14 +77,14 @@ function window({ chatBeside, opened }) {
     '@react-navigation/native': {
       createNavigatorFactory: navigator => navigator, useIsFocused: () => true, StackRouter: {},
       useNavigationBuilder: () => ({
-        state: { index: 0, routes: [{ key: 'board', name: 'Board' }, ...(opened ? [{ key: 'ticket', name: 'Ticket' }] : [])] },
-        navigation: {}, describe() {}, descriptors: { board: { options: {} }, ticket: { options: {} } }, render: of => of,
+        state: { index: 0, routes: [{ key: 'landings', name: 'Landings' }, ...(opened ? [{ key: 'ticket', name: 'Ticket' }] : [])] },
+        navigation: {}, describe() {}, descriptors: { landings: { options: {} }, ticket: { options: {} } }, render: of => of,
       }),
     },
     '@react-navigation/native-stack': { NativeStackView: 'Pages' }, 'react-native': native, 'react-native-screens/experimental': { SafeAreaView: 'SafeAreaView' },
-    '../screens/column': { BesideList: Provider('BesideList'), ColumnSides: Provider('ColumnSides') }, '../screens/Connection': { Connected: 'Connected', SaidBeside: Provider('SaidBeside') },
-    '../screens/header': { marked: of => of, showsList: () => ({}) }, '../screens/kept-list': { ListTop: Provider('ListTop') }, '../screens/split': { SPLIT: true },
-    '../shared/icons': { SCREEN_ICONS: {}, TAB_ICONS: {} }, '../shared/theme': theme, './split': { SplitColumns: 'SplitColumns' }, './tab-names': { openedAt: routes => routes.length > 1 ? 1 : -1 },
+    '../screens/column': { BesideList: Provider('BesideList'), ColumnSides: Provider('ColumnSides'), ListRoom: Provider('ListRoom') }, '../screens/Connection': { Connected: 'Connected', SaidBeside: Provider('SaidBeside') },
+    '../screens/header': { headerStart: () => ({}), marked: of => of }, '../screens/kept-list': { ListTop: Provider('ListTop') }, '../screens/split': { SPLIT: true },
+    '@farcooler/glacier-core/select/navigation': { isTable: place => place === 'board' }, '../shared/icons': { SCREEN_ICONS: {}, TAB_ICONS: {} }, '../shared/theme': theme, './split': { SplitColumns: 'SplitColumns' }, './tab-names': { openedAt: routes => routes.length > 1 ? 1 : -1, PLACE_OF: { BoardTab: 'board', LandingsTab: 'landings' } },
   })
   // The shell's word to the columns, and where they are, as the two contexts would give them.
   columns.ColumnsHere.value = { columns: { list: 320, gap: 0, stack: null }, left: 0 }

@@ -72,7 +72,7 @@ const beside = (width, height, more = {}, insets = even) => {
 
 test('the chat has a column of its own in a large Mac window with its sidebar', () => {
   assert.deepEqual(beside(1440, 900, { mac: true }), ['full', 320, 508, 380])
-  assert.deepEqual(beside(1920, 1000, { mac: true }), ['full', 320, 988, 380])
+  assert.deepEqual(beside(1920, 1000, { mac: true }), ['full', 400, 908, 380])
   // The first that has room, and the one under it. A Mac's sidebar isn't folded to make some.
   assert.deepEqual(beside(1392, 900, { mac: true }), ['full', 320, 480, 360])
   for (const width of [480, 760, 1099, 1280, 1391]) assert.equal(beside(width, 900, { mac: true }), null, `${width}`)
@@ -85,7 +85,7 @@ test('the chat has a column of its own in a large Mac window with its sidebar', 
 test('the chat has a column of its own on a 13-inch iPad on its side, with its navigation folded to icons', () => {
   for (const width of [1376, 1366]) {
     const [nav, list, item, chat] = beside(width, 1032)
-    assert.deepEqual([nav, list, chat], ['rail', 320, 380])
+    assert.deepEqual([nav, list, chat], ['rail', 400, 380])
     assert.ok(item >= BESIDE.item)
     // The system's bar at the top takes nothing at the side, and its sidebar, opened, too much.
     assert.deepEqual(beside(width, 1032, { nav: 0 }), [nav, list, item, chat])
@@ -96,7 +96,7 @@ test('the chat has a column of its own on a 13-inch iPad on its side, with its n
 test('an Android tablet on its side has it too, by the same room', () => {
   for (const width of [1280, 1366]) {
     const [nav, list, item, chat] = beside(width, 800)
-    assert.deepEqual([nav, list, chat], ['rail', 320, 380])
+    assert.deepEqual([nav, list, chat], ['rail', width === 1280 ? 320 : 400, 380])
     assert.ok(item >= BESIDE.item)
   }
 })
@@ -116,7 +116,7 @@ test('wherever the chat has its column, every other has its least', () => {
     const found = beside(width, 900, { mac, nav })
     if (!found) { assert.ok(width < NAV_WIDTH.rail + 1160 || (nav ?? 0) + 1160 > width || (mac && nav === null && width < 1392), `${width}, ${mac}, ${nav}`); continue }
     const [, list, item, chat] = found
-    assert.ok(list === BESIDE.list && item >= BESIDE.item && chat >= BESIDE.chat && chat <= BESIDE.most, `${width}: ${found}`)
+    assert.ok([BESIDE.list, BESIDE.wide].includes(list) && item >= BESIDE.item && chat >= BESIDE.chat && chat <= BESIDE.most, `${width}: ${found}`)
   }
 })
 

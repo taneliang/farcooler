@@ -33,7 +33,7 @@ const other = { ...ticket(1, 'Draw the board', 'todo'), id: 'x1', workspace: 'x'
 runner.push({ kind: 'board', workspace: 'x' }, { group: { put: [{ id: 'todo', v: 1, title: 'Up next', tab: 'active', tabTitle: 'Active', order: 0 }] }, ticket: { put: [other] } } as Changes)
 runner.push({ kind: 'search', workspace: 'x' }, { found: { put: [other] } } as Changes)
 const glacier = nativeGlacier(runner)
-const words: BoardWords = { label: 'Tickets', tabs: 'Show', loading: 'Loading tickets', emptyTitle: {}, empty: {}, noMatchTitle: 'No matches', search: 'Search tickets', noMatch: 'No ticket has that.' }
+const words: BoardWords = { label: 'Tickets', tabs: 'Show', loading: 'Loading tickets', emptyTitle: {}, empty: {}, noMatchTitle: 'No matches', search: 'Search tickets', noMatch: 'No ticket has that.', columns: { key: 'Ticket', title: 'Title', now: 'Now', agent: 'Agent', since: 'Since' } }
 const nothing = (): void => {}
 
 const host = document.body.appendChild(document.createElement('div'))

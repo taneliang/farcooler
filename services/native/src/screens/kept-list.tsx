@@ -43,6 +43,12 @@
 ///   Landings stayed scrolled by what the system had moved them as their headers were laid out again, and at a hundred
 ///   milliseconds between scrolls not all of those are heard. So rest under a header is held as a row is (ov-2305).
 ///
+/// - A table gives its right-hand columns to what is opened from it, and its rows keep their height (`beside`, ov-2357). That
+///   is a new width the app itself asked for, and no row is to move: what the system scrolls until it is laid out is undone,
+///   and then the list is let go. Held for as long as a turn is, a wheel's first scroll beside the ticket was taken back.
+/// - Where every row is known, rows that are all drawn another height, as when a display folds from a table to a phone's rows,
+///   are a turn too, and the place is as far through its row as it was.
+///
 /// It finds out for itself whether it shows. Its size can't say: a browser gives a hidden list none, but React Native lays
 /// nothing out under `display: none`, so the list hears of no change, and once shown has the size it had.
 
@@ -65,6 +71,9 @@ const SETTLE_MS = 600
 /// How long after that, in a turn, a scroll is still not the person's unless they drag. One made without a finger, as by
 /// VoiceOver, is undone too meanwhile, so it is short.
 const CHECK_MS = 2000
+/// How long after the width that the app itself gave has come (`beside`): no row is another height, so only the system's own scroll
+/// is waited for.
+const GAVE_MS = 100
 /// How far from its start a list is still kept whole for a turn: every row before the one being read is made at once.
 const MOST_WHOLE = 300
 /// The rows that React Native makes first.
@@ -103,13 +112,15 @@ export interface KeptListProps extends Omit<FlatListProps<string>, 'data' | 'key
   /// Holds a list on show at its place as rows come or go before the one being read, and as this changes, which says how
   /// those are drawn. Undefined where nothing does. Not while it scrolls, and not as a row is opened or grows.
   steady?: unknown
+  /// What is opened from it is beside it. As this changes it has another width, and rows of the same height.
+  beside?: boolean
   /// As its height alone changes, it keeps its offset and not the row at its top.
   fromStart?: boolean
   /// Where a row is, as it is laid out. Not with `tops`.
   onRow?(line: string, place: { y: number; height: number }): void
 }
 
-export function KeptList({ ref, lines, row, before = 0, over = before, tops, steady, fromStart, onRow, onEndReached, onScroll, onScrollBeginDrag, onScrollEndDrag, onMomentumScrollBegin, onMomentumScrollEnd, onLayout, onContentSizeChange, ...rest }: KeptListProps): ReactNode {
+export function KeptList({ ref, lines, row, before = 0, over = before, tops, steady, beside, fromStart, onRow, onEndReached, onScroll, onScrollBeginDrag, onScrollEndDrag, onMomentumScrollBegin, onMomentumScrollEnd, onLayout, onContentSizeChange, ...rest }: KeptListProps): ReactNode {
   const list = useRef<FlatList<string>>(null)
   const drawn = useRef(new Map<string, Drawn>()).current
   const cells = useRef(new Map<string, { offsetTop: number }>()).current
@@ -120,7 +131,7 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
   kept.current = spot
   /// Where it was when it was last made, as in another workspace's place (ov-2246): taken for a place that a turn must keep.
   const [had] = useState(() => spot?.had() ?? null)
-  const now = useRef({ rows: null as unknown as Rows, covered, over, inverted: false, offset: null as number | null, total: 0, height: 0, width: 0, hidden: false, away: !shown, moving: false, was: { lines, steady }, stuck: [] as readonly number[], place: had && { line: had.line, through: had.into, into: 0, past: 0, lines: [had.line] } as Place | null, due: false, lately: [] as { until: number; place: Place | null }[], past: 0, wrap: null as number | null, holding: null as ReturnType<typeof setTimeout> | null, resting: !had, owed: false, turned: !!had, seeking: null as string | null, checking: null as ReturnType<typeof setTimeout> | null, frame: null as number | null, reading: null as ReturnType<typeof setTimeout> | null, onRow })
+  const now = useRef({ rows: null as unknown as Rows, covered, over, inverted: false, offset: null as number | null, total: 0, height: 0, width: 0, hidden: false, away: !shown, moving: false, was: { lines, steady, beside }, known: null as ReadonlyMap<string, number> | null, gave: -Infinity, stuck: [] as readonly number[], place: had && { line: had.line, through: had.into, into: 0, past: 0, lines: [had.line] } as Place | null, due: false, lately: [] as { until: number; place: Place | null }[], past: 0, wrap: null as number | null, holding: null as ReturnType<typeof setTimeout> | null, resting: !had, owed: false, turned: !!had, seeking: null as string | null, checking: null as ReturnType<typeof setTimeout> | null, frame: null as number | null, reading: null as ReturnType<typeof setTimeout> | null, onRow })
   /// Every row from the start to the ones in view stays made, from a turn until the person scrolls (ov-2176).
   const [whole, setWhole] = useState(!!had && !tops)
   /// As `due`, for what is drawn. Not for a place of `had`'s: a switch shows its first row at once.
@@ -195,7 +206,7 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
     at.holding = at.checking = at.frame = at.reading = null
   }, [at])
   useEffect(() => release, [release])
-  const hold = useCallback(() => {
+  const hold = useCallback((wait = SETTLE_MS) => {
     release()
     at.holding = setTimeout(() => {
       at.frame = requestAnimationFrame(() => {
@@ -205,13 +216,13 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
           settle()
           at.holding = at.frame = null
           // From a turn until the person scrolls.
-          if (at.turned) at.checking = setTimeout(() => {
+          if (at.turned && wait === SETTLE_MS) at.checking = setTimeout(() => {
             settle()
             at.checking = null
           }, CHECK_MS)
         })
       })
-    }, SETTLE_MS)
+    }, wait)
     settle()
   }, [at, release, settle])
   // eslint-disable-next-line react-hooks/exhaustive-deps -- once, as it is made
@@ -294,7 +305,11 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
   // Before the place is read again, and before the system says it scrolled, as where the list got shorter.
   useLayoutEffect(() => {
     const { was, place } = at
-    at.was = { lines, steady }
+    at.was = { lines, steady, beside }
+    if (beside !== was.beside && tops && !at.away && !at.hidden && (place || at.resting)) {
+      at.gave = performance.now()
+      hold()
+    }
     if (steady !== undefined && place && !at.away && !at.hidden && !at.moving && (steady !== was.steady || !sameBefore(place.line, was.lines, lines))) {
       if (steady !== was.steady) {
         at.turned = true
@@ -302,7 +317,15 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
       }
       hold()
     }
-  }, [at, lines, steady, hold, keepWhole])
+  }, [at, lines, steady, beside, !tops, hold, keepWhole])
+  // So are rows that are all another height than they were, by what is known of the one being read.
+  useLayoutEffect(() => {
+    const line = at.place?.line, was = line === undefined ? undefined : at.known?.get(line), is = line === undefined ? undefined : known?.get(line)
+    at.known = known ?? null
+    if (was === undefined || is === undefined || was === is || at.away || at.hidden) return
+    at.turned = true
+    hold()
+  }, [at, known, hold])
   // Not as what covers the ends changes: in a turn that comes before the list's new size, and the offset is still the old one's.
   useLayoutEffect(again, [again, lines, known])
   useImperativeHandle(ref, () => {
@@ -347,7 +370,9 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
       const taller = at.width !== 0 && height !== at.height
       const turned = at.hidden || (at.width !== 0 && width !== at.width) || (taller && !fromStart)
       if (width !== at.width) at.wrap = null
-      if (at.width && width !== at.width) {
+      // Its rows are as they were, and nothing is to be waited for but this.
+      const gave = performance.now() - at.gave < SETTLE_MS
+      if (at.width && width !== at.width && !gave) {
         stood()
         // What the system scrolled was kept as its place meanwhile.
         keep()
@@ -358,11 +383,11 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
       if (at.owed) toRest()
       // At rest too, under a header: a Mac's window made wider or taller left it scrolled, its first rows under the header (ov-2305).
       if (turned && (at.place || (at.resting && at.covered && !at.inverted)) && !at.away) {
-        at.turned ||= !at.place
-        hold()
+        at.turned ||= !at.place && !gave
+        hold(gave ? GAVE_MS : SETTLE_MS)
       }
       // As it is put back, its foot has moved, and the row at its top stays.
-      else if (taller && (at.holding || (at.due && !at.away))) hold()
+      else if (taller && (at.holding || (at.due && !at.away))) hold(gave ? GAVE_MS : SETTLE_MS)
       // The place is another row's now. Where the list got shorter at its end, the system has moved it there.
       else if (taller && !turned && at.offset !== null && !at.checking && !at.away) take(Math.min(at.offset, Math.max(0, at.total - height)))
     }
@@ -388,7 +413,7 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
         drawn.set(item, { width, height })
         // Rows go on being made for a while after a return, a few at a time: the place is held until the last of them.
         // One that wraps anew after that is the same turn, on a slow phone.
-        if (first && (at.holding || at.checking || (at.due && !at.away) || (was && at.turned && at.place && !at.away && !at.hidden))) hold()
+        if (first && (at.holding || at.checking || (at.due && !at.away) || (was && at.turned && at.place && !at.away && !at.hidden))) hold(performance.now() - at.gave < SETTLE_MS ? GAVE_MS : SETTLE_MS)
         else settle()
         // Rows of another width are a turn under way, which the list hears of after them: the place is still the one before it.
         at.wrap ??= width

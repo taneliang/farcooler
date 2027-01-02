@@ -83,6 +83,25 @@ export const agentOfTicket = (ticket: string | null, asked: string | null = null
   return best?.id ?? null
 }
 
+/// Who is at each ticket, by its id: the agent's name as the core has it, for the Board's column (ov-2357). An engine's step counts
+/// here. The newest that runs, else the newest that stopped. Every row of the Board asks, so it is worked out once for each
+/// change to the agents.
+export const agentNameOn = (ticket: string) => (state: State): string | undefined => {
+  const agents = state.server.agent.byId
+  let names = named.get(agents)
+  if (!names) {
+    const best = new Map<string, Entity<'agent'>>()
+    for (const agent of agents.values()) {
+      if (!agent.ticket || !agent.harness || agent.orchestrator || agent.shell) continue
+      const was = best.get(agent.ticket)
+      if (!was || (!agent.stopped === !was.stopped ? agent.id > was.id : !agent.stopped)) best.set(agent.ticket, agent)
+    }
+    named.set(agents, names = new Map([...best].map(([ticket, { harness }]) => [ticket, harness!])))
+  }
+  return names.get(ticket)
+}
+const named = new WeakMap<State['server']['agent']['byId'], ReadonlyMap<string, string>>()
+
 /// Whether the agents on `ticket` are read and up to date: until then, holding none says nothing about it.
 export const agentsRead = (ticket: string) => (state: State): boolean =>
   state.topics[topicKey({ kind: 'ticketAgents', ticket })]?.status === 'live'

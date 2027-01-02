@@ -20,7 +20,7 @@ import { HeaderHeightContext } from '@react-navigation/elements'
 import type { NativeStackHeaderItem, NativeStackNavigationOptions } from '@react-navigation/native-stack'
 import { useNavigation } from '@react-navigation/native'
 import { createContext, useContext, useEffect, useLayoutEffect, type ReactNode } from 'react'
-import { Platform, StyleSheet, View } from 'react-native'
+import { Platform, Pressable, StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-screens/experimental'
 
 import { TitleEdge } from '../../modules/fc-device/title-edge'
@@ -163,12 +163,25 @@ function menuItems(entries: readonly Choice[], onSelect: (id: string) => void): 
   }
   return items
 }
-/// What is opened has it at its header's start while the person has the list beside it hidden (wiring/columns.tsx): the
-/// split view's own button is in a bar that ours takes the place of.
-export const showsList = (title: string, onPress: () => void): NativeStackNavigationOptions => ({
-  unstable_headerLeftItems: () => [{ type: 'button', label: title, accessibilityLabel: title, identifier: 'show-list', icon: { type: 'sfSymbol', name: ICONS['panel-left'].ios }, onPress }],
+interface StartButton { of: IconName; title: string; id: string; onPress(): void }
+/// What is opened beside its list has these at its header's start (wiring/columns.tsx), where a page over its list has Back. One
+/// brings back a list that the person has hidden: the split view's own button is in a bar that ours takes the place of.
+/// The other closes what is opened from a table, which then has the room again: a finger has no Escape (ov-2357).
+export const headerStart = (buttons: readonly StartButton[]): NativeStackNavigationOptions => ({
+  headerLeft: IOS ? undefined : () => <View style={styles.start}>{buttons.map(button => <DrawnButton key={button.id} {...button} />)}</View>,
+  unstable_headerLeftItems: () => buttons.map(({ of, title, id, onPress }) => ({ type: 'button', label: title, accessibilityLabel: title, identifier: id, icon: { type: 'sfSymbol', name: ICONS[of].ios }, onPress })),
 })
 export const noHeaderButton: NativeStackNavigationOptions = { headerRight: undefined, unstable_headerRightItems: undefined }
+
+function DrawnButton({ of, title, id, onPress }: StartButton): ReactNode {
+  const t = useTheme()
+  return (
+    <Pressable testID={id} onPress={onPress} accessibilityRole="button" accessibilityLabel={title} android_ripple={t.ripple ? { color: t.ripple, borderless: true } : undefined}
+      style={({ pressed }) => [styles.button, { width: t.touch, height: t.touch }, pressed && !t.ripple && { opacity: 0.6 }]}>
+      <Icon of={of} like={{ fontSize: 20, color: t.text }} maxFontSizeMultiplier={1.3} />
+    </Pressable>
+  )
+}
 
 function DrawnMenu({ of, title, id, entries, onSelect }: HeaderMenu): ReactNode {
   const t = useTheme()
@@ -183,4 +196,4 @@ const TOP = { top: true }
 const BETWEEN = { top: true, bottom: true }
 const SIDES = { left: true, right: true }
 const NONE = { top: false }
-const styles = StyleSheet.create({ fill: { flex: 1 }, own: { flex: 0, zIndex: 1 }, end: { flexDirection: 'row', alignItems: 'center' }, button: { alignItems: 'center', justifyContent: 'center' } })
+const styles = StyleSheet.create({ fill: { flex: 1 }, own: { flex: 0, zIndex: 1 }, end: { flexDirection: 'row', alignItems: 'center' }, start: { flexDirection: 'row', marginRight: 8 }, button: { alignItems: 'center', justifyContent: 'center' } })

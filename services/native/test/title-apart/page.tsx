@@ -30,7 +30,7 @@ runner.push({ kind: 'board', workspace: 'w' }, {
   ticket: { put: Array.from({ length: 60 }, (_, n) => ({ id: `t${n}`, v: 1, key: `ov-${n}`, title: `Ticket ${n}`, group: 'todo', since: n, rank: n, workspace: 'w', glyph: 'todo', detail: 'To do' })) },
 } as Changes)
 const glacier = nativeGlacier(runner)
-const words: BoardWords = { label: 'Tickets', tabs: 'Show', loading: 'Loading tickets', emptyTitle: {}, empty: {}, noMatchTitle: 'No matches', search: 'Search tickets', noMatch: 'None.' }
+const words: BoardWords = { label: 'Tickets', tabs: 'Show', loading: 'Loading tickets', emptyTitle: {}, empty: {}, noMatchTitle: 'No matches', search: 'Search tickets', noMatch: 'None.', columns: { key: 'Ticket', title: 'Title', now: 'Now', agent: 'Agent', since: 'Since' } }
 const nothing = (): void => {}
 const age = (): string => '1d'
 

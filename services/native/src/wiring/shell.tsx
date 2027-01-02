@@ -85,7 +85,7 @@ export function Shell({ app, colors, pages, pageLayout, children, onReady, after
       : { x: 0, y: 0, width: width - side - edges.left - edges.right, height }, [room, insets, width, height, side, edges])
   const start = side + edges.left
   const columns = useMemo(() => layout.list === undefined ? null : columnsOf(layout.list, { left: start + inside.x, width: inside.width, height: inside.y + inside.height }, fold), [layout, start, inside, fold])
-  const here = useMemo(() => columns && { columns, left: inside.x }, [columns, inside])
+  const here = useMemo(() => columns && { columns, left: inside.x, width: inside.width, close: place.close }, [columns, inside, place.close])
   // Android has no system part for a bar at the side, and the web export none at all (nav.tsx).
   const ours = !SYSTEM_BAR || (Platform.OS !== 'ios' && layout.nav !== 'tabs')
   // Only iOS's tabs reach the window's foot, under its bar. The others end over the bar.

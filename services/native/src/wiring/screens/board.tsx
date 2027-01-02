@@ -1,9 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactElement } from 'react'
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactElement } from 'react'
 import type { SearchBarCommands } from 'react-native-screens'
 
 import { searches } from '@farcooler/glacier-core/select/navigation'
 import { age } from '../../age'
+import { MAC } from '../../mac/is'
 import { boardKit } from '../../screens/board-kit'
+import { ListRoom } from '../../screens/column'
 import { Connected } from '../../screens/Connection'
 import { useHeader } from '../../screens/header'
 import { keysHere } from '../../screens/keys-here'
@@ -80,7 +82,10 @@ function Searched({ app, had, keep, ...props }: Omit<ComponentProps<typeof Board
       textColor: t.text, hintTextColor: t.textMuted, headerIconColor: t.text,
     },
   }), [placeholder, t, field, setQuery]))
-  return <SpotAt app={app} list="board"><Board key={workspace} {...props} query={query} /></SpotAt>
+  // A table wherever there is room for two columns, and in a Mac's narrow window too (ov-2357).
+  const room = useContext(ListRoom), { width } = app.frame
+  const table = useMemo(() => room ?? (MAC ? { width, beside: false } : undefined), [room, MAC && width])
+  return <SpotAt app={app} list="board"><Board key={workspace} {...props} table={table} query={query} /></SpotAt>
 }
 
 export const boardScreen = (app: Wired): ReactElement => {

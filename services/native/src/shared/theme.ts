@@ -65,7 +65,7 @@ export interface Theme extends Record<Neutral, ColorValue> {
   }
   /// A group of rows (group.ts): the least a row is tall, the corner between two, the space between them, and whether a
   /// line parts them. iOS's rows are one inset card; Material's are cards of their own, close together.
-  list: { row: number; corner: number; gap: number; line: boolean; /** Over and under a row's words, where it isn't the usual. */ pad?: number }
+  list: { row: number; corner: number; gap: number; line: boolean; /** Over and under a row's words, where it isn't the usual. */ pad?: number; /** A row of a table, on one line or on two small ones (ov-2357). */ table: number }
   /// The window's one primary button: iOS's tinted one, Material's filled one.
   primary: { fill: ColorValue; words: ColorValue }
   /// A question's answer: the system's button of the usual size, no smaller than a finger's touch.
@@ -88,7 +88,7 @@ const web: Theme = {
   accent: none, accentPressed: none, accentText: none, accentSoft: none, onAccent: none, warn: none, onWarn: none, ok: none, okText: none, diffAdd: none, diffDel: none, scrim: none,
   type: { title: plain, bar: plain, heading: plain, body: plain, detail: plain, meta: plain, group: plain, small: plain, button: plain, mono: plain, monoSmall: plain },
   radius: { control: 0, group: 0, sheet: 0, field: 0, box: 0, bubble: 0, code: 0 },
-  list: { row: 0, corner: 0, gap: 0, line: false }, primary: { fill: none, words: none }, answer: { height: 0, radius: 0, type: plain }, message: { sendInside: false, send: 0, tail: 0 }, ripple: null,
+  list: { row: 0, corner: 0, gap: 0, line: false, table: 0 }, primary: { fill: none, words: none }, answer: { height: 0, radius: 0, type: plain }, message: { sendInside: false, send: 0, tail: 0 }, ripple: null,
   touch: 0, edge: space['4'],
 }
 export const useTheme = (): Theme => web

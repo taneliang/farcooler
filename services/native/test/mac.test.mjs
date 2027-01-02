@@ -220,7 +220,8 @@ if (what === 'size') writeFileSync(process.env.SHOWN + '.wide', String(wide))
 const shown = () => JSON.parse(readFileSync(process.env.SHOWN, 'utf8'))
 // The app's columns, as they should be: a sidebar of 220 that the list's column goes under, a list whose scroll bar is just short of its edge, and one that is
 // hidden when it is dragged shut. STUCK: the strip goes with a hidden list, the edge is never dragged wider, the sidebar never
-// comes back, one column has no Back, and a ticket made again is at its newest note, of 60.
+// comes back, one column has no Back, and a ticket made again is at its newest note, of 60. With nothing opened the Board's table has
+// the window, and a row is 24 high (ov-2357). STUCK: a ticket opened beside them moves the rows down.
 const kept = process.env.SHOWN + '.columns', stuck = !!process.env.STUCK
 const is = { wide: 320, two: true, note: 57, ...existsSync(kept) && JSON.parse(readFileSync(kept, 'utf8')) }
 const list = !is.chat && (is.two ? !is.hidden : !is.open), x = is.bare ? 0 : 220
@@ -241,7 +242,8 @@ if (what === 'drag') {
   else if (to < 130) is.hidden = true
   else if (past === 3 && !stuck) is.wide = Math.min(480, Math.max(260, to - past))
 }
-if (what === 'key' && width !== '38') is.bare = stuck || !is.bare
+if (what === 'key' && width === '53') is.open = false
+if (what === 'key' && !['38', '53'].includes(width)) is.bare = stuck || !is.bare
 if (what === 'key' && width === '38') {
   if (!existsSync(put)) { if (!process.env.STAYS) writeFileSync(put, '') }
   else if (!process.env.GONE) require('fs').rmSync(put)
@@ -255,13 +257,13 @@ if (what === 'click') {
 }
 writeFileSync(kept, JSON.stringify(is))
 if (what === 'texts') { for (const [i, text] of ['Note ' + (is.note - 1) + ': words', 'Note ' + is.note + ': words', 'Note · progress', 'Note ' + (is.note + 1) + ': words'].entries()) console.log(JSON.stringify({ text, top: -60 + 60 * i, height: 50, of: 300 })); process.exit() }
-if (what === 'where') { console.log(JSON.stringify({ frame: !on[width] ? null : width === 'column-list' ? [0, 0, x + is.wide, 700] : [x + 16, 100, is.wide - 32, 60] })); process.exit() }
+if (what === 'where') { console.log(JSON.stringify({ frame: !on[width] ? null : width === 'column-list' ? [0, 0, is.two && !is.open ? across : x + is.wide, 700] : [x + 16, 100, is.wide - 32, 60] })); process.exit() }
 const read = () => {
   const { screen, name, words } = shown(), at = (word, x, y = 700) => ({ role: 'AXGroup', words: [word], frame: [x, y, 40, 20] })
   const chat = beside ? [at('hide-beside', across - 60, 20), at('pane-box', across - 370), ...process.env.CROWDED ? [at('ticket:t-1960', across - 200, 300)] : []] : []
   // The Board's title, search field and a row on one edge, and an opened ticket's title over its line. SKEW: the field is 8 off.
   const line = (word, x, y, w, h = 20) => ({ role: 'AXStaticText', words: [word], frame: [x, y, w, h] })
-  const edges = screen === 'board' ? [line('Board', 236, 40, 60), line('Search tickets', process.env.SKEW ? 228 : 236, 70, 288, 28), line('ticket:t-1960', 236, 120, 288, 50)]
+  const edges = screen === 'board' ? [line('Board', 236, 40, 60), line('Search tickets', process.env.SKEW ? 228 : 236, 70, 288, 28), ...list ? Array.from({ length: 10 }, (_, i) => line('ticket:t-' + (1960 - i), 236, 120 + 24 * i + (stuck && is.open ? 7 : 0), 288, 24)) : []]
     : screen === 'needs' && words.includes('Board: keep the tab across a reload') ? [line('Board: keep the tab across a reload', 556, 20, 300), line('ov-1960 · filed 38m ago', 556, 60, 200)] : []
   return [...edges, { role: 'AXWindow', words: ['SceneWindow', beside && screen === 'orchestrator' ? 'Needs you' : name], frame: [0, 0, across, 900] },
     { role: 'AXGroup', words: words.filter(word => !beside || word !== 'strip-ask'), frame: [0, 40, 300, 600] }, ...chat]
@@ -369,7 +371,9 @@ test('the columns are dragged, hidden and narrowed, and a person who would be st
   assert.match(good.said, /the edge, held 3 points past the list's column, made it 60 points wider/)
   assert.match(good.said, /dragged shut, the list is hidden/)
   assert.equal(readFileSync(join(good.out, 'wrong.txt'), 'utf8'), '')
-  assert.equal(taken(good.out), 24)
+  assert.match(good.said, /the Board's list is 1280 wide with nothing opened, and 540 beside a ticket/)
+  assert.equal(taken(good.out), 26)
+  assert.match(stuck.said, /FAILED: columns, a ticket opened: 10 of 10 rows moved: ticket:t-1960 from 120, 24 to 127, 24/)
   for (const when of ['the sidebar hidden', 'the sidebar back', 'the list wider', 'the list narrower', '760 wide', '700 wide', '1280 wide', '600 wide']) assert.ok(good.said.includes(`columns: ${when}, the ticket is read from note 48, and was from 48`), when)
   assert.doesNotMatch(good.said, /the ticket's list:/)
   assert.match(stuck.said, /columns: .*, the ticket's list:\ncolumns: {3}12 ms, scrolled, y 0, by the system or a wheel\n/)

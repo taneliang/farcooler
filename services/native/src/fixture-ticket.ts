@@ -48,12 +48,12 @@ export function ticketPages(now: number, long = false): { id: string; page: obje
 }
 
 export function builderAgent(): object {
-  return { id: 'a-builder', v: 1, terminal: BUILDER, label: 'Claude · Opus', glyph: 'ask', rank: 1, ticket: WORKED, workspace: WORKSPACE, doing: 'Asks to run a command', calmDoing: 'Building · step 3 of 4', progress: 0.6 }
+  return { id: 'a-builder', v: 1, terminal: BUILDER, label: 'Claude · Opus', harness: 'Claude · Opus', glyph: 'ask', rank: 1, ticket: WORKED, workspace: WORKSPACE, doing: 'Asks to run a command', calmDoing: 'Building · step 3 of 4', progress: 0.6 }
 }
 
 /// A second one, at work while nothing waits on the owner (runner.ts).
 export function reviewerAgent(): object {
-  return { id: 'a-reviewer', v: 1, terminal: 'reviewer-1', label: 'Codex · GPT-5', glyph: 'run', rank: 2, ticket: 't-1944', workspace: WORKSPACE, doing: 'Reviewing · step 4 of 4', progress: 0.9 }
+  return { id: 'a-reviewer', v: 1, terminal: 'reviewer-1', label: 'Codex · GPT-5', harness: 'Codex · GPT-5', glyph: 'run', rank: 2, ticket: 't-1944', workspace: WORKSPACE, doing: 'Reviewing · step 4 of 4', progress: 0.9 }
 }
 
 export function builderThread(now: number): object[] {

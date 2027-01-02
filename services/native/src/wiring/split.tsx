@@ -4,7 +4,11 @@
 /// With one column everything is in the list's, as on a phone: the system's Back and its swipe are that stack's own, and
 /// the other column is empty and out of sight. The split view's own swipe, which brings a hidden list, is off then, so that a swipe
 /// from the edge is Back's alone. So folding makes nothing of the list again. How many columns there are is
-/// `appLayoutOf`'s to say, and SplitColumn.swift has UIKit follow it.
+/// the app's to say (`appLayoutOf`), and SplitColumn.swift has UIKit follow it.
+///
+/// A table (ov-2357) is that one column too, in a window with room for two. UIKit's own way to show one column of two is to
+/// hide the list, and a list and a table in different columns would be two lists, with two places. So opening a ticket is
+/// what unfolding a display is here, and the table that gives way is the list that stays.
 
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { StyleSheet, View } from 'react-native'
@@ -15,8 +19,6 @@ import { windowLog } from '../screens/list-log'
 
 /// The least and the most that a list is dragged to. What is opened keeps a phone's narrowest page.
 const LEAST = 260, MOST = 480, REST = 280
-/// What a list opens at: docs/mac-app.md's. An iPhone Duo upright has less room, and says so.
-const WIDE = 320
 
 export interface Shown { show(): void }
 
@@ -40,7 +42,7 @@ export function SplitColumns({ two, width, fold, foot, alone, list, open, onHidd
   const host = useRef<SplitHostCommands>(null)
   useEffect(() => { shown.current = { show: () => host.current?.show('primary') }; return () => { shown.current = null } }, [shown])
   const metrics = useMemo(() => fold ? { minimumPrimaryColumnWidth: width, preferredPrimaryColumnWidthOrFraction: width, maximumPrimaryColumnWidth: width, minimumSecondaryColumnWidth: REST }
-    : { minimumPrimaryColumnWidth: LEAST, preferredPrimaryColumnWidthOrFraction: Math.min(WIDE, width), maximumPrimaryColumnWidth: MOST, minimumSecondaryColumnWidth: REST }, [fold, width])
+    : { minimumPrimaryColumnWidth: LEAST, preferredPrimaryColumnWidthOrFraction: width, maximumPrimaryColumnWidth: MOST, minimumSecondaryColumnWidth: REST }, [fold, width])
   const changed = useCallback(({ nativeEvent: { nextDisplayMode } }: { nativeEvent: { nextDisplayMode: string } }) => onHidden(nextDisplayMode === 'secondaryOnly'), [onHidden])
   return (
     <View style={styles.fill} collapsable={false}>

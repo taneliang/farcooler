@@ -147,7 +147,7 @@ test('the walks open the Board\'s first row, by the name the app gives it', () =
   assert.equal(ROW, `ticket:${boardRead(0).summaries[0].id}`)
   const swift = readFileSync(join(app, 'scripts/ios-frame/FrameTests.swift'), 'utf8')
   assert.ok(swift.includes(`let row = "${ROW}"`))
-  assert.match(readFileSync(join(app, 'src/shared/Board.tsx'), 'utf8'), /<Pressable testID=\{line\} onPress=\{open\}/)
+  assert.match(readFileSync(join(app, 'src/shared/Board.tsx'), 'utf8'), /<Pressable testID=\{`ticket:\$\{ticket\.id\}`\} onPress=\{open\}/)
   // What the script wants seen is what the UI test calls its steps.
   for (const [step] of SPLIT_SEEN) assert.ok(swift.includes(`"${step}")`), step)
 })

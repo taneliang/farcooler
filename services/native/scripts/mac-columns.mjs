@@ -3,14 +3,15 @@
 //
 // It fails where a person would be stuck: no way to the chat or back to a list that is hidden, a sidebar that doesn't come back, a ticket gone as the
 // window narrows or widens, or read from another note once the window, the sidebar or the list's edge has changed its width (ov-2335),
-// no way back to the list there, or an edge that can't be dragged.
+// no way back to the list there, or an edge that can't be dragged. And where a ticket opened over the Board's table, or closed
+// again, moves a row up or down, or the table doesn't have the window (ov-2357).
 
 import { join } from 'node:path'
 
 import { columnFaults, columnToggles } from './mac-chat.mjs'
 import { ROW } from './split-mac.mjs'
 
-const S = 1 // the key's virtual code
+const S = 1, ESCAPE = 53 // the keys' virtual codes
 const FADED = 20 // what of the Activity's top is faded (src/screens/faded.tsx)
 const MOST = 80 // of the list's lines printed after a step: half from its start, half from its end
 const COLUMN = 'column-list', SHOW = 'Show the list', ASK = 'strip-ask', BACK = ['BackButton', 'Back']
@@ -20,6 +21,15 @@ const PARTS = { list: [ROW, 'the list'], column: [COLUMN, 'the list\'s column'],
 /// Where the mouse takes an edge isn't said. It took it 16 past a row, which is the column's end (run 53034492277). Short of
 /// that is the list's scroll bar, so those are last.
 const PAST = [0, 1, 2, 3, 4, 6, 8, -1, -2]
+
+/// What is wrong with the Board's rows, each `[top, height]` by its id, after a ticket opened or closed beside them.
+export function rowFaults(before, after, height = 24) {
+  const both = Object.keys(before).filter(id => after[id])
+  if (both.length < 8) return [`only ${both.length} rows are on show both times`]
+  const moved = both.filter(id => [0, 1].some(i => Math.abs(before[id][i] - after[id][i]) > 1)), tall = both.filter(id => Math.abs(after[id][1] - height) > 1)
+  return [...moved.length ? [`${moved.length} of ${both.length} rows moved: ${moved.slice(0, 3).map(id => `${id} from ${before[id].join(', ')} to ${after[id].join(', ')}`).join('; ')}`] : [],
+    ...tall.length ? [`${tall.length} of ${both.length} rows are not ${height} high: ${tall.slice(0, 3).map(id => `${id} is ${after[id][1]}`).join('; ')}`] : []]
+}
 
 export async function columns({ launch, ask, call, until, sleep, settle, hand, fail, out }) {
   let pid, shape, notes, count = 0, edge = 0, heard = 0
@@ -66,9 +76,21 @@ export async function columns({ launch, ask, call, until, sleep, settle, hand, f
   }
   const click = name => () => ask('click', pid, name)
 
+  /// The Board's rows that are on show: the top and the height of each.
+  const rows = () => Object.fromEntries(ask('read', pid).flatMap(({ words, frame }) => { const id = words.find(word => /^ticket:/.test(word)); return id && frame ? [[id, [frame[1], frame[3]]]] : [] }))
+  const level = (before, when) => { for (const fault of rowFaults(before, rows())) fail(`columns, ${when}: ${fault}`) }
+
   await open()
   await step('1280 wide', () => size(1280, 832), { list: true, strip: true })
+  const table = rows(), full = where(COLUMN)?.[2]
   await step('a ticket opened', click(ROW), { list: true, ticket: true, strip: true })
+  level(table, 'a ticket opened')
+  const given = where(COLUMN)?.[2]
+  console.log(`columns: the Board's list is ${full} wide with nothing opened, and ${given} beside a ticket`)
+  if (!(full > given + 200)) fail(`columns, a ticket opened: the table was ${full} wide, and beside a ticket the list is ${given}`)
+  await step('the ticket closed', () => ask('key', pid, ESCAPE), { list: true, ticket: false, strip: true })
+  level(table, 'the ticket closed')
+  await step('the ticket opened again', click(ROW), { list: true, ticket: true, strip: true })
   // The mouse can take a scroll bar for the edge, and then the row is gone and the list is as wide as it was. So it goes by the column.
   const dragged = async (from, to) => { ask('drag', pid, from, 400, to); await sleep(settle); return where(COLUMN) }
   await step('the edge of the list dragged', async () => {

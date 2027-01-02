@@ -23,7 +23,7 @@ export const apple = (glass: boolean, mono: string): Look => ({
     monoSmall: { fontSize: 12, lineHeight: 16, fontFamily: mono },
   },
   radius: { control: glass ? 22 : 12, group: glass ? 26 : 10, sheet: glass ? 34 : 14, field: 12, box: 22, bubble: 18, code: 10 },
-  list: { row: glass ? 52 : 44, corner: 0, gap: 0, line: true },
+  list: { row: glass ? 52 : 44, corner: 0, gap: 0, line: true, table: 44 },
   // A capsule from iOS 26.
   answer: { height: 44, radius: glass ? 22 : 12, type: { fontSize: 17, lineHeight: 22, fontWeight: '600' } },
   message: { sendInside: true, send: 36, tail: 18 },
@@ -49,7 +49,7 @@ export const mac = (mono: string): Look => ({
     monoSmall: { fontSize: 11, lineHeight: 14, fontFamily: mono },
   },
   radius: { control: 16, group: 12, sheet: 24, field: 8, box: 16, bubble: 14, code: 8 },
-  list: { row: 28, corner: 0, gap: 0, line: true, pad: space['1'] },
+  list: { row: 28, corner: 0, gap: 0, line: true, pad: space['1'], table: 24 },
   answer: { height: 32, radius: 16, type: { fontSize: 13, lineHeight: 16, fontWeight: '600' } },
   message: { sendInside: true, send: 28, tail: 14 },
   ripple: null,

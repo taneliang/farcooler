@@ -24,7 +24,11 @@ ticket opens that ticket's page.
 2. With room for two columns, Workspaces is beside the chat, and a list is
    beside what was opened from it. With one column, one of them shows.
 3. The second column holds an item of the list at its left: in Needs you the first
-   one, if you opened none. Otherwise it says "Nothing opened", and what to choose in the list. The orchestrator never
+   one, if you opened none. The Board with nothing opened is a table over both columns (ov-2357): a dot, the key, the title, what
+   happens now, the agent and the age, as far as there is room. A ticket opens over its right-hand columns. No row moves up or
+   down, the names of the columns stay, and a row has one height: 24 on a Mac, 44 on iPad and iPhone Duo, 48 on Android.
+   Closed, by the button at the ticket's start, Esc or ⌘[, the table is back at the same place. Only on a display that is partly folded, where nothing may lie on
+   the fold, do the Board's columns stay apart. Landings and Home say "Nothing opened", and what to choose in the list. The orchestrator never
    takes that column, and is no tab. With room for three, [it has the last column](#the-chats-own-column) to itself.
    Empty, nothing opened and failed are one part (`shared/Nothing.tsx`). A lost connection is one card, said once in a
    window (ov-2345): by the list, where one is beside what was opened or the chat. With the list hidden, by the chat in
@@ -44,7 +48,7 @@ ticket opens that ticket's page.
    A gesture or a long press is never the only way.
 
 The first column, a list or Workspaces, has a list's own width, and the second has
-the rest. Only a display that is partly folded moves that edge: the columns then
+the rest. The Board with nothing opened has both. Only a display that is partly folded moves that edge: the columns then
 part at the fold, or stack one over the other as a laptop does. An iPad and an
 Android foldable always have the list's own width.
 
@@ -52,7 +56,8 @@ Android foldable always have the list's own width.
 
 In a large window the chat is beside the list and the item, always last and with nothing else in its column. The
 rule is the room, not the device: what the navigation takes, a list of 320, an item of at least 480 and
-a chat of at least 360 all have to fit. The chat grows to 380, and the item has the rest.
+a chat of at least 360 all have to fit. The chat grows to 380. The list is 400 where the item keeps its 480 beside it, and the item has
+the rest.
 
 | Window | Navigation | The chat |
 | --- | --- | --- |
@@ -104,7 +109,7 @@ Where the chat has its own column, the two-column side holds, but for what is sa
 | **Full screen** (button or swipe) | There is none | The chat alone, from now on. Again, or Back: Workspaces is beside it |
 | **The chat's arrow** (none beside Workspaces or the lists) | Workspaces. From the chat over the lists too | Workspaces beside the same chat, and full screen is off |
 | **The chat's button** | With something needing you, the Needs you list. Else the list or item you left; at first, Needs you | Needs you or that list, and its item beside it |
-| **A row** | Its page, over the list | Its page, beside the list |
+| **A row** | Its page, over the list | Its page, beside the list. On the Board, over the table's right-hand columns |
 | **A tab** | That list, or the item you left open in it | That list and its item |
 | **The same tab** | The list, at its top | The list goes to its top. The item stays |
 | **A link** (in a chat or on a page) | The thing's page in its workspace, over its own list. An orchestrator's opens that chat | Its own list, with the page beside it. An orchestrator's opens that chat |

@@ -587,7 +587,7 @@ const reading = page => page.evaluate(() => {
 })
 /// The chat's own column (ov-2273): the navigation's width, the list's, the item's and the chat's, or null where it is over the lists.
 const BESIDE = [
-  ['a large window with its sidebar', 1440, 900, [232, 320, 508, 380]], ['a 13-inch iPad on its side', 1376, 1032, [72, 320, 604, 380]], ['the older 13-inch on its side', 1366, 1024, [72, 320, 594, 380]],
+  ['a large window with its sidebar', 1440, 900, [232, 320, 508, 380]], ['a 13-inch iPad on its side', 1376, 1032, [72, 400, 524, 380]], ['the older 13-inch on its side', 1366, 1024, [72, 400, 514, 380]],
   ['a 13-inch iPad upright', 1032, 1376, null], ['an 11-inch iPad on its side', 1210, 834, null], ['an 11-inch iPad upright', 834, 1210, null], ['a 13-inch iPad sharing its screen', 683, 1032, null], ['iPhone Duo on its side', 951, 669, null], ['iPhone Duo upright', 669, 951, null],
 ]
 const beside = async colorScheme => {
@@ -753,14 +753,13 @@ const board = () => test("the Board keeps its tab and its list at each width", a
   const { tab } = await read()
   assert.ok(tab && tab !== first.tab, `another tab shows: ${tab}`)
   await list.evaluate(node => { window.__board = node })
-  // Two lines of a title, in each system's own size.
-  const tall = look === 'android' ? 64 : 60
-  const phone = { row: tall, id: false, tab, same: true }
-  assert.deepEqual(await read(), phone, '744: beside what is opened the list is a phone wide')
+  // With one column a row has two lines of a title, in each system's own size. With two it is a table's, with its key (ov-2357).
+  const phone = { row: look === 'android' ? 64 : 60, id: false, tab, same: true }, table = { row: look === 'android' ? 48 : 44, id: true, tab, same: true }
+  assert.deepEqual(await read(), table, '744: with nothing opened it is a table')
   for (const [width, height] of [[1133, 744], [744, 1133], [1024, 1366], [390, 844]]) {
     await page.setViewportSize({ width, height })
     await page.waitForTimeout(500)
-    assert.deepEqual(await read(), phone, `${width} x ${height}`)
+    assert.deepEqual(await read(), width === 390 ? phone : table, `${width} x ${height}`)
   }
   // Gone to another screen and back, the tab is where it was; the first tab's heads stick.
   await page.getByTestId('nav-Needs').tap()

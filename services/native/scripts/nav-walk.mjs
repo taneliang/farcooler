@@ -263,7 +263,9 @@ class App {
     if (beside) same([want.menu ? whose : is.whose, is.goes, is.button], [whose, 'menu', null], `whose it is, the menu of the others, and no way to the lists: ${all}`)
     // Under the strip's menu they are as they were, and out of reach.
     if (want.menu) return same(is.picks, [Object.values(NAMES), whose], all)
-    const [first, second] = want.columns
+    // The chat's own column is no page. Beside it, or alone, the Board with nothing opened has all the rest (ov-2357).
+    // Not on a display that is partly folded, whose columns stay parted at the fold.
+    const [first, page] = want.columns.filter(({ kind }) => kind !== 'chat'), second = page ?? (this.two && first.place === 'board' && SIZES[this.name].fold?.active ? { kind: 'nothing' } : undefined)
     same(!!is.open, !!second, all)
     this.list(first, is.list, all)
     if (second) this.page_(second, is.open, all)

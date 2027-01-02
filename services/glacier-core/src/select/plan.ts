@@ -14,6 +14,13 @@ export const idOfLine = (line: PlanLine): string => line.slice(line.indexOf(':')
 export const sectionOf = (id: string) => (state: State): Entity<'planSection'> | undefined => state.server.planSection.byId.get(id)
 export const planRowOf = (id: string) => (state: State): Entity<'planRow'> | undefined => state.server.planRow.byId.get(id)
 
+/// What a ticket's row on the Board says it does now, and how far its run is (ov-2357): the Plan's own line for it, whose id is
+/// the ticket's. Undefined for one that the Plan hasn't sent, as one far down its line.
+export const nowOf = (ticket: string) => (state: State): Entity<'planRow'> | undefined => {
+  const row = state.server.planRow.byId.get(ticket)
+  return row?.task === ticket ? row : undefined
+}
+
 const sectionsOf = (state: State, workspace: string): Entity<'planSection'>[] =>
   // A workspace left a moment ago keeps its topic open a while (sync's `linger`).
   [...state.server.planSection.byId.values()].filter(section => section.workspace === workspace).sort((a, b) => a.order - b.order)

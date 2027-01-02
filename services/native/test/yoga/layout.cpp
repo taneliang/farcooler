@@ -69,6 +69,7 @@ int main(int argc, char** argv) {
       else if (name == "flexGrow") YGNodeStyleSetFlexGrow(box, n);
       else if (name == "width") YGNodeStyleSetWidth(box, n);
       else if (name == "height") YGNodeStyleSetHeight(box, n);
+      else if (name == "maxWidth") YGNodeStyleSetMaxWidth(box, n);
       else if (name == "minHeight") YGNodeStyleSetMinHeight(box, n);
       else if (name == "maxHeight") YGNodeStyleSetMaxHeight(box, n);
       else if (name == "top") YGNodeStyleSetPosition(box, YGEdgeTop, n);

@@ -208,6 +208,9 @@ export const openIn = (s: Nav, place: Place): Open | null => {
   return s.columns === 2 || open?.chosen ? open : null
 }
 
+/// The lists that fill both columns while nothing is opened from them.
+export const isTable = (place: Place): boolean => place === 'board'
+
 export function shown(s: Nav): Shown {
   const level = levelOf(s), space = here(s)
   // In a list's level an arrow only undoes a step: from what one column has over its list. At a list the strip is the way
@@ -223,7 +226,9 @@ export function shown(s: Nav): Shown {
   const workspace = s.at!, { place } = space!, open = openOn(s), its = open && pageOf(open)
   const page: Column = open && its ? { kind: 'page', workspace, place, item: open.item, page: its, gone: open.gone && its.kind === open.item.kind } : { kind: 'nothing' }
   if (s.columns === 1) return { ...rest, columns: [open ? page : { kind: 'list', workspace, place, chosen: null }] }
-  return { ...rest, columns: [{ kind: 'list', workspace, place, chosen: open?.item ?? null }, page, ...(s.beside ? [{ kind: 'chat', workspace } as const] : [])] }
+  // With nothing opened the Board is a table over both columns (ov-2357).
+  const table = !open && isTable(place)
+  return { ...rest, columns: [{ kind: 'list', workspace, place, chosen: open?.item ?? null }, ...(table ? [] : [page]), ...(s.beside ? [{ kind: 'chat', workspace } as const] : [])] }
 }
 
 // Changing it.

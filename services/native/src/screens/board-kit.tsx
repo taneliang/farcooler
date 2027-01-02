@@ -49,22 +49,17 @@ function List(props: BoardListProps): ReactNode {
   // How tall what is over the rows is, which every row's place counts from.
   const [above, setAbove] = useState(0)
   // A search's results have no tabs over them, so the space they left is the list's own, as other lists have.
-  const padded = props.tab?.startsWith('search ') ? ABOVE : 0
+  const padded = props.tab?.startsWith('search ') && !head ? ABOVE : 0
   // Every height is known, so nothing is measured: a jump down a long board draws where it lands.
-  // Not on a Mac (ov-2305): a row is as tall as its words, as in the other lists, so it is measured as theirs are.
-  const measured = t.list.pad !== undefined
   const before = head ? above : padded
   const tops = useMemo(() => {
-    if (measured) return undefined
     const at = [before]
     for (const line of lines) at.push(at[at.length - 1] + (line.startsWith('head:') ? headHeight : props.rowHeight))
     return at
-  }, [measured, lines, headHeight, props.rowHeight, before])
-  // How tall the list's content is, where it isn't known from `tops`.
-  const total = useRef(0)
+  }, [lines, headHeight, props.rowHeight, before])
   // React Native counts what is over the rows as the list's first cell.
   const stuck = useMemo(() => head ? heads.map(at => at + 1) : heads as number[], [heads, !head])
-  const near = useNearEnd(useCallback(() => tops ? tops[lines.length] : total.current, [tops, lines]), lines, onNearEnd, nextPage)
+  const near = useNearEnd(useCallback(() => tops[lines.length], [tops, lines]), lines, onNearEnd, nextPage)
   // A taller list keeps fewer views of rows, so the rows made at once stay few (list-window.ts).
   const [height, setHeight] = useState(0)
   const views = viewsFor(height, Math.min(props.rowHeight, headHeight))
@@ -72,12 +67,12 @@ function List(props: BoardListProps): ReactNode {
   const list = useRef<KeptListHandle>(null)
   const cursor = useListKeys({ keys: lines, selectable: line => line.startsWith('ticket:'), open: props.onOpen, reveal: line => list.current?.reveal(line) })
   const drawn = useCallback((index: number) => {
-    const height = tops ? tops[index + 1] - tops[index] : undefined
-    if (lines[index].startsWith('head:')) return <View style={{ height: height ?? headHeight }}>{row(index, false)}</View>
+    const height = tops[index + 1] - tops[index]
+    if (lines[index].startsWith('head:')) return <View style={{ height }}>{row(index, false)}</View>
     const last = lines[index + 1]?.startsWith('head:') ?? true
     const under = lineUnder(t, last)
-    return <View style={[partOf(t, index === 0 || lines[index - 1].startsWith('head:'), last), height !== undefined && { height: height - (last ? 0 : t.list.gap) }]}>{row(index, lines[index] === cursor)}{under && <View style={under} />}</View>
-  }, [tops, headHeight, row, lines, t, cursor])
+    return <View style={[partOf(t, index === 0 || lines[index - 1].startsWith('head:'), last), { height: height - (last ? 0 : t.list.gap) }]}>{row(index, lines[index] === cursor)}{under && <View style={under} />}</View>
+  }, [tops, row, lines, t, cursor])
   // Another tab's rows, with this list kept: from their top, unless the tabs are in view, as they are when one is pressed.
   // So are another search's results.
   const covered = useRef(0)
@@ -85,9 +80,8 @@ function List(props: BoardListProps): ReactNode {
   const { scrolled } = near
   useEffect(() => { if ((head || props.tab?.startsWith('search ')) && scrolled() > 0) list.current?.goTo(-covered.current) }, [props.tab])
   return (
-    <KeptList ref={list} testID="board-list" style={styles.list} contentContainerStyle={padded ? styles.results : undefined} lines={lines} row={drawn} tops={tops} before={before} stickyHeaderIndices={STICKS ? stuck : undefined}
+    <KeptList ref={list} testID="board-list" style={styles.list} contentContainerStyle={padded ? styles.results : undefined} lines={lines} row={drawn} tops={tops} beside={props.beside} before={before} stickyHeaderIndices={STICKS ? stuck : undefined}
       initialNumToRender={FIRST_ROWS} windowSize={views} scrollEventThrottle={100} accessibilityLabel={props.label} onLayout={onLayout} onScroll={near.onScroll}
-      onContentSizeChange={(_, tall) => { total.current = tall; if (measured) near.look() }}
       // With the search field's keyboard up, one tap opens a row, and a drag puts the keyboard away.
       keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
       ListHeaderComponent={head ? <View onLayout={e => setAbove(e.nativeEvent.layout.height)}>{head}</View> : undefined} ListFooterComponent={<View testID="board-foot" style={styles.foot} />} contentInsetAdjustmentBehavior="automatic" StickyHeaderComponent={StickyHead} />

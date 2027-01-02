@@ -99,6 +99,7 @@ const NEWEST_FIRST: i64 = 9_999_999_999_999;
 pub fn words() -> Value {
     json!({
         "label": "Tickets",
+        "columns": { "key": "Ticket", "title": "Title", "now": "Now", "agent": "Agent", "since": "Since" },
         "tabs": "Show",
         "loading": "Loading tickets",
         "emptyTitle": { "active": "No tickets in play", "backlog": "No backlog", "done": "Nothing done yet" },
