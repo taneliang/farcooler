@@ -129,3 +129,17 @@ for (const chatBeside of [true, false]) {
     })
   }
 }
+
+// Workspaces (ov-2246) says it where no chat is beside it: alone, or beside "Nothing opened".
+for (const [front, at, says] of [['list', 'w', true], ['list', null, true], ['both', 'w', false], ['both', null, true]]) {
+  test(`Workspaces with the front at ${front} and ${at ? 'a' : 'no'} chat ${says ? 'says' : 'leaves'} a loss`, () => {
+    const { WorkspacesPage } = load('src/wiring/screens/workspaces.tsx', {
+      react: { useMemo: make => make() }, '@farcooler/glacier-core/select/hooks': { useSelector: () => true }, '../../screens/Workspaces': { Workspaces: 'Workspaces' },
+      '../../screens/Connection': { ConnectionLine: 'ConnectionLine', SaidBeside: Provider('SaidBeside'), useSpins: () => false },
+    })
+    const app = { spaces: { rows: [] }, place: { front, nav: { at } }, loaded: { words: {} }, connection: {} }
+    const { line } = WorkspacesPage({ app, part: { insets: {} } }).props
+    assert.equal(!line.props.value, says)
+    assert.equal(one(line, 'ConnectionLine').props.topic, 'chats')
+  })
+}

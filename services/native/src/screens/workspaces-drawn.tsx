@@ -9,18 +9,20 @@ import { Animated, PanResponder, Platform, Pressable, StyleSheet, useWindowDimen
 
 import { timeOf, type ChatRow } from '@farcooler/glacier-core/select/chats'
 import { Icon } from '../icons/Icon'
-import type { IconName } from '../shared/icons'
+import { SCREEN_ICONS, type IconName } from '../shared/icons'
+import { Nothing } from '../shared/Nothing'
 import { Text } from '../shared/text'
 import { space, useTheme, type Theme } from '../shared/theme'
 import { Avatar } from './avatar'
 import { HEAD } from './header'
 import { KeptList } from './kept-list'
+import { EmptyMark } from './needs-kit'
 import { useStill } from './motion'
 import { Spinner } from './spinner'
 
 /// The core's words for it (glacier_chats.rs).
 export interface ChatsWords {
-  title: string; label: string; opening: string; empty: string; none: string; pin: string; unpin: string; pinned: string; read: string; markRead: string; unread: string
+  title: string; label: string; opening: string; emptyTitle: string; empty: string; none: string; pin: string; unpin: string; pinned: string; read: string; markRead: string; unread: string
   back: string; full: string; nothing: string; yesterday: string; elsewhere: { one: string; many: string }
 }
 
@@ -32,6 +34,8 @@ export interface WorkspacesProps {
   beside: boolean
   /// The runner hasn't said yet which there are.
   opening: boolean
+  /// The connection's line, under the title; drawn while there is something to say.
+  line?: ReactNode
   words: ChatsWords
   clock: { read(): number; subscribe(listener: () => void): () => void }
   /// What the system has at the window's sides that the list reaches.
@@ -57,13 +61,14 @@ export function useTimes(rows: readonly ChatRow[], { yesterday }: ChatsWords, cl
 }
 
 export function DrawnWorkspaces(props: WorkspacesProps): ReactNode {
-  const { rows, chosen, opening, words, insets, clock } = props
+  const { rows, chosen, opening, words, insets, clock, line } = props
   const t = useTheme(), android = t.ripple !== null
   const times = useTimes(rows, words, clock)
   const lines = useMemo(() => rows.map(({ id }) => id), [rows])
   return (
     <View style={[styles.fill, { backgroundColor: t.bgPanel, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }]}>
       <WorkspacesTitle title={words.title} />
+      {line}
       <KeptList testID="workspaces-list" accessibilityLabel={words.label} style={styles.fill} contentContainerStyle={{ paddingBottom: insets.bottom + space['4'], paddingHorizontal: android ? space['2'] : 0 }}
         lines={lines} row={i => <Row row={rows[i]} time={times[i]} last={i === rows.length - 1} on={rows[i].id === chosen} {...props} t={t} android={android} />}
         ListEmptyComponent={<Empty opening={opening} words={words} />} />
@@ -82,8 +87,8 @@ export function WorkspacesTitle({ title }: { title: string }): ReactNode {
 }
 
 export function Empty({ opening, words }: Pick<WorkspacesProps, 'opening' | 'words'>): ReactNode {
-  const t = useTheme()
-  return <View style={styles.empty}>{opening ? <Spinner /> : <Text testID="workspaces-empty" style={[t.type.body, { color: t.textMuted }]}>{words.empty}</Text>}</View>
+  return opening ? <View style={styles.opening}><Spinner /></View>
+    : <Nothing testID="workspaces-empty" mark={<EmptyMark of={SCREEN_ICONS.home} />} title={words.emptyTitle} line={words.empty} />
 }
 
 function Row({ row, time, last, on, beside, words, t, android, onOpen, onPin, onRead }: WorkspacesProps & { row: ChatRow; time: string; last: boolean; on: boolean; t: Theme; android: boolean }): ReactNode {
@@ -170,7 +175,7 @@ const styles = StyleSheet.create({
   head: { justifyContent: 'center', paddingHorizontal: space['4'] },
   large: { paddingTop: space['3'], paddingBottom: space['2'] },
   title: { fontSize: 34, lineHeight: 41, fontWeight: '700' },
-  empty: { alignItems: 'center', padding: space['8'] },
+  opening: { alignItems: 'center', padding: space['8'] },
   swiped: { overflow: 'hidden' },
   under: { flexDirection: 'row', alignItems: 'center', gap: space['2'], paddingHorizontal: space['5'] },
   end: { flexDirection: 'row-reverse' },

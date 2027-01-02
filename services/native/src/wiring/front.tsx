@@ -12,8 +12,10 @@ import { Animated, Easing, PanResponder, Platform, StyleSheet, View, type ViewSt
 
 import { columnsOf } from '@farcooler/glacier-core/select/layout'
 import { useStill } from '../screens/motion'
-import { Text } from '../shared/text'
-import { space, useTheme } from '../shared/theme'
+import { EmptyMark } from '../screens/needs-kit'
+import { SCREEN_ICONS } from '../shared/icons'
+import { Nothing } from '../shared/Nothing'
+import { useTheme } from '../shared/theme'
 import { goesOn, Slid, type Slide } from './slide'
 import type { Wired } from './stack'
 
@@ -109,7 +111,7 @@ export function Front({ app: { frame, loaded: { words: { chats, pane } }, place 
         </Animated.View>
         <Animated.View testID="chat" accessibilityLabel={pane} {...hidden(talks)} pointerEvents={talks ? 'auto' : 'none'} collapsable={false}
           style={[styles.part, parts.chat.box, { backgroundColor: t.bgPanel }, aside && { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: t.border }, one && { transform: [{ translateX: across.interpolate({ inputRange: [0, 1], outputRange: [0, width] }) }] }, !talks && !(one && moving) && GONE]}>
-          {chat ?? <View testID="nothing-opened" style={styles.nothing}><Text style={[t.type.body, { color: t.textMuted }]}>Nothing opened</Text><Text style={[t.type.detail, styles.hint, { color: t.textMuted }]}>{chats.nothing}</Text></View>}
+          {chat ?? <Nothing testID="nothing-opened" mark={<EmptyMark of={SCREEN_ICONS.home} />} title="Nothing opened" line={chats.nothing} />}
         </Animated.View>
       </View>
     </Slid>
@@ -121,6 +123,4 @@ const GONE = (Platform.OS === 'web' ? { visibility: 'hidden' } : { display: 'non
 const styles = StyleSheet.create({
   fill: { flex: 1, overflow: 'hidden' },
   part: { position: 'absolute' },
-  nothing: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space['6'], gap: space['2'] },
-  hint: { textAlign: 'center' },
 })

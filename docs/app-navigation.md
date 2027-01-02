@@ -28,7 +28,7 @@ ticket opens that ticket's page.
    takes that column, and is no tab. With room for three, [it has the last column](#the-chats-own-column) to itself.
    Empty, nothing opened and failed are one part (`shared/Nothing.tsx`). A lost connection is one card, said once in a
    window (ov-2345): by the list, where one is beside what was opened or the chat. With the list hidden, by the chat in
-   its own column, and with none, by what is beside the list's place.
+   its own column, and with none, by what is beside the list's place. Workspaces says it only where no chat is beside it.
 4. On every list, at every size, a strip has one line of what the orchestrator does or last said.
    Only beside the chat there is none.
 5. A workspace keeps its level, place, item, scroll and typed words. A list has at

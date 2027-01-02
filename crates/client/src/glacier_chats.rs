@@ -90,7 +90,7 @@ pub fn chats(answer: &WorkspaceChats, mut held: BTreeMap<String, u64>) -> Value 
 pub(crate) fn words() -> Value {
     json!({
         "title": "Workspaces", "label": "Your workspaces", "opening": "Reading your workspaces…",
-        "empty": "No workspaces yet.", "none": "No messages yet",
+        "emptyTitle": "No workspaces", "empty": "No workspaces yet.", "none": "No messages yet",
         "pin": "Pin", "unpin": "Unpin", "pinned": "Pinned", "read": "Read", "markRead": "Mark as read", "unread": "Unread",
         "back": "Workspaces", "full": "Full screen", "nothing": "Choose a workspace to open its chat.",
         "elsewhere": { "one": "1 needs you in another workspace", "many": "{n} need you in other workspaces" },
