@@ -248,7 +248,8 @@ class App {
     }
     if (chat) {
       same(is.whose, whose, all)
-      same(is.goes, over !== null ? null : list ? 'full' : 'back', all)
+      // The way to Workspaces is in its head wherever they aren't beside it, over the lists too (ov-2366).
+      same([want.ways.workspaces, is.goes], list ? ['here', 'full'] : ['arrow', 'back'], all)
       // It is beside Workspaces alone, has the way to the work, and is no wider than is comfortable to read.
       holds(!is.list && !is.open && !is.strips && !is.tab, all)
       same(is.button, chatButtonWords(this.here().length, { screens: TITLES }, this.nav.spaces[at].place), all)
@@ -258,7 +259,7 @@ class App {
     if (chat || list) return
     if (want.columns[0].kind === 'list') same(is.names, [whose], all)
     same(is.tab, want.tab, all)
-    same(is.strips, want.strip ? 1 : 0, `one strip: ${all}`)
+    same([is.strips, want.ways.chat], [want.strip ? 1 : 0, want.menu ? 'pick' : want.strip ? 'strip' : 'here'], `one strip: ${all}`)
     if (beside) same([want.menu ? whose : is.whose, is.goes, is.button], [whose, 'menu', null], `whose it is, the menu of the others, and no way to the lists: ${all}`)
     // Under the strip's menu they are as they were, and out of reach.
     if (want.menu) return same(is.picks, [Object.values(NAMES), whose], all)
@@ -301,6 +302,7 @@ class App {
   down = () => this.does('a swipe down', () => this.drag('chat-head', SIZES[this.name].height * 0.5), model.swipeDown)
   tab = place => this.does(`the tab ${TITLES[place]}`, () => this.on(`nav-${{ needs: 'Needs', board: 'Board', landings: 'Landings', home: 'Home' }[place]}`).tap(), s => model.tapTab(s, place))
   strip = () => this.does('the strip', () => this.on('strip-chat').tap(), model.tapStrip)
+  out = () => this.does('the chat\'s arrow', () => this.on('to-workspaces').tap(), model.toWorkspaces)
   ask = () => this.does('Ask', () => this.on('strip-ask').tap(), model.ask)
   row = async (what, item, find) => this.does(`the row ${what}`, () => find(this.page.locator('[data-testid="column-list"]:visible')).first().tap(), s => model.tapRow(s, item))
   needRow = each => this.row(each.asks, need(each), list => list.getByRole('button', { name: each.asks.slice(0, 24) }))
@@ -764,6 +766,30 @@ Object.assign(WALKS, {
     await app.sideways(-1)
     await app.strip()
     assert.equal((await seen(app.page)).typed, 'Longer, please')
+  },
+  // The owner's, on an open iPhone Duo on its side (ov-2366): only the strip's long press led on from there.
+  'The lists, the strip, the chat, and another workspace by its arrow': async app => {
+    await app.button()
+    await app.tab('board')
+    await app.ticketRow('Pane: remember docked or folded', 't-1952')
+    await app.strip()
+    await app.out()
+    await app.space('kitchen')
+    await app.button()
+    await app.strip()
+    await app.out()
+    // The first one's lists are as they were left, behind its chat, which its button opens.
+    await app.space('w')
+    await app.button()
+    await app.tab('board')
+    if (!app.two) return
+    // With the whole display chosen for the chat, the arrow has Workspaces beside it again.
+    await app.strip()
+    await app.out()
+    await app.full()
+    await app.button()
+    await app.strip()
+    await app.out()
   },
   'The chat on the whole display, and back beside the list': async app => {
     if (!app.two) return

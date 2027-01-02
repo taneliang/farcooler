@@ -17,7 +17,6 @@ import { askable } from '@farcooler/glacier-core/select/navigation'
 import { Doors, RowHand } from '../mac/hands'
 import { keysHere } from '../screens/keys-here'
 import { useStill } from '../screens/motion'
-import { SPLIT } from '../screens/split'
 import { Hands } from '../shared/hand'
 import { PaneShows } from '../shared/shows'
 import { useTheme } from '../shared/theme'
@@ -32,9 +31,10 @@ import { Lift, useSlide } from './slide'
 import { SpacesMenu } from './spaces-menu'
 import { Still, StillWork, useStillWords, useStillWork } from './still-words'
 import type { Wired } from './stack'
-import { ACCESSORY, DrawnStrip, ListStrip } from './strip'
+import { DrawnStrip, ListStrip, stripBy } from './strip'
 import { SYSTEM_BAR } from './tab-navigator'
 import { AppTabs, type TabPages } from './tabs'
+import { outOf } from './ways'
 import { WorkspacesPage } from './screens/workspaces'
 
 export type PageLayout = Parameters<typeof AppTabs>[0]['pageLayout']
@@ -93,7 +93,8 @@ export function Shell({ app, colors, pages, pageLayout, children, onReady, after
   // The system's accessory is as wide as the tabs, so over both columns. The strip is the list's (ov-2285): over its foot in
   // the system's split view, which is told to end the rows clear of it, and under it in columns of ours.
   // Beside the chat there is none: what it says and opens is on show.
-  const foots = beside !== null ? null : SPLIT && columns ? <ListStrip {...app} bottom={under} /> : ACCESSORY && !columns ? null : <DrawnStrip {...app} />
+  const strips = { system: () => null, glass: () => <ListStrip {...app} bottom={under} />, card: () => <DrawnStrip {...app} /> }
+  const foots = outOf(beside === null ? 'lists' : 'beside', 'chat', { strip: () => strips[stripBy(columns !== null)]() })
   const nav = ours && <Nav nav={layout.nav} words={words} workspace={workspace} place={place.place} onGo={place.tab} />
   const foot = layout.nav === 'tabs'
 

@@ -14,7 +14,7 @@ import { CommonActions, useNavigationContainerRef, type NavigatorScreenParams } 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { BackHandler, Keyboard, Linking, Platform } from 'react-native'
 
-import { answer, ask, askable, back, backByKey, besides, closeOpen, fullScreen, holdStrip, isOver, launch, levelOf, openIn, pickWorkspace, scrolledIn, showPart, shown, swipeDown, swipeStrip, tapRow, tapStrip, tapTab, tapWorkspace, toWork, turn, used, type Item, type Link, type Look, type Nav, type Part, type Place } from '@farcooler/glacier-core/select/navigation'
+import { answer, ask, askable, back, backByKey, besides, closeOpen, fullScreen, holdStrip, isOver, launch, levelOf, openIn, pickWorkspace, screenOf, scrolledIn, showPart, shown, swipeDown, swipeStrip, tapRow, tapStrip, tapTab, tapWorkspace, toWork, toWorkspaces, turn, used, type Item, type Link, type Look, type Nav, type Part, type Place } from '@farcooler/glacier-core/select/navigation'
 import { pageOf } from '@farcooler/glacier-core/select/ticket'
 import type { State } from '@farcooler/glacier-core/store/store'
 import { FcDevice } from '../../modules/fc-device'
@@ -231,6 +231,8 @@ export function usePlace({ source, glacier, workspace, listed, columns, beside =
     /// The chat's button, while something needs the person or not.
     work: (needing = false) => act(s => toWork(s, needing)),
     toChat: () => act(tapStrip),
+    /// The arrow in the chat's head.
+    toWorkspaces: () => act(toWorkspaces),
     down: () => act(swipeDown),
     ask: askOf,
     /// Another workspace, as it was left: from Workspaces, and by a key or the strip's menu, which in its lists go to that one's.
@@ -297,6 +299,8 @@ export function usePlace({ source, glacier, workspace, listed, columns, beside =
     nav, container, moved, onReady, ready, go, tab, pressed, tops, ...does,
     /// The list showing or under the chat, the thing open there, and whether the chat is what shows, alone or over the work.
     place, open: space && openIn(nav, place), chat, over, aside,
+    /// What the window shows, which says the ways out of it (ways.ts).
+    screen: screenOf(nav),
     /// What of the chat and Workspaces is over the work, and whether the conversation is on show, there or in its own column.
     front: front as 'both' | 'list' | 'chat', talks: (chat || aside) && nav.at !== null && front !== 'list',
     workspace: last.current, spot, note, read: held.read,

@@ -16,6 +16,7 @@ and one state machine, `services/glacier-core/src/select/navigation.ts` (ov-2242
 the navigator yourself: call `place` (`src/wiring/place.ts`), which holds the model.
 `routes.ts` makes the navigator show what the model says, and tells the model what the
 system's own bar and Back did.
+Which buttons lead out of each screen is the model's to say too (`WAYS`), and `ways.ts` draws them (ov-2366).
 
 Workspaces, a list of chats, is up from the chat (ov-2246; [the report](../../reports/ov-2246/README.md)).
 `wiring/front.tsx` has both, side by side where there are two columns. The rows are `chatRows`

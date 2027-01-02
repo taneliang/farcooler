@@ -31,12 +31,13 @@ import { useTheme } from '../shared/theme'
 import { SplitColumns, type Shown } from './split'
 import { STRIP_ROOM } from './strip-room'
 import { openedAt } from './tab-names'
+import type { Out } from './ways'
 
 /// Where the two columns are in a tab's page, whose own room starts at `left`. Null where there is one.
 export const ColumnsHere = createContext<{ readonly columns: Columns; readonly left: number } | null>(null)
 /// What is under the list, and with one column under what is open over it too: the strip, where it is ours (strip.tsx).
 /// While the person has the list hidden it is under what is opened, the one column on show, and is still the way to the chat.
-export const Foot = createContext<ReactNode>(null)
+export const Foot = createContext<Out<'chat'> | null>(null)
 /// The chat's own column, and the window's told whether the list of the tab in front is hidden: with the list on show it
 /// says a lost connection, else the chat beside does, else what is beside the list's place (ov-2345).
 export const ChatBeside = createContext<{ readonly on: boolean; listAway(away: boolean): void }>({ on: false, listAway: () => {} })
@@ -93,7 +94,7 @@ function ColumnsNavigator({ id, initialRouteName, UNSTABLE_routeNamesChangeBehav
     const first = open?.routes[0].key
     return first === undefined ? descriptors : { ...descriptors, [first]: { ...descriptors[first], options: { ...descriptors[first].options, animation: 'none' as const, ...away?.back, ...show } } }
   }, [descriptors, open, away, show])
-  const foot = useContext(Foot)
+  const foot = useContext(Foot)?.drawn
   const [first, second] = boxes(away || apart ? null : here)
   // One over the other, each has both of the window's sides.
   // So has each of the split view's, which lays one under the other and says so by its safe area.

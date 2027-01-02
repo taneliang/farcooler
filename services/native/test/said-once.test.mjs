@@ -4,7 +4,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
+import { WAYS } from '@farcooler/glacier-core/select/navigation'
 import { load } from './load.mjs'
+
+const ways = load('src/wiring/ways.ts', { '@farcooler/glacier-core/select/navigation': { WAYS } })
 
 const Provider = name => ({ Provider: name })
 const all = (node, type) => Array.isArray(node) ? node.flatMap(each => all(each, type))
@@ -62,7 +65,7 @@ function window({ chatBeside, opened }) {
     '../screens/motion': { useStill: () => false }, '../shared/shows': { PaneShows: Provider('PaneShows') }, '../shared/theme': theme, './front': { Front: 'Front' }, './spaces-menu': { SpacesMenu: 'SpacesMenu' }, './screens/workspaces': {},
     './chat': { Chat: 'Chat' }, './columns': { ChatBeside: Provider('ChatBeside'), ColumnsHere: Provider('ColumnsHere'), Foot: Provider('Foot') },
     './slide': { Lift: Provider('Lift'), useSlide: () => ({}) }, './still-words': { Still: 'Still', StillWork: 'StillWork', useStillWords: () => ({}), useStillWork: () => ({}) },
-    '../screens/split': { SPLIT: true }, './strip': {}, './tab-navigator': { SYSTEM_BAR: true }, './tabs': { AppTabs: 'AppTabs' },
+    '../screens/split': { SPLIT: true }, './strip': { stripBy: () => 'glass' }, './ways': ways, './tab-navigator': { SYSTEM_BAR: true }, './tabs': { AppTabs: 'AppTabs' },
   })
   const frame = { fold: null, layout: { list: 320, nav: 'tabs' }, edges: { left: 0, right: 0, bottom: 0 }, insets: { top: 0, right: 0, bottom: 0, left: 0 }, width: 1440, height: 900, beside: chatBeside ? 360 : null, fits: true, onNav() {} }
   const shell = () => shellHooks.draw(() => Shell({ app: { connection: {}, frame, loaded: { words: { screens: {} } }, workspace: 'w', place: { nav: { listing: false }, aside: chatBeside } }, colors: {}, pages: {} }))
@@ -92,13 +95,13 @@ function window({ chatBeside, opened }) {
   const { Chat } = load('src/wiring/chat.tsx', {
     react: chatHooks.react, 'react-native': native, '@farcooler/glacier-core/select/layout': { READING: 672 }, '../screens/Connection': { SaidBeside: Provider('SaidBeside') },
     '../screens/head-button-drawn': { GROWS: 2 }, '../screens/keyboard': { useKeyboard: () => 0 }, '../screens/header': { Clear: 'Clear', HEAD: 60 }, '../screens/behind': { Behind: Provider('Behind'), Bar: 'Bar', Plate: 'Plate' },
-    '../shared/shows': { PaneShows: Provider('PaneShows') }, '../shared/theme': theme, './strip': { useCount: () => 0 }, './slide': { Gripped: 'Gripped' },
+    '../shared/shows': { PaneShows: Provider('PaneShows') }, '../shared/theme': theme, './strip': { useCount: () => 0 }, './ways': ways, './slide': { Gripped: 'Gripped' },
     '@farcooler/glacier-core/select/chats': { elsewhere: () => 0 },
   })
   const chat = () => {
     // The front gives the chat its part of the window.
     const { props } = one(shell(), 'Front').props.children({ width: 360, insets: frame.insets })
-    const app = { ...props.app, loaded: { words: { screens: {}, chats: {} } }, spaces: { rows: [] }, place: { front: 'chat', over: false, aside: chatBeside, talks: chatBeside } }
+    const app = { ...props.app, loaded: { words: { screens: {}, chats: { elsewhere: {} } } }, spaces: { rows: [] }, place: { screen: chatBeside ? 'beside' : 'over', aside: chatBeside, talks: chatBeside } }
     return chatHooks.draw(() => Chat({ ...props, app }))
   }
 

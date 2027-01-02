@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { appLayoutOf, besideOf, columnsOf, NAV_WIDTH } from '../../glacier-core/src/select/layout.ts'
+import { WAYS } from '@farcooler/glacier-core/select/navigation'
 import { load } from './load.mjs'
 
 /// An open iPhone Duo on its side: the system's column at the right, the home indicator under it, and turned half round.
@@ -17,6 +18,7 @@ const whole = { x: 0, y: 0, width: 951, height: 669 }
 const right = { x: 0, y: 0, width: 867, height: 600 }
 const turned = { ...right, x: 84 }
 
+const ways = load('src/wiring/ways.ts', { '@farcooler/glacier-core/select/navigation': { WAYS } })
 const { partsOf } = load('src/wiring/front.tsx', {
   react: {}, 'react-native': { Platform: { OS: 'ios' }, StyleSheet: { create: styles => styles } }, '@farcooler/glacier-core/select/layout': { columnsOf },
   '../screens/motion': {}, '../shared/text': {}, '../shared/theme': { space: {} }, './slide': {},
@@ -45,7 +47,7 @@ function shell(OS, window) {
     '@farcooler/glacier-core/select/layout': { columnsOf, NAV_WIDTH }, '@farcooler/glacier-core/select/navigation': { askable: () => null }, '../screens/keys-here': { keysHere: { boxes: new Map() } }, './beside': { showBeside() {} }, './key-actions': { CHAT_BOX: 'pane' }, './settled': { SETTLE: 0 }, '../../modules/fc-device': { FcDevice: {} }, '../../modules/fc-device/mac-hand': { MacHand: null }, '../mac/hands': { Doors: { Provider: 'Doors' } }, '../shared/hand': { Hands: { Provider: 'Hands' } },
     '../screens/motion': { useStill: () => false }, '../shared/shows': { PaneShows: { Provider: 'PaneShows' } }, '../shared/theme': { useTheme: () => ({}) },
     './front': { Front: 'Front' }, './spaces-menu': { SpacesMenu: 'SpacesMenu' }, './screens/workspaces': {}, './columns': { ChatBeside: { Provider: 'ChatBeside' }, ColumnsHere: { Provider: 'ColumnsHere' }, Foot: { Provider: 'Foot' } }, './nav': { Nav: 'Nav' },
-    './slide': { Lift: { Provider: 'Lift' }, useSlide: () => ({}) }, './still-words': { Still: 'Still', StillWork: 'StillWork', useStillWords: () => ({}), useStillWork: () => ({}) }, '../screens/split': { SPLIT: false }, './strip': { ACCESSORY: true, DrawnStrip: 'DrawnStrip' }, './tab-navigator': { SYSTEM_BAR: true }, './tabs': { AppTabs: 'AppTabs' },
+    './slide': { Lift: { Provider: 'Lift' }, useSlide: () => ({}) }, './still-words': { Still: 'Still', StillWork: 'StillWork', useStillWords: () => ({}), useStillWork: () => ({}) }, '../screens/split': { SPLIT: false }, './strip': { stripBy: () => 'card', DrawnStrip: 'DrawnStrip' }, './ways': ways, './tab-navigator': { SYSTEM_BAR: true }, './tabs': { AppTabs: 'AppTabs' },
   })
   const find = (node, type) => Array.isArray(node) ? node.map(each => find(each, type)).find(Boolean) : node?.props && (node.type === type ? node : find(node.props.children, type))
   let now = window, drawn
@@ -59,7 +61,7 @@ function shell(OS, window) {
   draw()
   return {
     columns: () => find(drawn, 'ColumnsHere').props.value,
-    drawn: () => ({ front: find(drawn, 'Front').props, chat: find(drawn, 'Front').props.children({}).props, foot: find(drawn, 'Foot').props.value, work: find(drawn, 'StillWork').props.children.props.children.props.style }),
+    drawn: () => ({ front: find(drawn, 'Front').props, chat: find(drawn, 'Front').props.children({}).props, foot: find(drawn, 'Foot').props.value.drawn, work: find(drawn, 'StillWork').props.children.props.children.props.style }),
     feed: room => { find(drawn, 'AppTabs').props.onFree(room); draw() },
     turn: next => { now = next; draw() },
   }

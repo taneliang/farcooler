@@ -59,7 +59,7 @@ function tabsOn(OS, { isPad = false, version = '26.2', ours = false, count = 3, 
     '../screens/header': { headerOf: (screen, small, columns) => ({ header: screen, small, columns }) },
     '../screens/motion': { ...motion, useStill: () => still },
     '../shared/theme': { useTheme: () => ({ accentText: 'accentText', accentSoft: 'accentSoft', textMuted: 'textMuted', bgCard: 'bgCard' }) },
-    './stack': { Stack: stack('Stack') }, './tab-names': { PLACE_OF, ROOTS, TAB_IDS, tabTitle }, './strip': { ACCESSORY: OS === 'ios' && parseInt(version, 10) >= 26, Strip: 'Strip', useCount: () => count }, '../screens/kept-list': { ListTop: { Provider: 'ListTop' } },
+    './stack': { Stack: stack('Stack') }, './tab-names': { PLACE_OF, ROOTS, TAB_IDS, tabTitle }, './strip': { stripBy: columns => OS === 'ios' && parseInt(version, 10) >= 26 && !columns ? 'system' : 'card', Strip: 'Strip', useCount: () => count }, '../screens/kept-list': { ListTop: { Provider: 'ListTop' } },
     './tab-navigator': { createTabNavigator: () => Tab },
     '@react-navigation/native': { useIsFocused: () => true }, './settled': { useSettled: () => ({ pass: 'still' }) },
   })

@@ -24,6 +24,7 @@ import { Edge } from '../screens/faded'
 import { Glass } from '../screens/glass'
 import { useStill } from '../screens/motion'
 import { KitButton } from '../screens/kit-button'
+import { SPLIT } from '../screens/split'
 import { Hand } from '../shared/hand'
 import { Text } from '../shared/text'
 import { space, useTheme } from '../shared/theme'
@@ -34,6 +35,10 @@ import { stripHeld } from './strip-held'
 
 /// The system draws it.
 export const ACCESSORY = Platform.OS === 'ios' && parseInt(String(Platform.Version), 10) >= 26
+
+/// Who draws it: the system's tab bar (tabs.tsx), or ours over the foot of a column of the system's split view, or under the list
+/// (shell.tsx). Wherever it is, it is a way to the chat, and through that to Workspaces (ov-2366), so one of them always does.
+export const stripBy = (columns: boolean): 'system' | 'glass' | 'card' => columns && SPLIT ? 'glass' : ACCESSORY && !columns ? 'system' : 'card'
 
 /// How many things wait on the person in a workspace: the badge on Needs you.
 export const useCount = (workspace: string): number => useSelector(useMemo(() => needCountIn(workspace), [workspace]))

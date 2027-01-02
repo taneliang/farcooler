@@ -33,6 +33,7 @@ import { DrawnStrip, useCount } from '../wiring/strip'
 import { PLACE_OF, TAB_IDS, tabTitle } from '../wiring/tab-names'
 import { createTabNavigator } from '../wiring/tab-navigator.web'
 import { AppTabs } from '../wiring/tabs'
+import { outOf } from '../wiring/ways'
 import { spaceOf } from '../wiring/whose'
 import { note } from './note'
 
@@ -172,7 +173,7 @@ export function SplitShell({ bars, app, colors, pages, pageLayout, children, onR
             <Sidebar app={app} whose={whose} chat={chat} onChat={() => four ? keep(on => !on) : toChat()} onGo={at => { tab(at); if (folded) host.current?.show('supplementary') }} />)}
           </Split.Column>
           <Split.Column {...column('list')}>{inColumn('list',
-            <PaneShows.Provider value={!chat || beside}><Foot.Provider value={chat ? null : <DrawnStrip {...app} />}><ColumnsHere.Provider value={APART}><OpenAway.Provider value={away}>
+            <PaneShows.Provider value={!chat || beside}><Foot.Provider value={chat ? null : outOf('lists', 'chat', { strip: () => <DrawnStrip {...app} /> })}><ColumnsHere.Provider value={APART}><OpenAway.Provider value={away}>
               <AppTabs app={app} ours kind={Pages} pages={pages} pageLayout={pageLayout} columns size="" onFree={nothing} />
             </OpenAway.Provider></ColumnsHere.Provider></Foot.Provider></PaneShows.Provider>)}
           </Split.Column>

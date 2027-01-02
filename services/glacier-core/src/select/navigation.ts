@@ -147,7 +147,45 @@ export type Column =
   /// "Nothing opened".
   | { readonly kind: 'nothing' }
 
+// The ways out (ov-2366): from everywhere a button in sight leads to Workspaces, to the lists and to the chat.
+
+/// What the window shows, of everything it can: `over` is the chat over the lists, `beside` the chat in its own column after them,
+/// `both` Workspaces and the chat, and `full` the chat alone where there is room for both.
+export type Screen = 'workspaces' | 'both' | 'chat' | 'full' | 'over' | 'lists' | 'beside'
+/// Each place there is a way to, and how: by a button, or none as it is on show (`here`). There is no word for no way at all, so
+/// that none can be left out. Each button leads there in two presses at most: the strip opens the chat, whose arrow goes on.
+export interface Ways {
+  /// The arrow in the chat's head, the button there that lists the workspaces, or the strip.
+  readonly workspaces: 'here' | 'arrow' | 'switch' | 'strip'
+  /// The chat's button, or a workspace in Workspaces (`row`) or in the menu of them (`pick`).
+  readonly lists: 'here' | 'button' | 'row' | 'pick'
+  readonly chat: 'here' | 'strip' | 'row' | 'pick'
+}
+/// A new kind of screen doesn't compile until it has its three here, and the app draws its buttons from these (wiring/ways.ts).
+export const WAYS = Object.freeze({
+  workspaces: { workspaces: 'here', lists: 'row', chat: 'row' },
+  both: { workspaces: 'here', lists: 'button', chat: 'here' },
+  chat: { workspaces: 'arrow', lists: 'button', chat: 'here' },
+  full: { workspaces: 'arrow', lists: 'button', chat: 'here' },
+  over: { workspaces: 'arrow', lists: 'button', chat: 'here' },
+  lists: { workspaces: 'strip', lists: 'here', chat: 'strip' },
+  beside: { workspaces: 'switch', lists: 'here', chat: 'here' },
+} as const satisfies Readonly<Record<Screen, Ways>>)
+/// The menu of the workspaces is over all else, and what is under it is out of reach.
+const MENU: Ways = Object.freeze({ workspaces: 'here', lists: 'pick', chat: 'pick' })
+
+/// What the window shows, whatever menu is over it.
+export function screenOf(s: Nav): Screen {
+  const level = levelOf(s)
+  if (level === 'work') return s.beside ? 'beside' : isOver(s) ? 'over' : 'lists'
+  if (s.columns === 1) return level
+  return s.at === null ? 'workspaces' : level === 'chat' && s.full ? 'full' : 'both'
+}
+export const waysOf = (s: Nav): Ways => s.menu ? MENU : WAYS[screenOf(s)]
+
 export interface Shown {
+  /// The buttons in sight that lead elsewhere.
+  readonly ways: Ways
   readonly level: 'workspaces' | 'chat' | 'work'
   /// One or two, the left one first, and after them the chat where it has a column of its own.
   readonly columns: readonly Column[]
@@ -175,7 +213,7 @@ export function shown(s: Nav): Shown {
   // In a list's level an arrow only undoes a step: from what one column has over its list. At a list the strip is the way
   // to the chat, though the system's own Back goes there too.
   const arrow = level === 'work' ? s.columns === 1 && !isOver(s) && !!openOn(s) : back(s) !== null
-  const rest = { level, over: isOver(s) ? s.at : null, tab: level === 'work' && !isOver(s) ? space!.place : null, strip: onStrip(s) && !s.beside, menu: s.menu, back: arrow }
+  const rest = { ways: waysOf(s), level, over: isOver(s) ? s.at : null, tab: level === 'work' && !isOver(s) ? space!.place : null, strip: onStrip(s) && !s.beside, menu: s.menu, back: arrow }
   if (level !== 'work') {
     const list: Column = { kind: 'workspaces', chosen: s.columns === 2 ? s.at : null }
     const chat: Column = s.at === null ? { kind: 'nothing' } : { kind: 'chat', workspace: s.at }
@@ -261,6 +299,14 @@ export const signOut = (s: Nav): Nav => launch({ workspaces: [], last: null, col
 export const tapWorkspace = (s: Nav, workspace: string): Nav => s.spaces[workspace] ? enter(s, workspace, {}) : s
 /// The chat's button, or the swipe, that gives it the whole display, and gives it back.
 export const fullScreen = (s: Nav): Nav => s.columns === 2 && s.at !== null && levelOf(s) !== 'work' ? { ...s, listing: false, full: levelOf(s) !== 'chat' || !s.full } : s
+/// The arrow in the chat's head: Workspaces, which two columns have beside the same chat. From the chat over the lists too, which
+/// stay as they were behind it (ov-2366): it is the chat's own way up, and its swipe down is the one back to them.
+export function toWorkspaces(s: Nav): Nav {
+  const screen = screenOf(s)
+  if (screen !== 'chat' && screen !== 'full' && screen !== 'over') return s
+  const next = left(s, withSpace(s, s.at!, { level: 'chat', over: false }))
+  return s.columns === 1 ? { ...next, listing: true } : { ...next, full: false }
+}
 /// The chat's button. While something needs the person (`needing`) it says how many, and leads to the Needs you list
 /// itself, closing what one column had over it. Else it says the list last open, and opens that as it was left.
 export function toWork(s: Nav, needing = false): Nav {
@@ -317,7 +363,7 @@ export function swipeStrip(s: Nav, step: 1 | -1): Nav {
   if (!onStrip(s) || s.beside || s.order.length < 2) return s
   return pickWorkspace(s, s.order[(s.order.indexOf(s.at!) + step + s.order.length) % s.order.length])
 }
-/// Its long press: the workspaces, listed over the work. Beside the chat there is no strip, and a button in the chat's head does it.
+/// Its long press: the workspaces, listed over the work. Beside the chat there is no strip, and a button in the chat's head does it (`switch`).
 export const holdStrip = (s: Nav): Nav => onStrip(s) && !s.menu ? { ...s, menu: true } : s
 /// One of those: its work, as a swipe has it.
 export const pickWorkspace = (s: Nav, workspace: string): Nav => s.spaces[workspace] ? enter(s, workspace, { level: 'work', over: false }) : s
@@ -344,7 +390,7 @@ export function back(s: Nav): Nav | null {
   if (s.menu) return { ...s, menu: false }
   const level = levelOf(s), space = here(s)
   if (level === 'workspaces') return null
-  if (level === 'chat') return s.columns === 1 ? { ...s, listing: true } : s.full ? { ...s, full: false } : null
+  if (level === 'chat') { const next = toWorkspaces(s); return next === s ? null : next }
   if (isOver(s)) return swipeDown(s)
   // With two columns the list and what is open are one step.
   if (s.columns === 1 && openOn(s)) return withSpace(s, s.at!, withList(space!, space!.place, { open: null }))

@@ -31,7 +31,7 @@ import { Free } from './bars'
 import { useSettled } from './settled'
 import type { Tabs } from './place'
 import { Stack, type Wired } from './stack'
-import { ACCESSORY, Strip, useCount } from './strip'
+import { Strip, stripBy, useCount } from './strip'
 import { PLACE_OF, ROOTS, TAB_IDS, tabTitle, type TabId } from './tab-names'
 import { createTabNavigator } from './tab-navigator'
 
@@ -77,7 +77,7 @@ export function AppTabs({ app, ours, pages, pageLayout, columns, size, onFree, k
       ...(!IOS && { tabBarInactiveTintColor: t.textMuted, tabBarActiveIndicatorColor: t.accentSoft, tabBarLabelVisibilityMode: 'labeled' }),
       tabBarStyle: IOS ? undefined : { backgroundColor: t.bgCard, display: ours ? 'none' : 'flex' },
       // With two columns it is the list's (shell.tsx), and this would be across both.
-      ...(ACCESSORY && !columns && { bottomAccessory: ({ placement }: { placement: 'regular' | 'inline' }) => <Strip {...app} small={placement === 'inline'} /> }),
+      ...(stripBy(columns) === 'system' && { bottomAccessory: ({ placement }: { placement: 'regular' | 'inline' }) => <Strip {...app} small={placement === 'inline'} /> }),
     }}>
       {TAB_IDS.map(tab => (
         <Bar.Screen key={tab} name={tab} options={{ title: tabTitle(words, tab), tabBarIcon: tabBarIcon(PLACE_OF[tab]), tabBarBadge: (tab === 'NeedsTab' && count) || undefined }}>

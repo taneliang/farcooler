@@ -4,15 +4,16 @@
 ///
 /// It has a head of its own, since no page of the navigator's is over the system's tab bar: whose chat it is, by the
 /// workspace's name, and the button to its lists (ov-2269). Before those is the way to the others (ov-2246): back to
-/// Workspaces, or beside it the button that gives the chat the whole display. Over the lists there is neither, but a grabber,
-/// and a drag down puts the chat away (slide.tsx). In large text a narrow head has a line under its buttons for the name,
+/// Workspaces, or beside it the button that gives the chat the whole display. Over the lists there is a grabber too,
+/// and a drag down puts the chat away (slide.tsx). Which ways out there are is the model's to say, and the head can't be drawn
+/// without them (ways.ts, ov-2366). In large text a narrow head has a line under its buttons for the name,
 /// which was cut between them to a few letters. On a wide window it is as wide as is comfortable to read, in the middle.
 ///
 /// In a large window it has a column of its own at the right (`aside`, ov-2273, front.tsx): the same conversation, with no
 /// grabber and no button to the lists, as both are on show. Its head has what the strip has elsewhere, as there is none: the
 /// menu of the workspaces, and Ask while a ticket is open. It has the button that hides the column too; over the lists in such a window the same button brings it back.
 
-import { useCallback, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
 import { StyleSheet, useWindowDimensions, View } from 'react-native'
 
 import { elsewhere } from '@farcooler/glacier-core/select/chats'
@@ -41,6 +42,7 @@ import { Gripped, type Slide } from './slide'
 import type { Wired } from './stack'
 import { useCount } from './strip'
 import { note } from './test-log'
+import { hasChat, outOf, type ChatScreen, type Out } from './ways'
 
 /// With less than this of the window over the keyboard, the head is one row, as tall as what is pressed in it (ov-2255):
 /// the conversation needs the rest.
@@ -81,7 +83,11 @@ export function Chat({ app, slide, part: { insets, width }, listed, onBeside, on
   children: ReactNode
 }): ReactNode {
   const t = useTheme()
-  const { place, workspace, spaces: { rows }, loaded: { words } } = app, { front, over, aside } = place
+  const { place, workspace, spaces: { rows }, loaded: { words } } = app, { aside } = place
+  // Put away, its head stays as it was until it is out of sight.
+  const last = useRef<ChatScreen>('over')
+  if (hasChat(place.screen)) last.current = place.screen
+  const on = last.current
   const { height: windowHeight, fontScale } = useWindowDimensions()
   const keyboard = useKeyboard()
   const compact = keyboard > 0 && windowHeight - keyboard < SHORT
@@ -113,28 +119,30 @@ export function Chat({ app, slide, part: { insets, width }, listed, onBeside, on
       </View></FilesOver>
       <Gripped grip={slide.away} testID="chat-head" style={[styles.head, { height: head }]}>
         <Behind.Provider value={behind}><Bar end="top" style={[styles.bared, { paddingTop: insets.top, paddingLeft: insets.left + t.edge, paddingRight: insets.right + t.edge }]}>
-        {over && <View testID="chat-grabber" pointerEvents="none" style={[styles.grabber, { top: insets.top + space['1'], left: insets.left, right: insets.right }]}><View style={[styles.bar, { backgroundColor: t.controlEdge }]} /></View>}
+        {on === 'over' && <View testID="chat-grabber" pointerEvents="none" style={[styles.grabber, { top: insets.top + space['1'], left: insets.left, right: insets.right }]}><View style={[styles.bar, { backgroundColor: t.controlEdge }]} /></View>}
         {/* Over the words, however wide the window is. */}
-        <View testID="chat-title" style={[styles.titled, { maxWidth: across }]}><View style={styles.buttons}>
-          {over ? null : aside ? rows.length > 1 && <HeadMark id="chat-spaces" icon="chevrons-up-down" count={elsewhere(rows, workspace)} label={said(words.switchWorkspace, rows, workspace, words.chats)} onPress={place.hold} />
-            : front === 'both' ? <HeadMark id="chat-full" icon="maximize" label={words.chats.full} onPress={place.full} />
-            : <ToWorkspaces rows={rows} here={workspace} words={words.chats} onPress={place.back} />}
+        <View testID="chat-title" style={[styles.titled, { maxWidth: across }]}><Buttons
+          workspaces={outOf(on, 'workspaces', {
+            arrow: () => <HeadMark id="to-workspaces" icon="arrow-left" count={elsewhere(rows, workspace)} label={said(words.chats.back, rows, workspace, words.chats)} onPress={place.toWorkspaces} />,
+            switch: () => <HeadMark id="chat-spaces" icon="chevrons-up-down" count={elsewhere(rows, workspace)} label={said(words.switchWorkspace, rows, workspace, words.chats)} onPress={place.hold} />,
+          })}
+          lists={outOf(on, 'lists', { button: () => <HeadButton needing={needing} place={place.place} words={words} onPress={() => place.work(needing > 0)} /> })}>
+          {on === 'both' && <HeadMark id="chat-full" icon="maximize" label={words.chats.full} onPress={place.full} />}
           {own ? <View style={styles.whom} /> : whom}
           {onAsk && <Plate testID="chat-ask"><KitButton id="beside-ask" variant="ghost" grows={GROWS} label="Ask" name={`Ask ${words.orchestrator} about this ticket`} onPress={onAsk} /></Plate>}
           {onBeside && <HeadMark id={aside ? 'hide-beside' : 'show-beside'} icon="panel-right" label={aside ? 'Hide the chat\'s column' : 'Keep the chat beside the lists'} onPress={onBeside} />}
-          {!aside && <HeadButton needing={needing} place={place.place} words={words} onPress={() => place.work(needing > 0)} />}
-        </View>{own && whom}</View>
+        </Buttons>{own && whom}</View>
         </Bar></Behind.Provider>
       </Gripped>
     </>
   )
 }
 
-/// Back to Workspaces, with how many things need the person in the others: a count, and no list, crosses them.
-function ToWorkspaces({ rows, here, words, onPress }: { rows: Wired['spaces']['rows']; here: string; words: Wired['loaded']['words']['chats']; onPress(): void }): ReactNode {
-  return <HeadMark id="to-workspaces" icon="arrow-left" count={elsewhere(rows, here)} label={said(words.back, rows, here, words)} onPress={onPress} />
+/// The head's buttons: the way to Workspaces first and the one to the lists last, which no head is without.
+function Buttons({ workspaces, lists, children }: { workspaces: Out<'workspaces'>; lists: Out<'lists'>; children: ReactNode }): ReactNode {
+  return <View style={styles.buttons}>{workspaces.drawn}{children}{lists.drawn}</View>
 }
-/// What a button to the others says: what it does, and how many things need the person there.
+/// What a button to the others says: what it does, and how many things need the person there. A count, and no list, crosses them.
 const said = (does: string, rows: Wired['spaces']['rows'], here: string, { elsewhere: { one, many } }: Wired['loaded']['words']['chats']): string => {
   const count = elsewhere(rows, here)
   return [does, count && (count === 1 ? one : many.replace('{n}', String(count)))].filter(Boolean).join(', ')

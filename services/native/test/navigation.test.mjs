@@ -7,7 +7,7 @@ import { after, test } from 'node:test'
 
 import {
   answer, ask, askable, back, backByKey, besides, closeOpen, countOf, fold, follow, fullScreen, gone, holdStrip, launch, levelOf, needRows, needsNow as needsRead, pickWorkspace, placeOf, PLACES, scrolled, sent,
-  showPart, shown, signOut, swipeDown, swipeStrip, tapRow, tapStrip, tapTab, tapWorkspace, toWork, turn, type, unask, unfold, used, workspacesNow,
+  showPart, shown, signOut, swipeDown, swipeStrip, tapRow, tapStrip, tapTab, tapWorkspace, toWork, toWorkspaces, turn, type, unask, unfold, used, workspacesNow,
 } from '@farcooler/glacier-core/select/navigation'
 import { workspaceNames } from '@farcooler/glacier-core/select/workspace-names'
 import { chatButtonWords } from '../src/wiring/tab-names.ts'
@@ -77,6 +77,16 @@ row('Full screen', columns => {
   shows(tapWorkspace(full, 'idea'), 'chat idea')
   // Kept through work, and through a fold.
   if (columns === 2) for (const s of [back(toWork(full)), unfold(fold(full))]) shows(s, 'chat fc')
+})
+
+row("The chat's arrow", columns => {
+  const there = either(columns, 'workspaces', 'workspaces | chat fc')
+  shows(toWorkspaces(tapStrip(board(columns))), there)
+  shows(toWorkspaces(fullScreen(opens(columns))), there)
+  // None on the lists. Those are behind the chat as they were.
+  const lists = board(columns)
+  assert.equal(toWorkspaces(lists), lists)
+  shows(toWork(tapWorkspace(toWorkspaces(tapStrip(board(columns))), 'fc')), either(columns, 'board fc', 'board fc | nothing'))
 })
 
 row("The chat's button", columns => {
@@ -479,7 +489,7 @@ function moves(r, read = {}) {
   const waits = w => some([{ id: `${w}-n1`, ticket: `${w}-t1` }, { id: `${w}-n2`, ticket: null }, { id: `${w}-n3`, ticket: null, orchestrator: true }])
   const w = pick(ALL)
   return {
-    tapWorkspace: s => tapWorkspace(s, w), fullScreen, toWork, tapStrip, swipeDown, holdStrip, ask, unask, fold, unfold,
+    tapWorkspace: s => tapWorkspace(s, w), fullScreen, toWork, toWorkspaces, tapStrip, swipeDown, holdStrip, ask, unask, fold, unfold,
     besides: s => besides(s, s.columns === 2 && r() < 0.6), used: s => used(s, r() < 0.5),
     tapRow: s => {
       const { level, tab, columns } = shown(s)

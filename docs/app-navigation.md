@@ -36,10 +36,12 @@ ticket opens that ticket's page.
 6. A ticket's question is asked on its page. The chat has only a line that opens it.
    The orchestrator's own question is asked in the chat.
 7. Back goes up: item, list, chat, Workspaces. A back arrow, and the edge swipe, only undo a
-   step: from an item to its list, or from a page to the one before. A list has neither, folded or
+   step: from an item to its list, or from a page to the one before. The chat's arrow goes up, to Workspaces. A list has neither, folded or
    open, as the strip is the way to the chat. Android's own Back still goes from a list to the chat.
    A keyboard's ⌘[ and a Mac's swipe close what is open beside a list before they go up from the list, and Esc only closes it.
 8. Folding, opening and turning change how many columns show, and nothing else.
+9. From everywhere, buttons in sight lead to Workspaces, to the lists and to the chat, in [two presses at most](#the-ways-out).
+   A gesture or a long press is never the only way.
 
 The first column, a list or Workspaces, has a list's own width, and the second has
 the rest. Only a display that is partly folded moves that edge: the columns then
@@ -73,6 +75,24 @@ a chat of at least 360 all have to fit. The chat grows to 380, and the item has 
   key. Hiding always shows the lists.
 - **Partly folded,** a display keeps the chat over the lists, as the fold parts the columns.
 
+## The ways out
+
+| On show | To Workspaces | To the lists | To the chat |
+| --- | --- | --- | --- |
+| Workspaces, one column | On show | A workspace, then the chat's button if its chat shows | A workspace, then the strip if its lists show |
+| Workspaces and the chat | On show | The chat's button | On show |
+| The chat, one column or full screen | The arrow in its head | The chat's button | On show |
+| The chat over the lists | The arrow in its head | The chat's button, or a swipe down | On show |
+| The lists | The strip, then the chat's arrow | On show | The strip |
+| The chat in its own column | The button before its name | On show | On show |
+| The menu of the workspaces | On show | A workspace | A workspace, then the strip |
+
+With no workspaces yet, there are no lists and no chat to go to. A sheet and a picture have their own button to close them first.
+
+The model has this table too (`WAYS` in `navigation.ts`, ov-2366). A kind of screen without its three doesn't compile. Nor does a
+chat's head or a list's foot that leaves out the button the model says (`services/native/src/wiring/ways.ts`).
+`services/native/test/ways.test.mjs` goes through the model by every action, at one, two and three columns, and presses each way.
+
 ## Every action
 
 Where the chat has its own column, the two-column side holds, but for what is said above.
@@ -82,6 +102,7 @@ Where the chat has its own column, the two-column side holds, but for what is sa
 | **The app opens** | The chat of the workspace you were last on. With none, Workspaces | The same chat, with Workspaces beside it unless you chose full screen |
 | **A workspace** | It, as you left it: its chat, or its lists | The same |
 | **Full screen** (button or swipe) | There is none | The chat alone, from now on. Again, or Back: Workspaces is beside it |
+| **The chat's arrow** (none beside Workspaces or the lists) | Workspaces. From the chat over the lists too | Workspaces beside the same chat, and full screen is off |
 | **The chat's button** | With something needing you, the Needs you list. Else the list or item you left; at first, Needs you | Needs you or that list, and its item beside it |
 | **A row** | Its page, over the list | Its page, beside the list |
 | **A tab** | That list, or the item you left open in it | That list and its item |
@@ -114,6 +135,10 @@ twice, with "mini" under one and "studio" under the other.
 
 Where the model left a case open, the simplest rule was taken.
 
+- **The chat over the lists has the arrow to Workspaces, and not Workspaces beside it** (ov-2366), in two columns too. It is a quick
+  look: it covers the lists, and a swipe down or its button has them again. With Workspaces beside it, it would look the
+  same as the chat you get by going up, and where a swipe down led would be a guess. The arrow is the one it has
+  everywhere else, so one rule holds at every size. Its lists are kept behind it, and the chat's button opens them.
 - **Back goes up, not back in time.** A ticket opened from a landing goes back to the
   Board. The landing is still open under its tab.
 - **A workspace opens as you left it,** even if that is its lists. Each launch starts
