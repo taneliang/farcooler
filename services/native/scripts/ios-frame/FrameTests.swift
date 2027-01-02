@@ -719,7 +719,42 @@ final class FrameTests: XCTestCase {
       print("typed: the list's edge, \(took.map { "held \(Int($0)) points past it, went" } ?? "held on it and at 6 and 12 points to each side, did not go") from \(Int(was)) to \(Int(list.frame.width))")
       try see("the list's edge dragged")
     } else { miss("the list's edge dragged, there is none on show") }
-    XCTAssertTrue(lost.isEmpty && missed.isEmpty, [("the ticket lost its place", lost), ("not taken", missed)].filter { !$0.1.isEmpty }.map { "\($0): \($1.joined(separator: "; "))" }.joined(separator: ". "))
+    // Workspaces and the chat, the system's two columns too (ov-2370): hidden by the system's own button and brought back, and folded.
+    if duo, bars == "app" {
+      let space = "workspace-kitchen", own = ["ToggleSidebar", "Hide Sidebar", "Toggle Sidebar", "Show Sidebar", "Sidebar"]
+      func shows(_ workspaces: Bool, _ chat: Bool, _ when: String) throws {
+        try see(when)
+        typed(when)
+        if onShow(space) != workspaces { missed.append("\(when), Workspaces is \(workspaces ? "not " : "")on show") }
+        if onShow("pane-box") != chat { missed.append("\(when), the chat is \(chat ? "not " : "")on show") }
+        if chat, found("pane-box").exists, found("pane-box").value as? String != "half" { lost.append("\(when), what is typed is gone") }
+      }
+      if !onShow("pane-box"), !tap("strip-chat") { miss("a tap on the strip, which is not on show") }
+      Thread.sleep(forTimeInterval: 2)
+      if !tap("to-workspaces") { miss("the chat's arrow, which is not on show") }
+      try shows(true, true, "Workspaces beside the chat")
+      if let button = own.first(where: { onShow($0) }) {
+        print("typed: the system's button is '\(button)'")
+        _ = tap(button)
+        try shows(false, true, "Workspaces hidden by the system's button")
+        swipeBack()
+        try see("a swipe from the edge, with Workspaces hidden")
+        let swiped = onShow(space)
+        print("typed: with Workspaces hidden, a swipe from the edge \(swiped ? "brings it back" : "does nothing")")
+        if !swiped, !tap("to-workspaces") { miss("the chat's arrow, with Workspaces hidden") }
+        try shows(true, true, "Workspaces brought back")
+      } else { miss("the system's button, none of \(own.joined(separator: ", ")) is on show") }
+      // Folded is the chat, and a swipe from the edge goes back to Workspaces.
+      if poses(second) {
+        try shows(false, true, "the chat of two, folded")
+        swipeBack()
+        try shows(true, false, "a swipe back to Workspaces, folded")
+        if !tap("workspace-w") { miss("a tap on a workspace, folded") }
+        try shows(false, true, "the chat again, folded")
+      } else { miss("the chat beside Workspaces, the Simulator is not \(second)") }
+      if poses(first) { try shows(true, true, "Workspaces beside the chat, opened") } else { miss("the chat, the Simulator is not \(first)") }
+    }
+    XCTAssertTrue(lost.isEmpty && missed.isEmpty, [("what was kept is lost", lost), ("not taken", missed)].filter { !$0.1.isEmpty }.map { "\($0): \($1.joined(separator: "; "))" }.joined(separator: ". "))
   }
 
   // MARK: -

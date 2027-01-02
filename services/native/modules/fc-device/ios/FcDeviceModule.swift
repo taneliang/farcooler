@@ -36,12 +36,19 @@ public class FcDeviceModule: Module {
       Prop("two") { (view: SplitColumn, two: Bool) in view.two = two }
       Prop("foot") { (view: SplitColumn, foot: Double) in view.foot = foot }
       Prop("fold") { (view: SplitColumn, fold: Double) in view.fold = fold }
+      Prop("bar") { (view: SplitColumn, bar: Bool) in view.bar = bar }
+      Prop("back") { (view: SplitColumn, back: Bool) in view.back = back }
+      Prop("keys") { (view: SplitColumn, keys: Bool) in view.keys = keys }
+      Prop("turns") { (view: SplitColumn, turns: Int) in view.turns = turns }
+      Events("onSwipe")
       OnViewDidUpdateProps { (view: SplitColumn) in view.settle() }
     }
     /// Beside a split view, which it gives its columns in a tab.
     View(SplitSeat.self) {}
     /// Whether react-native-screens was built with its split view (split-plugin.js).
     Constant("splits") { () -> Bool in NSClassFromString("RNSSplitHostComponentView") != nil }
+    /// SplitColumn has what Workspaces beside the chat needs of it (ov-2370).
+    Constant("splitsFront") { () -> Bool in true }
     /// Keeps a conversation and its box on the keyboard (KeyboardFollow.swift, ov-2314). A build from before then has one that
     /// follows a finger alone, and says `follows`.
     View(KeyboardFollow.self) {

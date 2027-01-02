@@ -88,6 +88,7 @@ import { ticketScreen } from './wiring/screens/ticket'
 import { Shell, type PageLayout } from './wiring/shell'
 import { Stack, type Screens, type Started, type Wired } from './wiring/stack'
 import { tabOf } from './wiring/tab-names'
+import { isUp } from './wiring/ways'
 import type { TabPages } from './wiring/tabs'
 import { useColumnsLog, usePlaceLog, useRunnerLog } from './wiring/test-log'
 import { useWorkspace } from './wiring/workspace'
@@ -153,10 +154,10 @@ function Main({ loaded, runner, tap, address, kept, sample }: Started & { addres
   const listed = useMemo(() => spaces.rows.map(({ id }) => id), [spaces.rows])
   const theme = useNavigatorTheme()
   const frame = useFrame(Window === Shell)
-  const { columns } = frame
+  const { columns, across } = frame
   useColumnsLog(source, frame)
   const boardTabs = useBoardTabs(had.tabs), [tabs, setTabs] = boardTabs
-  const place = usePlace({ source, glacier, workspace: useWorkspace(source), listed, kept: had, columns, beside: frame.beside !== null, first: address !== null || runner.remote?.ask || sample ? 'chat' : runner.remote ? 'link' : 'account' })
+  const place = usePlace({ source, glacier, workspace: useWorkspace(source), listed, kept: had, columns, across, beside: frame.beside !== null, first: address !== null || runner.remote?.ask || sample ? 'chat' : runner.remote ? 'link' : 'account' })
   const { workspace, read, talks } = place
   usePlaceLog(place.nav)
   useRunnerLog(source, glacier, workspace)
@@ -189,10 +190,10 @@ function Main({ loaded, runner, tap, address, kept, sample }: Started & { addres
   }
   return (
     <GlacierContext.Provider value={glacier}>
-      {at !== null && <Watch runner={at} workspace={workspace} board={!place.chat && place.place === 'board' && (columns || !place.open)} chat={talks} />}
+      {at !== null && <Watch runner={at} workspace={workspace} board={!isUp(place.screen) && place.place === 'board' && (columns || !place.open)} chat={talks} />}
       <Connection source={source}>
         <Window app={app} colors={theme} pages={tabPages} pageLayout={pageLayout}
-          after={<>{TabsCheck && <TabsCheck tab={tabOf(place.place)} chat={place.chat} words={words} />}{SlideCheck && <SlideCheck />}{MAC && source === null && <SampleData />}</>}>
+          after={<>{TabsCheck && <TabsCheck tab={tabOf(place.place)} chat={isUp(place.screen)} words={words} />}{SlideCheck && <SlideCheck />}{MAC && source === null && <SampleData />}</>}>
           {conversationOf(app)}
         </Window>
         <Keys app={app} />

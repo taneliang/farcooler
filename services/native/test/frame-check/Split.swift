@@ -18,6 +18,10 @@ import Foundation
   /// The chat over the work, which is the model's, and in its column; and whether it had one when last looked at.
   private var over = false, kept = true, beside = false
 
+  /// Workspaces and the chat over the lists, which the chat's arrow leads to (ov-2370): hidden by the system's button, and folded which of the two shows.
+  private var front = false, hides = false, up = false
+  private var spaces: Bool { front && (collapsed ? up : !hides) }
+
   init(_ bars: String) { self.bars = bars }
 
   private var collapsed: Bool { pane.size == "phone" || pane.folded }
@@ -33,6 +37,8 @@ import Foundation
   private func sync() {
     pane.sync()
     if let was, was != collapsed, pane.fault == .rewound { note = 57 }
+    if let was, was != collapsed, front, pane.fault == .unkept { pane.typed = "" }
+    if let was, was != collapsed { up = false }
     was = collapsed
     if !four, beside, kept { over = true }
     if four, over { kept = true; over = false }
@@ -42,7 +48,18 @@ import Foundation
   func shows(_ id: String) -> Bool {
     sync()
     if pane.fault == .empty, id != "shell" { return false }
+    if front {
+      return switch id {
+      case "workspace-kitchen", "workspace-w": spaces
+      case "pane-box", "pane-thread": !collapsed || !up
+      case "to-workspaces": !spaces
+      case "ToggleSidebar": spaces && !collapsed && pane.fault != .unbuttoned
+      case "chat": true
+      default: false
+      }
+    }
     return switch id {
+    case "to-workspaces": shipped && modal
     case "shell", "split-said": !modal
     case "ticket:t-1960", "split-list", "column-list": list && !hidden
     case "strip-chat": list && !chat && !(hidden && pane.fault == .stripless)
@@ -58,6 +75,9 @@ import Foundation
 
   func tap(_ id: String) {
     switch id {
+    case "to-workspaces": front = true; hides = false; up = collapsed
+    case "ToggleSidebar": hides = true
+    case "workspace-w": up = false
     case "ticket:t-1960": open = pane.fault != .unopened; note = 57
     case "strip-chat": if four { kept = true } else { over = true }
     case "split-chat-away": if four { kept = false } else { over = false }
@@ -78,6 +98,7 @@ import Foundation
   /// The system's swipe back is off where its bar is hidden, as an assumption: the walk then needs our own Back. The app's own
   /// pages, folded, are a phone's, with the system's bar.
   func drag(from: CGPoint, to: CGPoint) {
+    if front { if from.x < 10, to.x > 100 { if collapsed { up = true } else { hides = false } }; return }
     if !modal, open, from.x == to.x, to.y > from.y {
       if pane.fault == .trailing { trail = [trail.first ?? note, trail.first ?? note, note - 2] }
       note -= 4

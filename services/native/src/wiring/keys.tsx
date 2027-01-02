@@ -18,6 +18,7 @@ import { showBeside } from './beside'
 import { act, CHAT_BOX, keyState, leave, type KeyApp } from './key-actions'
 import type { Wired } from './stack'
 import { SHEET, tabOf } from './tab-names'
+import { isUp } from './ways'
 
 /// Long enough for what was asked for to be on show, which a key then goes to.
 const SHOWN_MS = 350
@@ -47,7 +48,7 @@ function Commands({ app }: { app: Wired }): ReactNode {
   )
   const state: AppState = {
     palette: palette !== null, workspaces, workspace, onMac: !!FcDevice.onMac, beside: fits ? beside !== null : null,
-    ...keyState({ here, chat: place.chat, over: place.over, sheet, open: closeOpen(place.nav) !== null, up: ![null, place.nav].includes(backByKey(place.nav)) }),
+    ...keyState({ here, chat: isUp(place.screen), over: place.screen === 'over', sheet, open: closeOpen(place.nav) !== null, up: ![null, place.nav].includes(backByKey(place.nav)) }),
   }
   const screens = words.screens
   const keys = JSON.stringify(appKeys(state, screens))
@@ -71,7 +72,7 @@ function Commands({ app }: { app: Wired }): ReactNode {
     act(id, keyApp(false))
   }
   const keyApp = (open: boolean): KeyApp => ({
-    here: keysHere.read(), chat: place.chat, over: place.over, beside: fits ? beside !== null : null, place: place.place, columns, sheet,
+    here: keysHere.read(), chat: isUp(place.screen), over: place.screen === 'over', beside: fits ? beside !== null : null, place: place.place, columns, sheet,
     opened: place.open && 'id' in place.open.item ? place.open.item.id : null,
     openIn: to => !!openIn(place.nav, to as Place),
     workspaces: workspaces.map(each => each.id), workspace,

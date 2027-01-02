@@ -203,7 +203,7 @@ test('the UI test goes back from a ticket with the chat closed, and a step that 
     const steps = bars => JSON.parse(readFileSync(join(out, `${size}-split-${bars}.json`), 'utf8'))
     return { code, stdout, steps, table: readFileSync(join(out, 'split.md'), 'utf8'), out }
   }
-  const [duo, phone, ipad, shut, mute, hung, own, stripless, rewound, asked, empty, stale, unedged, unswiped, trailing] = await Promise.all([
+  const [duo, phone, ipad, shut, mute, hung, own, stripless, rewound, asked, empty, stale, unedged, unswiped, trailing, unbuttoned, unkept] = await Promise.all([
     walk('duo', 'duo'), walk('phone', 'phone'), walk('ipad', 'ipad-13'),
     walk('shut', 'phone', { FC_PANE: 'unopened' }), walk('mute', 'phone', { FC_PANE: 'mute', FC_LIMITS: 'said=1' }),
     // As native.yml walks a device, and its fourth picture never comes.
@@ -217,6 +217,8 @@ test('the UI test goes back from a ticket with the chat closed, and a step that 
     // A swipe back that does nothing from the edge, or anywhere; and a scroll that is read before it rests.
     walk('unedged', 'duo', { FC_BARS: 'app', FC_PANE: 'unedged' }), walk('unswiped', 'duo', { FC_BARS: 'app', FC_PANE: 'unswiped' }),
     walk('trailing', 'duo', { FC_BARS: 'app', FC_PANE: 'trailing' }),
+    // Workspaces beside the chat (ov-2370), with no button of the system's; and folding empties the message box.
+    walk('unbuttoned', 'duo', { FC_BARS: 'app', FC_PANE: 'unbuttoned' }), walk('unkept', 'duo', { FC_BARS: 'app', FC_PANE: 'unkept' }),
   ])
   for (const { code, stdout } of [duo, phone, ipad]) assert.equal(code, 0, stdout)
   const at = (walked, bars, step) => { const { said } = walked.steps(bars).find(found => found.step === step); return [said.folded, said.open, said.chat] }
@@ -240,15 +242,22 @@ test('the UI test goes back from a ticket with the chat closed, and a step that 
   assert.deepEqual(readdirSync(duo.out).filter(name => /[":<>|*?\r\n]/.test(name)), [])
 
   assert.equal(own.code, 0, own.stdout)
-  assert.deepEqual(readdirSync(own.out).filter(name => name.startsWith('split-duo-app-')).sort((a, b) => parseInt(a.slice(14)) - parseInt(b.slice(14))).slice(-4).map(name => name.replace(/^split-duo-app-\d+-|\.png$/g, '')),
-    ['a-swipe-the-other-way', 'the-chat-with-the-list-hidden', 'the-list-shown-again', 'the-list\'s-edge-dragged'])
+  assert.deepEqual(readdirSync(own.out).filter(name => name.startsWith('split-duo-app-')).sort((a, b) => parseInt(a.slice(14)) - parseInt(b.slice(14))).slice(-12).map(name => name.replace(/^split-duo-app-\d+-|\.png$/g, '')),
+    ['a-swipe-the-other-way', 'the-chat-with-the-list-hidden', 'the-list-shown-again', 'the-list\'s-edge-dragged', 'Workspaces-beside-the-chat', 'Workspaces-hidden-by-the-system\'s-button', 'a-swipe-from-the-edge-with-Workspaces-hidden', 'Workspaces-brought-back',
+      'the-chat-of-two-folded', 'a-swipe-back-to-Workspaces-folded', 'the-chat-again-folded', 'Workspaces-beside-the-chat-opened'])
+  assert.match(own.table, /the system's button is 'ToggleSidebar'/)
+  assert.match(own.table, /a swipe from the edge brings it back/)
+  for (const [walked, what] of [[unbuttoned, /not taken: the system's button, none of ToggleSidebar, /], [unkept, /what was kept is lost: the chat of two, folded, what is typed is gone/]]) {
+    assert.equal(walked.code, 1, walked.stdout)
+    assert.match(readFileSync(join(walked.out, 'duo-split-app.log'), 'utf8'), what)
+  }
   assert.match(own.table, /the list's edge, held 6 points past it, went from 320 to 415/)
   assert.equal(stripless.code, 1)
   assert.match(readFileSync(join(stripless.out, 'duo-split-app.log'), 'utf8'), /with the list hidden there is no way to the chat/)
 
   assert.match(own.table, /the ticket, folded or turned, is read from note 49, and was from 49\n/)
   assert.equal(rewound.code, 1)
-  assert.match(readFileSync(join(rewound.out, 'duo-split-app.log'), 'utf8'), /the ticket lost its place: folded or turned, from note 49 to 57; opened or turned back, from note 49 to 57/)
+  assert.match(readFileSync(join(rewound.out, 'duo-split-app.log'), 'utf8'), /what was kept is lost: folded or turned, from note 49 to 57; opened or turned back, from note 49 to 57/)
   // It still took every picture.
   assert.ok(readdirSync(rewound.out).includes(readdirSync(own.out).find(name => name.endsWith('edge-dragged.png'))))
   assert.equal(asked.code, 0, asked.stdout)

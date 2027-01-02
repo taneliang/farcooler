@@ -13,10 +13,23 @@ import UIKit
 ///   inside it, and has its own. Folded, a swipe from the edge did nothing (run 53053690202).
 /// - `foot` is what the strip takes at the column's foot, so that its list ends clear of it.
 /// - `fold` is what a display that is partly folded asks for between the columns.
-public class SplitColumn: ExpoView {
+///
+/// Workspaces beside the chat (ov-2370, src/wiring/split-front.tsx) has no pages of its own in its columns, so there:
+///
+/// - `bar` keeps the system's bar over the column, for the system's own sidebar button in it.
+/// - `back` has the swipe from the edge go back, with one column: the stack is the column's own. A stack whose bar is hidden takes
+///   none until something else answers for it. `onSwipe` says that one has begun, and the column that appears that it went through.
+/// - `keys` gives this split view the Mac's sidebar key while it is over the window (MacSidebar.swift).
+public class SplitColumn: ExpoView, UIGestureRecognizerDelegate {
   var two = false
   var foot: Double = 0
   var fold: Double = 0
+  var bar = false
+  var back = false
+  var keys = false
+  /// How often UIKit has made two columns of one. It is only for this to look again after each.
+  var turns = 0
+  let onSwipe = EventDispatcher()
   /// Kept: the column that is out of sight is in no window, and must be told all the same.
   private weak var split: UISplitViewController?
   private weak var column: UINavigationController?
@@ -33,15 +46,23 @@ public class SplitColumn: ExpoView {
 
   func settle() {
     if window != nil { find() }
-    if let column = column {
-      if !column.isNavigationBarHidden { column.setNavigationBarHidden(true, animated: false) }
-      column.interactivePopGestureRecognizer?.isEnabled = false
-      if #available(iOS 26.0, *) { column.interactiveContentPopGestureRecognizer?.isEnabled = false }
+    if let column = column, !strayed {
+      if column.isNavigationBarHidden == bar { column.setNavigationBarHidden(!bar, animated: false) }
       let now = column.additionalSafeAreaInsets
       if abs(now.bottom - CGFloat(foot)) > 0.5 || abs(now.left - CGFloat(fold)) > 0.5 {
         column.additionalSafeAreaInsets = UIEdgeInsets(top: now.top, left: CGFloat(fold), bottom: CGFloat(foot), right: now.right)
       }
     }
+    // With one column both are in the first one's stack, whose own column may not have been in a window yet.
+    for stack in stacks {
+      if #available(iOS 26.0, *) { stack.interactiveContentPopGestureRecognizer?.isEnabled = false }
+      guard let swipe = stack.interactivePopGestureRecognizer else { continue }
+      swipe.isEnabled = back
+      if back { swipe.delegate = self }
+    }
+    #if targetEnvironment(macCatalyst)
+    if keys { MacSidebar.front = split } else if let split = split, MacSidebar.front === split { MacSidebar.front = nil }
+    #endif
     // On what holds the split view, which takes how wide it is from there, as from a window.
     if #available(iOS 17.0, *), let split = split {
       let holder: UIViewController = split.parent ?? split
@@ -50,6 +71,26 @@ public class SplitColumn: ExpoView {
         holder.traitOverrides.horizontalSizeClass = size
       }
     }
+  }
+
+  /// With one column the second was in the first one's stack. Two again, and until this is in a window, that stack is still the one it
+  /// found, and is not its to say anything of: it would hide the first column's bar.
+  private var strayed: Bool {
+    guard let split = split, let column = column, !split.isCollapsed else { return false }
+    return column === split.viewController(for: .primary) && !isDescendant(of: column.view)
+  }
+
+  /// The stacks whose swipe back is this view's to say: the column's, and the first column's, which with one column both are in.
+  private var stacks: [UINavigationController] {
+    let first = split?.viewController(for: .primary) as? UINavigationController
+    return [column, first === column ? nil : first].compactMap { $0 }
+  }
+
+  public override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+    guard let stack = stacks.first(where: { $0.interactivePopGestureRecognizer === gesture }) else { return super.gestureRecognizerShouldBegin(gesture) }
+    guard back, stack.viewControllers.count > 1 else { return false }
+    onSwipe([:])
+    return true
   }
 
   /// The first navigation controller above this is the column's: the pages' are beside it, not over it.

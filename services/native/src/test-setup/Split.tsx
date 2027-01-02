@@ -33,7 +33,7 @@ import { DrawnStrip, useCount } from '../wiring/strip'
 import { PLACE_OF, TAB_IDS, tabTitle } from '../wiring/tab-names'
 import { createTabNavigator } from '../wiring/tab-navigator.web'
 import { AppTabs } from '../wiring/tabs'
-import { outOf } from '../wiring/ways'
+import { isUp, outOf } from '../wiring/ways'
 import { spaceOf } from '../wiring/whose'
 import { note } from './note'
 
@@ -95,16 +95,16 @@ export function SplitShell({ bars, app, colors, pages, pageLayout, children, onR
   const four = width >= FOUR
   const [kept, keep] = useState(true)
   const [beside, setBeside] = useState(four)
-  const chat = beside ? kept : place.chat
+  const up = isUp(place.screen), chat = beside ? kept : up
   const opened = place.open !== null
-  const { toChat, work, down } = place
-  const uncover = useCallback((): void => (place.over ? down : work)(), [place.over, down, work])
+  const { toChat, work, down } = place, over = place.screen === 'over'
+  const uncover = useCallback((): void => (over ? down : work)(), [over, down, work])
   useLayoutEffect(() => {
     if (!four && beside && kept) toChat()
     // Asked for beside its column, as by the strip, or open over the work as the window widened.
-    if (four && place.chat) { keep(true); uncover() }
+    if (four && up) { keep(true); uncover() }
     setBeside(four)
-  }, [four, beside, kept, place.chat, toChat, uncover])
+  }, [four, beside, kept, up, toChat, uncover])
 
   const seen = useRef<Partial<Record<Name, Seen>>>({}), heard = useRef<string[]>([])
   const [said, setSaid] = useState('')

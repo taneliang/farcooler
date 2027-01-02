@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { WAYS } from '@farcooler/glacier-core/select/navigation'
+import { besides, launch, listAway, listHides, screenOf, tapTab, toWork, toWorkspaces, WAYS } from '@farcooler/glacier-core/select/navigation'
 import { load } from './load.mjs'
 
 const ways = load('src/wiring/ways.ts', { '@farcooler/glacier-core/select/navigation': { WAYS } })
@@ -60,20 +60,23 @@ function window({ chatBeside, opened }) {
   const { Shell } = load('src/wiring/shell.tsx', {
     react: shellHooks.react, 'react-native': native, '@react-navigation/native': { NavigationContainer: 'NavigationContainer' },
     '@farcooler/glacier-core/select/layout': { columnsOf: () => ({ list: 320, gap: 0, stack: null }), NAV_WIDTH: {} },
-    '@farcooler/glacier-core/select/navigation': { askable: () => null }, '../screens/keys-here': { keysHere: { boxes: new Map() } }, './settled': { SETTLE: 0 },
+    '@farcooler/glacier-core/select/navigation': { askable: () => null, listAway }, '../screens/keys-here': { keysHere: { boxes: new Map() } }, './settled': { SETTLE: 0 },
     '../../modules/fc-device': { FcDevice: {} }, '../../modules/fc-device/mac-hand': { MacHand: null }, '../mac/hands': { Doors: Provider('Doors') }, '../shared/hand': { Hands: Provider('Hands') },
     '../screens/motion': { useStill: () => false }, '../shared/shows': { PaneShows: Provider('PaneShows') }, '../shared/theme': theme, './front': { Front: 'Front' }, './spaces-menu': { SpacesMenu: 'SpacesMenu' }, './screens/workspaces': {},
-    './chat': { Chat: 'Chat' }, './columns': { ChatBeside: Provider('ChatBeside'), ColumnsHere: Provider('ColumnsHere'), Foot: Provider('Foot') },
+    './chat': { Chat: 'Chat' }, './columns': { Sides: Provider('Sides'), ColumnsHere: Provider('ColumnsHere'), Foot: Provider('Foot') },
     './slide': { Lift: Provider('Lift'), useSlide: () => ({}) }, './still-words': { Still: 'Still', StillWork: 'StillWork', useStillWords: () => ({}), useStillWork: () => ({}) },
     '../screens/split': { SPLIT: true }, './strip': { stripBy: () => 'glass' }, './ways': ways, './tab-navigator': { SYSTEM_BAR: true }, './tabs': { AppTabs: 'AppTabs' },
   })
   const frame = { fold: null, layout: { list: 320, nav: 'tabs' }, edges: { left: 0, right: 0, bottom: 0 }, insets: { top: 0, right: 0, bottom: 0, left: 0 }, width: 1440, height: 900, beside: chatBeside ? 360 : null, fits: true, onNav() {} }
-  const shell = () => shellHooks.draw(() => Shell({ app: { connection: {}, frame, loaded: { words: { screens: {} } }, workspace: 'w', place: { nav: { listing: false }, aside: chatBeside } }, colors: {}, pages: {} }))
+  /// The app's model, on the Board, with the chat in its own column or put away.
+  let model = tapTab(toWork(besides(launch({ workspaces: ['w'], last: 'w', columns: 2 }), chatBeside)), 'board')
+  const hides = (place, on) => { model = listHides(model, place, on) }
+  const placeNow = () => ({ nav: model, screen: screenOf(model), takesBeside: true, hides })
+  const shell = () => shellHooks.draw(() => Shell({ app: { connection: {}, frame, loaded: { words: { screens: {} } }, workspace: 'w', place: placeNow() }, colors: {}, pages: {} }))
 
   const columnsHooks = hooks()
-  const ChatBeside = columnsHooks.react.createContext
   const columns = load('src/wiring/columns.tsx', {
-    react: { ...columnsHooks.react, createContext: ChatBeside },
+    react: columnsHooks.react,
     '@react-navigation/native': {
       createNavigatorFactory: navigator => navigator, useIsFocused: () => true, StackRouter: {},
       useNavigationBuilder: () => ({
@@ -84,11 +87,11 @@ function window({ chatBeside, opened }) {
     '@react-navigation/native-stack': { NativeStackView: 'Pages' }, 'react-native': native, 'react-native-screens/experimental': { SafeAreaView: 'SafeAreaView' },
     '../screens/column': { BesideList: Provider('BesideList'), ColumnSides: Provider('ColumnSides') }, '../screens/Connection': { Connected: 'Connected', SaidBeside: Provider('SaidBeside') },
     '../screens/header': { marked: of => of, showsList: () => ({}) }, '../screens/kept-list': { ListTop: Provider('ListTop') }, '../screens/split': { SPLIT: true },
-    '../shared/icons': { SCREEN_ICONS: {}, TAB_ICONS: {} }, '../shared/theme': theme, './split': { SplitColumns: 'SplitColumns' }, './tab-names': { openedAt: routes => routes.length > 1 ? 1 : -1 },
+    '../shared/icons': { SCREEN_ICONS: {}, TAB_ICONS: {} }, '../shared/theme': theme, './split': { SplitColumns: 'SplitColumns' }, './tab-names': { openedAt: routes => routes.length > 1 ? 1 : -1, placeOfRoot: page => page === 'Board' ? 'board' : null }, './ways': ways,
   })
   // The shell's word to the columns, and where they are, as the two contexts would give them.
   columns.ColumnsHere.value = { columns: { list: 320, gap: 0, stack: null }, left: 0 }
-  Object.defineProperty(columns.ChatBeside, 'value', { get: () => one(shell(), 'ChatBeside').props.value })
+  Object.defineProperty(columns.Sides, 'value', { get: () => one(shell(), 'Sides').props.value })
   const tab = () => columnsHooks.draw(() => columns.createColumnsNavigator({}))
 
   const chatHooks = hooks()
@@ -101,7 +104,7 @@ function window({ chatBeside, opened }) {
   const chat = () => {
     // The front gives the chat its part of the window.
     const { props } = one(shell(), 'Front').props.children({ width: 360, insets: frame.insets })
-    const app = { ...props.app, loaded: { words: { screens: {}, chats: { elsewhere: {} } } }, spaces: { rows: [] }, place: { screen: chatBeside ? 'beside' : 'over', aside: chatBeside, talks: chatBeside } }
+    const app = { ...props.app, loaded: { words: { screens: {}, chats: { elsewhere: {} } } }, spaces: { rows: [] }, place: { ...placeNow(), talks: chatBeside } }
     return chatHooks.draw(() => Chat({ ...props, app }))
   }
 
@@ -134,13 +137,14 @@ for (const chatBeside of [true, false]) {
 }
 
 // Workspaces (ov-2246) says it where no chat is beside it: alone, or beside "Nothing opened".
-for (const [front, at, says] of [['list', 'w', true], ['list', null, true], ['both', 'w', false], ['both', null, true]]) {
-  test(`Workspaces with the front at ${front} and ${at ? 'a' : 'no'} chat ${says ? 'says' : 'leaves'} a loss`, () => {
+for (const [columns, at, says] of [[1, 'w', true], [1, null, true], [2, 'w', false], [2, null, true]]) {
+  test(`Workspaces with ${columns} of the two columns and ${at ? 'a' : 'no'} chat ${says ? 'says' : 'leaves'} a loss`, () => {
     const { WorkspacesPage } = load('src/wiring/screens/workspaces.tsx', {
       react: { useMemo: make => make(), useState: first => [first, () => {}] }, '@farcooler/glacier-core/select/hooks': { useSelector: () => true }, '../../screens/Workspaces': { Workspaces: 'Workspaces' },
-      '../../screens/Connection': { ConnectionLine: 'ConnectionLine', MarkAt: Provider('MarkAt'), SaidBeside: Provider('SaidBeside'), useSpins: () => false },
+      '../../screens/Connection': { ConnectionLine: 'ConnectionLine', MarkAt: Provider('MarkAt'), SaidBeside: Provider('SaidBeside'), useSpins: () => false }, '../ways': ways,
     })
-    const app = { spaces: { rows: [] }, place: { front, nav: { at } }, loaded: { words: {} }, connection: {} }
+    const chat = launch({ workspaces: ['w'], last: at, columns }), nav = toWorkspaces(chat)
+    const app = { spaces: { rows: [] }, place: { screen: screenOf(nav), nav }, loaded: { words: {} }, connection: {} }
     const { line } = WorkspacesPage({ app, part: { insets: {} } }).props
     assert.equal(!line.props.value, says)
     assert.equal(one(line, 'ConnectionLine').props.topic, 'chats')

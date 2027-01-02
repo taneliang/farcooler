@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { StyleSheet, View } from 'react-native'
-import { Split, type SplitHostCommands } from 'react-native-screens/experimental'
+import { Split, type SplitColumnMetrics, type SplitHostCommands } from 'react-native-screens/experimental'
 
 import { SplitColumn, SplitSeat } from '../../modules/fc-device/split-column'
 import { windowLog } from '../screens/list-log'
@@ -16,7 +16,10 @@ import { windowLog } from '../screens/list-log'
 /// The least and the most that a list is dragged to. What is opened keeps a phone's narrowest page.
 const LEAST = 260, MOST = 480, REST = 280
 /// What a list opens at: docs/mac-app.md's. An iPhone Duo upright has less room, and says so.
-const WIDE = 320
+export const WIDE = 320
+/// How wide the system makes the columns, for a list of `width`: that exactly where a fold `parts` them.
+export const metricsOf = (width: number, parts: boolean): SplitColumnMetrics => parts ? { minimumPrimaryColumnWidth: width, preferredPrimaryColumnWidthOrFraction: width, maximumPrimaryColumnWidth: width, minimumSecondaryColumnWidth: REST }
+  : { minimumPrimaryColumnWidth: LEAST, preferredPrimaryColumnWidthOrFraction: Math.min(WIDE, width), maximumPrimaryColumnWidth: MOST, minimumSecondaryColumnWidth: REST }
 
 export interface Shown { show(): void }
 
@@ -39,8 +42,7 @@ export function SplitColumns({ two, width, fold, foot, alone, list, open, onHidd
 }): ReactNode {
   const host = useRef<SplitHostCommands>(null)
   useEffect(() => { shown.current = { show: () => host.current?.show('primary') }; return () => { shown.current = null } }, [shown])
-  const metrics = useMemo(() => fold ? { minimumPrimaryColumnWidth: width, preferredPrimaryColumnWidthOrFraction: width, maximumPrimaryColumnWidth: width, minimumSecondaryColumnWidth: REST }
-    : { minimumPrimaryColumnWidth: LEAST, preferredPrimaryColumnWidthOrFraction: Math.min(WIDE, width), maximumPrimaryColumnWidth: MOST, minimumSecondaryColumnWidth: REST }, [fold, width])
+  const metrics = useMemo(() => metricsOf(width, fold > 0), [fold, width])
   const changed = useCallback(({ nativeEvent: { nextDisplayMode } }: { nativeEvent: { nextDisplayMode: string } }) => onHidden(nextDisplayMode === 'secondaryOnly'), [onHidden])
   return (
     <View style={styles.fill} collapsable={false}>

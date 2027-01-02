@@ -221,6 +221,7 @@ const shown = () => JSON.parse(readFileSync(process.env.SHOWN, 'utf8'))
 // The app's columns, as they should be: a sidebar of 220 that the list's column goes under, a list whose scroll bar is just short of its edge, and one that is
 // hidden when it is dragged shut. STUCK: the strip goes with a hidden list, the edge is never dragged wider, the sidebar never
 // comes back, one column has no Back, and a ticket made again is at its newest note, of 60.
+// Opened on the chat it has Workspaces beside it, or with one column over it. STUCK there: the key hides it for good, the system's button is not there, and the box is emptied as the window narrows.
 const kept = process.env.SHOWN + '.columns', stuck = !!process.env.STUCK
 const is = { wide: 320, two: true, note: 57, ...existsSync(kept) && JSON.parse(readFileSync(kept, 'utf8')) }
 const list = !is.chat && (is.two ? !is.hidden : !is.open), x = is.bare ? 0 : 220
@@ -232,6 +233,21 @@ const beside = !process.env.NOCOLUMN && !existsSync(put) && across >= (is.bare ?
 const on = { 'column-list': list, 'ticket:t-1960': list && !is.scrolled, 'ticket-box': is.open && !is.chat, 'pane-box': is.chat, 'Show the list': is.two && is.hidden && !is.chat && !stuck, BackButton: !is.two && is.open && !stuck }
 on['strip-ask'] = !is.chat && !beside && !(stuck && is.hidden)
 if (beside) on['pane-box'] = true
+const front = { hides: false, up: false, typed: '', ...is.front, on: existsSync(process.env.SHOWN) && shown().screen === 'orchestrator' && across < 1380 }
+if (front.on) {
+  const list = is.two ? !front.hides : front.up, chat = is.two || !front.up
+  Object.assign(on, { 'workspace-kitchen': list, 'workspace-w': list, 'pane-box': chat, 'to-workspaces': chat && !list, 'Hide Sidebar': is.two && list && !stuck })
+  if (what === 'key' && width === '1') { if (!front.hides || !stuck) front.hides = !front.hides }
+  if (what === 'key' && width === '9') front.typed = readFileSync(process.env.SHOWN + '.paste', 'utf8')
+  if (what === 'size' && wide < 760 && stuck) front.typed = ''
+  if (what === 'click' && on[width]) {
+    if (width === 'Hide Sidebar') front.hides = true
+    if (width === 'to-workspaces') { if (is.two) front.hides = false; else front.up = true }
+    if (width.startsWith('workspace-')) front.up = false
+  }
+  is.front = front
+}
+if (what === 'pasteboard') { writeFileSync(process.env.SHOWN + '.paste', width); process.exit() }
 if (what === 'size') { if (stuck && is.two !== wide >= 760) is.note = 57; is.two = wide >= 760 }
 if (what === 'scroll') is.note -= Math.round(Number(height) / 100)
 if (what === 'drag') {
@@ -241,7 +257,7 @@ if (what === 'drag') {
   else if (to < 130) is.hidden = true
   else if (past === 3 && !stuck) is.wide = Math.min(480, Math.max(260, to - past))
 }
-if (what === 'key' && width !== '38') is.bare = stuck || !is.bare
+if (what === 'key' && width !== '38' && !front.on) is.bare = stuck || !is.bare
 if (what === 'key' && width === '38') {
   if (!existsSync(put)) { if (!process.env.STAYS) writeFileSync(put, '') }
   else if (!process.env.GONE) require('fs').rmSync(put)
@@ -254,6 +270,7 @@ if (what === 'click') {
   if (width === 'strip-ask') is.chat = true
 }
 writeFileSync(kept, JSON.stringify(is))
+if (what === 'texts' && width === 'pane-thread') { console.log(JSON.stringify({ text: 'The gripper holds a wet plate now.', top: 40, height: 20, of: 300 })); process.exit() }
 if (what === 'texts') { for (const [i, text] of ['Note ' + (is.note - 1) + ': words', 'Note ' + is.note + ': words', 'Note · progress', 'Note ' + (is.note + 1) + ': words'].entries()) console.log(JSON.stringify({ text, top: -60 + 60 * i, height: 50, of: 300 })); process.exit() }
 if (what === 'where') { console.log(JSON.stringify({ frame: !on[width] ? null : width === 'column-list' ? [0, 0, x + is.wide, 700] : [x + 16, 100, is.wide - 32, 60] })); process.exit() }
 const read = () => {
@@ -263,6 +280,7 @@ const read = () => {
   const line = (word, x, y, w, h = 20) => ({ role: 'AXStaticText', words: [word], frame: [x, y, w, h] })
   const edges = screen === 'board' ? [line('Board', 236, 40, 60), line('Search tickets', process.env.SKEW ? 228 : 236, 70, 288, 28), line('ticket:t-1960', 236, 120, 288, 50)]
     : screen === 'needs' && words.includes('Board: keep the tab across a reload') ? [line('Board: keep the tab across a reload', 556, 20, 300), line('ov-1960 · filed 38m ago', 556, 60, 200)] : []
+  if (front.on) edges.push({ role: 'AXTextArea', words: ['pane-box'], value: front.typed, frame: [400, 700, 300, 40] })
   return [...edges, { role: 'AXWindow', words: ['SceneWindow', beside && screen === 'orchestrator' ? 'Needs you' : name], frame: [0, 0, across, 900] },
     { role: 'AXGroup', words: words.filter(word => !beside || word !== 'strip-ask'), frame: [0, 40, 300, 600] }, ...chat]
 }
@@ -384,11 +402,20 @@ test('the columns are dragged, hidden and narrowed, and a person who would be st
   assert.ok(taken(stuck.out) >= 9, stuck.said)
 })
 
+test('Workspaces beside the chat is hidden, brought back and narrowed, and what is lost or stuck there fails the run', async () => {
+  const taken = out => readdirSync(out).filter(file => /^front-\d+-.*\.png$/.test(file)).length
+  const [good, stuck] = await Promise.all([open('front'), open('front-stuck', { STUCK: '1' })])
+  assert.equal(good.code, 0, good.said)
+  assert.match(good.said, /front: the system's button is 'Hide Sidebar'/)
+  assert.equal(taken(good.out), 12)
+  for (const what of [/FAILED: front, back by the key: workspaces not on show/, /FAILED: front, hidden by the system’s button: nothing on show is ToggleSidebar or /, /FAILED: front, 700 wide: the message box has '', not 'Kept by the Mac run'/]) assert.match(stuck.said, what)
+})
+
 test('the run tries the hands, and fails by name what an app does not do', async () => {
   const ran = await open('hands', {}, 30)
   assert.equal(ran.code, 1)
   assert.match(ran.said, /FAILED: hands: a right-click opens a row’s menu, in one column: /)
-  assert.match(ran.said, /FAILED: hands: text pastes into a message: /)
+  assert.match(ran.said, /FAILED: hands: Return sends a message: /)
   // Kept with the pictures, for whoever has no log of the run.
   assert.match(readFileSync(join(ran.out, 'wrong.txt'), 'utf8'), /^hands: a right-click opens a row’s menu, in one column: /m)
 })

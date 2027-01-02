@@ -4,7 +4,7 @@
 ///
 /// It has a head of its own, since no page of the navigator's is over the system's tab bar: whose chat it is, by the
 /// workspace's name, and the button to its lists (ov-2269). Before those is the way to the others (ov-2246): back to
-/// Workspaces, or beside it the button that gives the chat the whole display. Over the lists there is a grabber too,
+/// Workspaces, or beside it the button that gives the chat the whole display (the system's own, on a Mac and iPhone Duo: split-front.tsx). Over the lists there is a grabber too,
 /// and a drag down puts the chat away (slide.tsx). Which ways out there are is the model's to say, and the head can't be drawn
 /// without them (ways.ts, ov-2366). In large text a narrow head has a line under its buttons for the name,
 /// which was cut between them to a few letters. On a wide window it is as wide as is comfortable to read, in the middle.
@@ -43,7 +43,7 @@ import { Gripped, type Slide } from './slide'
 import type { Wired } from './stack'
 import { useCount } from './strip'
 import { note } from './test-log'
-import { hasChat, outOf, type ChatScreen, type Out } from './ways'
+import { hasChat, isAside, outOf, type ChatScreen, type Out } from './ways'
 
 /// With less than this of the window over the keyboard, the head is one row, as tall as what is pressed in it (ov-2255):
 /// the conversation needs the rest.
@@ -71,12 +71,10 @@ function Kept({ spot, workspace, children }: { spot: Wired['place']['spot']; wor
 }
 
 /// `insets` and `width` are its part of the window's (front.tsx).
-export function Chat({ app, slide, part: { insets, width }, listed, onBeside, onAsk, children }: {
+export function Chat({ app, slide, part: { insets, width, hides }, onBeside, onAsk, children }: {
   app: Wired
   slide: Slide
   part: Part
-  /// The list of the tab in front is on show, so it says a lost connection and this column doesn't (columns.tsx).
-  listed: boolean
   /// Hides its own column, or shows it. Undefined where there is no room for it.
   onBeside?(): void
   /// Ask about the ticket open beside it. Undefined with none.
@@ -84,7 +82,7 @@ export function Chat({ app, slide, part: { insets, width }, listed, onBeside, on
   children: ReactNode
 }): ReactNode {
   const t = useTheme()
-  const { place, workspace, spaces: { rows }, loaded: { words } } = app, { aside } = place
+  const { place, workspace, spaces: { rows }, loaded: { words } } = app, aside = isAside(place.screen)
   // Put away, its head stays as it was until it is out of sight.
   const last = useRef<ChatScreen>('over')
   if (hasChat(place.screen)) last.current = place.screen
@@ -118,8 +116,9 @@ export function Chat({ app, slide, part: { insets, width }, listed, onBeside, on
     <>
       {/* As wide as the window, past the conversation's own column: a file dropped beside it is meant for it too (ov-2323). */}
       <FilesOver style={styles.takes}><View style={[styles.words, { paddingLeft: insets.left, paddingRight: insets.right, paddingBottom: insets.bottom }]}>
-        {/* It starts at the window's top, over its own padding: the conversation measures in it how much of itself a keyboard covers (NativeOrchestrator.tsx). */}
-        <View testID="chat-column" style={[styles.column, { paddingTop: head }]}><PaneShows.Provider value={place.talks}><Behind.Provider value={behind}><Clear of><SaidBeside.Provider value={aside && listed}><MarkAt.Provider value={setReading}>{children}</MarkAt.Provider></SaidBeside.Provider></Clear></Behind.Provider></PaneShows.Provider></View>
+        {/* A lost connection is the list's to say where that is beside it (columns.tsx).
+            It starts at the window's top, over its own padding: the conversation measures in it how much of itself a keyboard covers (NativeOrchestrator.tsx). */}
+        <View testID="chat-column" style={[styles.column, { paddingTop: head }]}><PaneShows.Provider value={place.talks}><Behind.Provider value={behind}><Clear of><SaidBeside.Provider value={place.screen === 'beside'}><MarkAt.Provider value={setReading}>{children}</MarkAt.Provider></SaidBeside.Provider></Clear></Behind.Provider></PaneShows.Provider></View>
       </View></FilesOver>
       <Gripped grip={slide.away} testID="chat-head" style={[styles.head, { height: head }]}>
         <Behind.Provider value={behind}><Bar end="top" style={[styles.bared, { paddingTop: insets.top, paddingLeft: insets.left + t.edge, paddingRight: insets.right + t.edge }]}>
@@ -131,7 +130,7 @@ export function Chat({ app, slide, part: { insets, width }, listed, onBeside, on
             switch: () => <HeadMark id="chat-spaces" icon="chevrons-up-down" count={elsewhere(rows, workspace)} label={said(words.switchWorkspace, rows, workspace, words.chats)} onPress={place.hold} />,
           })}
           lists={outOf(on, 'lists', { button: () => <HeadButton needing={needing} place={place.place} words={words} onPress={() => place.work(needing > 0)} /> })}>
-          {on === 'both' && <HeadMark id="chat-full" icon="maximize" label={words.chats.full} onPress={place.full} />}
+          {on === 'both' && !hides && <HeadMark id="chat-full" icon="maximize" label={words.chats.full} onPress={place.full} />}
           {own ? <View style={styles.whom} /> : whom}
           {onAsk && <Plate testID="chat-ask"><KitButton id="beside-ask" variant="ghost" grows={GROWS} label="Ask" name={`Ask ${words.orchestrator} about this ticket`} onPress={onAsk} /></Plate>}
           {onBeside && <HeadMark id={aside ? 'hide-beside' : 'show-beside'} icon="panel-right" label={aside ? 'Hide the chat\'s column' : 'Keep the chat beside the lists'} onPress={onBeside} />}

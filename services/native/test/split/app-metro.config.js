@@ -6,7 +6,7 @@ const path = require('path')
 const config = require('../../metro.config.js')
 
 const own = path.resolve(__dirname, '../..'), host = path.join(__dirname, 'app-host.tsx')
-const INSTEAD = { [path.join(own, 'src/screens/split.ts')]: host, [path.join(own, 'modules/fc-device/split-column.ts')]: host }
+const INSTEAD = { [path.join(own, 'src/screens/split.ts')]: host, [path.join(own, 'modules/fc-device/split-column.ts')]: host, [path.join(own, 'src/wiring/column-room.tsx')]: host }
 const resolveRequest = config.resolver.resolveRequest
 module.exports = { ...config, resolver: { ...config.resolver, resolveRequest: (context, name, platform) => {
   if (name === 'react-native-screens/experimental') return { type: 'sourceFile', filePath: host }

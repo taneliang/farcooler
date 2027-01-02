@@ -92,6 +92,11 @@ export interface Nav {
   readonly columns: 1 | 2
   /// The chat has a column of its own, the last, beside the list and the item: there is room, and the person hasn't hidden it.
   readonly beside: boolean
+  /// The display is folded across, as a laptop is: two columns are one over the other, and neither can be hidden.
+  readonly across: boolean
+  /// The lists the person has hidden with the system's own split view, by tab. Only the system says so (`listHides`), and a
+  /// fold leaves it as it was. Which of them that takes off the screen is `listAway`'s to say (ov-2370).
+  readonly hidden: Readonly<Partial<Record<Place, true>>>
   /// The chat has the whole display where there is room for two columns: the person's choice, kept.
   readonly full: boolean
   /// Every workspace, in the order Workspaces lists them.
@@ -122,6 +127,8 @@ const here = (s: Nav): Space | null => s.at === null ? null : s.spaces[s.at]
 export const levelOf = (s: Nav): 'workspaces' | 'chat' | 'work' => s.listing ? 'workspaces' : s.beside && here(s) ? 'work' : here(s)?.level ?? 'workspaces'
 /// The chat is over the work. One with a column of its own never is.
 export const isOver = (s: Nav): boolean => !s.beside && levelOf(s) === 'work' && here(s)!.over
+/// A tab's list is out of sight: what is open in it has its column too.
+export const listAway = (s: Pick<Nav, 'columns' | 'across' | 'hidden'>, place: Place): boolean => s.columns === 2 && !s.across && !!s.hidden[place]
 /// How many things need the person in a workspace: all of it that Workspaces says.
 export const countOf = (s: Nav, workspace: string): number => s.spaces[workspace]?.waiting?.length ?? 0
 /// Needs you's rows, in order.
@@ -150,8 +157,9 @@ export type Column =
 // The ways out (ov-2366): from everywhere a button in sight leads to Workspaces, to the lists and to the chat.
 
 /// What the window shows, of everything it can: `over` is the chat over the lists, `beside` the chat in its own column after them,
-/// `both` Workspaces and the chat, and `full` the chat alone where there is room for both.
-export type Screen = 'workspaces' | 'both' | 'chat' | 'full' | 'over' | 'lists' | 'beside'
+/// `both` Workspaces and the chat, and `full` the chat alone where there is room for both. `item` and `itemBeside` are `lists` and
+/// `beside` with the list hidden, so what is opened from it is there alone.
+export type Screen = 'workspaces' | 'both' | 'chat' | 'full' | 'over' | 'lists' | 'item' | 'beside' | 'itemBeside'
 /// Each place there is a way to, and how: by a button, or none as it is on show (`here`). There is no word for no way at all, so
 /// that none can be left out. Each button leads there in two presses at most: the strip opens the chat, whose arrow goes on.
 export interface Ways {
@@ -160,24 +168,32 @@ export interface Ways {
   /// The chat's button, or a workspace in Workspaces (`row`) or in the menu of them (`pick`).
   readonly lists: 'here' | 'button' | 'row' | 'pick'
   readonly chat: 'here' | 'strip' | 'row' | 'pick'
+  /// The list itself, which can be hidden where the work is on show: a button at the start of what is opened shows it (`show`).
+  /// From anywhere else the way to the lists comes first (`lists`).
+  readonly list: 'here' | 'show' | 'lists'
 }
-/// A new kind of screen doesn't compile until it has its three here, and the app draws its buttons from these (wiring/ways.ts).
+/// A new kind of screen doesn't compile until it has its four here, and the app draws its buttons from these (wiring/ways.ts).
 export const WAYS = Object.freeze({
-  workspaces: { workspaces: 'here', lists: 'row', chat: 'row' },
-  both: { workspaces: 'here', lists: 'button', chat: 'here' },
-  chat: { workspaces: 'arrow', lists: 'button', chat: 'here' },
-  full: { workspaces: 'arrow', lists: 'button', chat: 'here' },
-  over: { workspaces: 'arrow', lists: 'button', chat: 'here' },
-  lists: { workspaces: 'strip', lists: 'here', chat: 'strip' },
-  beside: { workspaces: 'switch', lists: 'here', chat: 'here' },
+  workspaces: { workspaces: 'here', lists: 'row', chat: 'row', list: 'lists' },
+  both: { workspaces: 'here', lists: 'button', chat: 'here', list: 'lists' },
+  chat: { workspaces: 'arrow', lists: 'button', chat: 'here', list: 'lists' },
+  full: { workspaces: 'arrow', lists: 'button', chat: 'here', list: 'lists' },
+  over: { workspaces: 'arrow', lists: 'button', chat: 'here', list: 'lists' },
+  lists: { workspaces: 'strip', lists: 'here', chat: 'strip', list: 'here' },
+  item: { workspaces: 'strip', lists: 'here', chat: 'strip', list: 'show' },
+  beside: { workspaces: 'switch', lists: 'here', chat: 'here', list: 'here' },
+  itemBeside: { workspaces: 'switch', lists: 'here', chat: 'here', list: 'show' },
 } as const satisfies Readonly<Record<Screen, Ways>>)
 /// The menu of the workspaces is over all else, and what is under it is out of reach.
-const MENU: Ways = Object.freeze({ workspaces: 'here', lists: 'pick', chat: 'pick' })
+const MENU: Ways = Object.freeze({ workspaces: 'here', lists: 'pick', chat: 'pick', list: 'lists' })
 
 /// What the window shows, whatever menu is over it.
 export function screenOf(s: Nav): Screen {
   const level = levelOf(s)
-  if (level === 'work') return s.beside ? 'beside' : isOver(s) ? 'over' : 'lists'
+  if (level === 'work') {
+    const away = listAway(s, here(s)!.place)
+    return s.beside ? away ? 'itemBeside' : 'beside' : isOver(s) ? 'over' : away ? 'item' : 'lists'
+  }
   if (s.columns === 1) return level
   return s.at === null ? 'workspaces' : level === 'chat' && s.full ? 'full' : 'both'
 }
@@ -223,7 +239,8 @@ export function shown(s: Nav): Shown {
   const workspace = s.at!, { place } = space!, open = openOn(s), its = open && pageOf(open)
   const page: Column = open && its ? { kind: 'page', workspace, place, item: open.item, page: its, gone: open.gone && its.kind === open.item.kind } : { kind: 'nothing' }
   if (s.columns === 1) return { ...rest, columns: [open ? page : { kind: 'list', workspace, place, chosen: null }] }
-  return { ...rest, columns: [{ kind: 'list', workspace, place, chosen: open?.item ?? null }, page, ...(s.beside ? [{ kind: 'chat', workspace } as const] : [])] }
+  const list: Column = { kind: 'list', workspace, place, chosen: open?.item ?? null }
+  return { ...rest, columns: [...(listAway(s, place) ? [] : [list]), page, ...(s.beside ? [{ kind: 'chat', workspace } as const] : [])] }
 }
 
 // Changing it.
@@ -288,7 +305,7 @@ export function launch({ workspaces, last, columns, kept }: { workspaces: readon
     const space = kept?.spaces[id] ?? EMPTY, { needs, board, landings, home } = space.lists
     return [id, { ...space, level: 'chat', over: false, lists: { needs: still(needs), board: still(board), landings: still(landings), home: still(home) } } as Space]
   }))
-  return { columns, beside: false, full: kept?.full ?? false, order: workspaces, spaces, at: last !== null && workspaces.includes(last) ? last : null, listing: false, menu: false, opens: 0, spot: null }
+  return { columns, beside: false, across: false, hidden: {}, full: kept?.full ?? false, order: workspaces, spaces, at: last !== null && workspaces.includes(last) ? last : null, listing: false, menu: false, opens: 0, spot: null }
 }
 /// Signed out: Workspaces, with none in it, which offers to sign in. Nothing of the account is left. Signing in is `launch`.
 export const signOut = (s: Nav): Nav => launch({ workspaces: [], last: null, columns: s.columns })
@@ -476,12 +493,23 @@ const sized = (s: Nav, columns: 1 | 2): Nav => s.columns === columns ? s : settl
 export const fold = (s: Nav): Nav => sized(s, 1)
 /// Opened, or a window made wide enough.
 export const unfold = (s: Nav): Nav => sized(s, 2)
-/// Turned: a display may have room for two columns one way up and not the other.
-export const turn = sized
+/// Turned: a display may have room for two columns one way up and not the other. Folded `across`, two are one over the other.
+export const turn = (s: Nav, columns: 1 | 2, across = false): Nav => {
+  const next = sized(s, columns)
+  return next.across === across ? next : { ...next, across }
+}
+/// What the system says of a tab's list: the person has hidden it, by a swipe, an edge dragged shut or its key, or it shows again.
+export function listHides(s: Nav, place: Place, hides: boolean): Nav {
+  if (!!s.hidden[place] === hides) return s
+  const { [place]: _, ...rest } = s.hidden
+  return { ...s, hidden: hides ? { ...rest, [place]: true } : rest }
+}
 
 /// The chat has a column of its own, or no longer: the window has grown or shrunk, or the person has hidden it or shown it.
 /// It is the same conversation, and nothing opened, typed or read moves (ov-2273).
 export const besides = (s: Nav, beside: boolean): Nav => s.beside === beside ? s : settled(left(s, { ...s, beside, menu: false }))
+/// Asked for now, the chat's own column would be seen. Gone back to Workspaces, the person has them both on show until they go on.
+export const takesBeside = (s: Nav): boolean => !s.listing
 /// The person used the chat beside the work, or the work: what is left on show where there is no longer room for both.
 export const used = (s: Nav, chat: boolean): Nav => {
   const space = here(s)

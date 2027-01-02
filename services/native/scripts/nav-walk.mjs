@@ -100,13 +100,13 @@ const seen = page => page.evaluate(() => {
   }
   const [chat] = all('chat'), [spaces] = all('workspaces')
   return {
-    chat: !!chat, whose: chat ? heading(chat) : null, aside: chat ? [chat.getBoundingClientRect().left, innerWidth - chat.getBoundingClientRect().right].map(Math.round) : null, goes: all('chat-spaces').length ? 'menu' : all('to-workspaces').length ? 'back' : all('chat-full').length ? 'full' : null,
+    chat: !!chat, whose: chat ? heading(chat) : null, aside: chat ? [chat.getBoundingClientRect().left, innerWidth - chat.getBoundingClientRect().right].map(Math.round) : null, goes: all('chat-spaces').length ? 'menu' : all('to-workspaces').length ? 'back' : all('chat-full').length ? 'full' : null, hides: all('system-hide', document.querySelector('[data-testid="front"]') ?? document).length > 0,
     rows: spaces ? [...spaces.querySelectorAll('[data-testid^="name-"]')].map(node => node.textContent) : null, chosen: spaces?.querySelector('[data-testid^="workspace-"][aria-current]')?.dataset.testid.slice(10) ?? null,
     menu: all('strip-menu').length > 0, picks: [[...document.querySelectorAll('[data-testid^="pick-"]')].map(node => node.getAttribute('aria-label').split(',')[0]), document.querySelector('[data-testid^="pick-"][aria-current]')?.getAttribute('aria-label').split(',')[0]], names: [...document.querySelectorAll('[data-testid$="-workspace"]')].filter(on).map(node => node.textContent),
     /// All that is read on it but the rows of Workspaces and the strip's menu, which are about every one.
     text: (() => { const of = node => node.nodeType === 3 ? [node.data] : node.nodeType !== 1 || !node.checkVisibility({ visibilityProperty: true }) || ['workspaces', 'strip-menu'].includes(node.dataset.testid) || node.getAttribute('aria-hidden') === 'true' ? [] : [...node.childNodes].flatMap(of); return of(document.body).join(' ') })(), over: all('chat-grabber').length > 0, button: all('to-work')[0]?.getAttribute('aria-label') ?? all('to-work')[0]?.textContent ?? null, words: all('chat-column')[0]?.getBoundingClientRect().width ?? null,
     beside: all('hide-beside').length, typed: all('pane-box')[0]?.value ?? null, strips: all('strip').length, tab: [...document.querySelectorAll('[role="tab"][data-testid^="nav-"][aria-selected="true"]')].filter(on).map(node => node.dataset.testid.slice(4).toLowerCase())[0] ?? null,
-    list: column('column-list'), open: column('column-open'),
+    list: column('column-list'), open: column('column-open'), back: all('show-list').length > 0,
   }
 })
 
@@ -249,7 +249,8 @@ class App {
     if (chat) {
       same(is.whose, whose, all)
       // The way to Workspaces is in its head wherever they aren't beside it, over the lists too (ov-2366).
-      same([want.ways.workspaces, is.goes], list ? ['here', 'full'] : ['arrow', 'back'], all)
+      // Beside them is the button that hides them, which in the system's split view is its own and not ours (ov-2370).
+      same([want.ways.workspaces, is.goes], list ? ['here', is.hides ? null : 'full'] : ['arrow', 'back'], all)
       // It is beside Workspaces alone, has the way to the work, and is no wider than is comfortable to read.
       holds(!is.list && !is.open && !is.strips && !is.tab, all)
       same(is.button, chatButtonWords(this.here().length, { screens: TITLES }, this.nav.spaces[at].place), all)
@@ -264,7 +265,12 @@ class App {
     // Under the strip's menu they are as they were, and out of reach.
     if (want.menu) return same(is.picks, [Object.values(NAMES), whose], all)
     const [first, second] = want.columns
-    same(!!is.open, !!second, all)
+    // The list hidden by the person: what it has open is alone, with a way back to the list, which only iOS draws in a page's header.
+    if (want.ways.list === 'show') {
+      same([is.list, is.back], [null, first.kind === 'nothing'], all)
+      return this.page_(first, is.open, all)
+    }
+    same([!!is.open, is.back], [!!second, false], all)
     this.list(first, is.list, all)
     if (second) this.page_(second, is.open, all)
     // The list has the way back with two columns, and what shows has it with one.
@@ -310,12 +316,18 @@ class App {
   answers = (label, id) => this.does(`answering ${id}`, () => this.on('need-page').getByRole('button', { name: label, exact: true }).tap(), s => { this.waiting = this.waiting.filter(each => each.id !== id); return model.answer(s, id) })
   back = () => this.does('Back', () => model.levelOf(this.nav) === 'chat' ? this.on('to-workspaces').tap() : this.on('column-list').locator('[data-testid="to-chat"]:visible, [aria-label$="back" i]:visible').last().tap(), s => model.back(s))
   space = id => this.does(`the workspace ${NAMES[id]}`, () => this.on(`workspace-${id}`).tap(), s => model.tapWorkspace(s, id))
-  full = () => this.does('full screen', () => this.on('chat-full').tap(), model.fullScreen)
+  /// Our button, or what stands in for the system's own way to hide Workspaces, which the app hears of a while after (split-front.tsx).
+  full = () => this.does('full screen', async () => {
+    const own = this.on('chat-full')
+    if (await own.count()) return own.tap()
+    await this.on('system-hide').tap()
+    await this.on('to-workspaces').waitFor()
+  }, model.fullScreen)
   sideways = step => this.does(`the strip swiped ${step > 0 ? 'left' : 'right'}`, () => this.drag('strip-chat', -step * 110, null, 8, 'x'), s => model.swipeStrip(s, step))
   hold = async () => {
     await this.does('the strip held', () => this.press('strip-chat', 700), model.holdStrip)
     const at = await this.page.evaluate(() => {
-      const strip = [...document.querySelectorAll('[data-testid="strip-card"]')].find(n => n.getClientRects().length && n.checkVisibility({ visibilityProperty: true })).getBoundingClientRect(), menu = document.querySelector('[data-testid="strip-menu-card"]').firstElementChild.getBoundingClientRect()
+      const strip = [...document.querySelectorAll('[data-testid="strip-card"], [data-testid="list-strip"]')].find(n => n.getClientRects().length && n.checkVisibility({ visibilityProperty: true })).getBoundingClientRect(), menu = document.querySelector('[data-testid="strip-menu-card"]').firstElementChild.getBoundingClientRect()
       return { left: menu.left - strip.left, gap: strip.top - menu.bottom }
     })
     assert.ok(Math.abs(at.left) <= 1 && at.gap >= 4 && at.gap <= 12, `the menu is over the strip, from its start: ${JSON.stringify(at)}`)
@@ -657,9 +669,9 @@ const WALKS = {
       return
     }
     assert.ok(await app.page.getByTestId('system-hide').count(), 'the list can be hidden')
-    const key = async () => { await app.on('system-hide').evaluate(node => node.click()); await app.rest() }
+    const key = on => app.does(`the list ${on ? 'hidden' : 'shown'} by the system`, () => app.on('system-hide').evaluate(node => node.click()), s => model.listHides(s, s.spaces[s.at].place, on))
     const hide = async () => {
-      await key()
+      await key(true)
       const is = await seen(app.page)
       assert.deepEqual([is.list, is.strips, is.chat, is.open.ticket], [null, 1, false, true], JSON.stringify(is))
       const strip = await within('column-open')
@@ -669,30 +681,29 @@ const WALKS = {
     // The way to the chat, by a tap, by the finger and by Ask, and down from it to the ticket as it was.
     for (const by of [app.strip, () => app.does('a drag up', () => app.drag('strip', -SIZES[app.name].height * 0.5), model.tapStrip), app.ask]) {
       await by()
-      await app.drag('chat-head', SIZES[app.name].height * 0.5)
-      app.nav = model.swipeDown(app.nav)
-      await app.rest()
+      await app.down()
       assert.equal(await app.on('ticket-box').inputValue(), 'Keep these words')
     }
     if (shots) await app.page.screenshot({ path: join(shots, `hidden-${app.name}.png`) })
-    await key()
-    await app.check('the list shown again')
+    // Each tab has its own, in every workspace, and each keeps it.
+    await app.tab('home')
+    await within('column-list')
+    await app.tab('board')
+    await within('column-open')
+    await key(false)
     await within('column-list')
     // With nothing open the button is on the page. A ticket has it in its bar, which only iOS draws (screens/header.tsx).
     await app.tab('landings')
-    await key()
+    await key(true)
     await within('column-open')
-    await app.on('show-list').tap()
-    await app.rest()
-    await app.check('the list shown by its button')
+    await app.does('the button that shows the list', () => app.on('show-list').tap(), s => model.listHides(s, 'landings', false))
     await within('column-list')
     await app.tab('board')
     // Narrowed while it is hidden there is one column, and the ticket is over its list.
     await hide()
-    await app.size(SIZES[app.name].other)
-    app.nav = app.read(model.turn(app.nav, columnsAt(SIZES[app.name])))
-    await app.rest()
-    await app.check('narrowed with the list hidden')
+    await app.turn(SIZES[app.name].other)
+    // Wide again, it is as it was.
+    await app.turn(app.first)
   },
   'Typing in the first question\'s ticket opens it': async app => {
     if (!app.two) return
@@ -790,6 +801,52 @@ Object.assign(WALKS, {
     await app.button()
     await app.strip()
     await app.out()
+  },
+  // One conversation, never made again: what a fold, the full screen, the way to Workspaces and another workspace leave as it was (ov-2370).
+  'The chat part-way, with words typed, through folds and Workspaces': async app => {
+    const thread = () => app.page.locator('[data-testid="pane-thread"]:visible')
+    await app.on('pane-box').fill('Keep these words')
+    await app.scroll('pane-thread', 700)
+    await app.rest()
+    await thread().evaluate(node => { window.threadWas = node })
+    /// Which row is read, by the number of its question (src/fixture.ts). The width wraps the words anew, so after a fold it may be the next.
+    const row = () => thread().evaluate(node => {
+      const { left, width, top } = node.getBoundingClientRect(), at = document.elementsFromPoint(left + width / 2, top + 200).find(each => node.contains(each) && each !== node && each.textContent.length > 20)
+      return Number(/ov-(\d+)/.exec(at?.textContent ?? '')?.[1] ?? NaN)
+    })
+    const was = await row()
+    assert.ok(was > 0, 'a numbered question is on show')
+    const kept = async (what, { same = true, place = true } = {}) => {
+      assert.equal(await app.on('pane-box').inputValue(), 'Keep these words', `${what}: what is typed`)
+      if (same) assert.ok(await thread().evaluate(node => node === window.threadWas), `${what}: the conversation was made again`)
+      if (place) { const now = await row(); assert.ok(Math.abs(now - was) <= 1, `${what}: read at ${now}, and was at ${was}`) }
+    }
+    await kept('at first')
+    if (app.two) {
+      await app.full()
+      await kept('the full screen')
+      await app.back()
+      await kept('beside Workspaces again')
+    } else {
+      await app.back()
+      await app.space('w')
+      await kept('back from Workspaces')
+      const swipe = app.on('system-swipe')
+      if (await swipe.count()) {
+        await app.does('the system\'s swipe back', () => swipe.tap(), model.toWorkspaces)
+        await app.space('w')
+        await kept('back from the system\'s swipe')
+      }
+    }
+    await app.turn(SIZES[app.name].other)
+    await kept('folded or opened', { place: false })
+    await app.turn(app.first)
+    await kept('as it was')
+    if (!app.two) await app.back()
+    await app.space('kitchen')
+    if (!app.two) await app.back()
+    await app.space('w')
+    await kept('another workspace and back', { same: false })
   },
   'The chat on the whole display, and back beside the list': async app => {
     if (!app.two) return

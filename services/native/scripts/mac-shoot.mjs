@@ -2,7 +2,7 @@
 // Opens the Mac app and takes its pictures (ov-2260): scripts/mac.sh's `open`, which says what it needs.
 //
 // The test build, on the stand-in runner's data: the chat and the four lists, each at three widths of the Mac's window,
-// then the two columns, dragged, hidden and narrowed (scripts/mac-columns.mjs, ov-2285), then a Mac's hands on it (ov-2306: scripts/mac-hands.mjs), then the device checks (src/test-setup/mac.ts). Each launch is one screen, and passes once the core has answered,
+// then the two columns, dragged, hidden and narrowed (scripts/mac-columns.mjs, ov-2285), then Workspaces beside the chat (scripts/mac-front.mjs, ov-2370), then a Mac's hands on it (ov-2306: scripts/mac-hands.mjs), then the device checks (src/test-setup/mac.ts). Each launch is one screen, and passes once the core has answered,
 // the window has been that wide and what the screen is for is in it. Every picture is taken whatever is wrong, and
 // what is wrong fails the run at the end.
 //
@@ -33,6 +33,7 @@ import { basename, join, resolve } from 'node:path'
 
 import { columnFaults, columnToggles, hasColumn } from './mac-chat.mjs'
 import { columns } from './mac-columns.mjs'
+import { front } from './mac-front.mjs'
 import { boardEdges, ticketEdges } from './mac-edges.mjs'
 import { hands } from './mac-hands.mjs'
 import { splitView } from './split-mac.mjs'
@@ -215,6 +216,12 @@ async function main([given, folder, mode = 'open']) {
       await columns({ launch, ask, call, until, sleep, settle: SECONDS.columns, hand: SECONDS.hand, fail, out })
     } catch (error) {
       fail(`columns: ${error.message}`)
+    }
+
+    try {
+      await front({ launch, ask, call, until, sleep, settle: SECONDS.columns, hand: SECONDS.hand, fail, out })
+    } catch (error) {
+      fail(`front: ${error.message}`)
     }
 
     if (SECONDS.hands) await hands({ launch, ask, call, until, sleep, fail, out, seconds: SECONDS })

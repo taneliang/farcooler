@@ -44,9 +44,9 @@ function shell(OS, window) {
     },
     'react-native': { Platform: { OS }, StyleSheet: { create: styles => styles }, View: 'View' },
     '@react-navigation/native': { NavigationContainer: 'NavigationContainer' },
-    '@farcooler/glacier-core/select/layout': { columnsOf, NAV_WIDTH }, '@farcooler/glacier-core/select/navigation': { askable: () => null }, '../screens/keys-here': { keysHere: { boxes: new Map() } }, './beside': { showBeside() {} }, './key-actions': { CHAT_BOX: 'pane' }, './settled': { SETTLE: 0 }, '../../modules/fc-device': { FcDevice: {} }, '../../modules/fc-device/mac-hand': { MacHand: null }, '../mac/hands': { Doors: { Provider: 'Doors' } }, '../shared/hand': { Hands: { Provider: 'Hands' } },
+    '@farcooler/glacier-core/select/layout': { columnsOf, NAV_WIDTH }, '@farcooler/glacier-core/select/navigation': { askable: () => null, listAway: () => false }, '../screens/keys-here': { keysHere: { boxes: new Map() } }, './beside': { showBeside() {} }, './key-actions': { CHAT_BOX: 'pane' }, './settled': { SETTLE: 0 }, '../../modules/fc-device': { FcDevice: {} }, '../../modules/fc-device/mac-hand': { MacHand: null }, '../mac/hands': { Doors: { Provider: 'Doors' } }, '../shared/hand': { Hands: { Provider: 'Hands' } },
     '../screens/motion': { useStill: () => false }, '../shared/shows': { PaneShows: { Provider: 'PaneShows' } }, '../shared/theme': { useTheme: () => ({}) },
-    './front': { Front: 'Front' }, './spaces-menu': { SpacesMenu: 'SpacesMenu' }, './screens/workspaces': {}, './columns': { ChatBeside: { Provider: 'ChatBeside' }, ColumnsHere: { Provider: 'ColumnsHere' }, Foot: { Provider: 'Foot' } }, './nav': { Nav: 'Nav' },
+    './front': { Front: 'Front' }, './spaces-menu': { SpacesMenu: 'SpacesMenu' }, './screens/workspaces': {}, './columns': { Sides: { Provider: 'Sides' }, ColumnsHere: { Provider: 'ColumnsHere' }, Foot: { Provider: 'Foot' } }, './nav': { Nav: 'Nav' },
     './slide': { Lift: { Provider: 'Lift' }, useSlide: () => ({}) }, './still-words': { Still: 'Still', StillWork: 'StillWork', useStillWords: () => ({}), useStillWork: () => ({}) }, '../screens/split': { SPLIT: false }, './strip': { stripBy: () => 'card', DrawnStrip: 'DrawnStrip' }, './ways': ways, './tab-navigator': { SYSTEM_BAR: true }, './tabs': { AppTabs: 'AppTabs' },
   })
   const find = (node, type) => Array.isArray(node) ? node.map(each => find(each, type)).find(Boolean) : node?.props && (node.type === type ? node : find(node.props.children, type))
@@ -55,7 +55,7 @@ function shell(OS, window) {
     do {
       at = 0; changed = false
       const frame = { fold: null, layout: { list: 320, nav: 'tabs' }, edges: { left: 0, right: 0, bottom: 0 }, beside: null, fits: false, onNav() {}, ...now }
-      drawn = Shell({ app: { connection: {}, frame, loaded: { words: { screens: {} } }, workspace: 'w', place: { nav: { listing: false }, chat: now.beside === null, aside: now.beside !== null } }, colors: {}, pages: {} })
+      drawn = Shell({ app: { connection: {}, frame, loaded: { words: { screens: {} } }, workspace: 'w', place: { nav: { hidden: {}, columns: 2, across: false }, screen: now.beside === null ? 'chat' : 'beside', takesBeside: true } }, colors: {}, pages: {} })
     } while (changed)
   }
   draw()

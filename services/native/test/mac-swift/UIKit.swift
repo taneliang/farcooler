@@ -15,6 +15,13 @@ public struct UIKeyModifierFlags: OptionSet {
   open var rootViewController: UIViewController?
 }
 @preconcurrency @MainActor open class UIViewController: UIResponder { open var children: [UIViewController] { [] } }
+@preconcurrency @MainActor open class UISplitViewController: UIViewController {
+  public enum Column { case primary, secondary }
+  public enum DisplayMode { case secondaryOnly, oneBesideSecondary }
+  open var displayMode: DisplayMode { .oneBesideSecondary }
+  open func show(_ column: Column) {}
+  open func hide(_ column: Column) {}
+}
 @preconcurrency @MainActor open class UITabBarController: UIViewController {
   @available(iOS 18.0, macCatalyst 18.0, *)
   @preconcurrency @MainActor public class Sidebar {

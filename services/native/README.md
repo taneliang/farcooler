@@ -17,9 +17,11 @@ the navigator yourself: call `place` (`src/wiring/place.ts`), which holds the mo
 `routes.ts` makes the navigator show what the model says, and tells the model what the
 system's own bar and Back did.
 Which buttons lead out of each screen is the model's to say too (`WAYS`), and `ways.ts` draws them (ov-2366).
+What is drawn goes by the model's `screenOf` alone, and `ways.ts` says what each screen has; a tab's hidden list is a screen of its own (ov-2370).
 
 Workspaces, a list of chats, is up from the chat (ov-2246; [the report](../../reports/ov-2246/README.md)).
-`wiring/front.tsx` has both, side by side where there are two columns. The rows are `chatRows`
+`wiring/front.tsx` has both, side by side where there are two columns. On a Mac and iPhone Duo those are the system's split view
+(`wiring/split-front.tsx`, [ov-2370](../../reports/ov-2370/README.md)); elsewhere `OwnFront` draws them. The rows are `chatRows`
 (glacier-core's `select/chats.ts`), drawn by `screens/Workspaces.ios.tsx` in SwiftUI and by
 `workspaces-drawn.tsx` elsewhere. A workspace left stays in the store `aside`: a copy that nothing keeps
 current, shown at once when it is opened again. Lists are never combined, so a selector takes the
@@ -80,6 +82,7 @@ Changes is a web page, so it takes the phone's text size from `changes-text.css`
 
     npx expo export --platform web --output-dir DIR
     node --no-warnings --import ./test/ts-resolve.mjs --experimental-transform-types scripts/nav-walk.mjs DIR [--look android]     every row of docs/app-navigation.md about one workspace, at each size
+    EXPO_OVERRIDE_METRO_CONFIG=test/split/app-metro.config.js npx expo export --platform web --output-dir SPLIT     the same app on a stand-in for the system's split view, for nav-walk.mjs
     node scripts/shell-shots.mjs DIR --out SHOTS     every width, light and dark, and turning the window
     node scripts/shell-shots.mjs DIR --out SHOTS --look android     the same in Material's look
     node scripts/duo-shots.mjs DIR --out SHOTS     iPhone Duo's two columns, the fold, and folding with something open

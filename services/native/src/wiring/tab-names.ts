@@ -15,6 +15,9 @@ export const TAB_IDS = Object.keys(ROOTS) as TabId[]
 export const PLACE_OF = { NeedsTab: 'needs', BoardTab: 'board', LandingsTab: 'landings', HomeTab: 'home' } as const satisfies Record<TabId, Place & TabName>
 export const tabOf = (place: Place): TabId => TAB_IDS.find(tab => PLACE_OF[tab] === place)!
 
+/// The list whose page a tab starts at, by that page's name. Null for any other page.
+export const placeOfRoot = (page: string): Place | null => { const tab = TAB_IDS.find(tab => ROOTS[tab] === page); return tab ? PLACE_OF[tab] : null }
+
 /// A tab's name, on the bar and to VoiceOver and TalkBack: the core's words.
 export const tabTitle = (words: { screens: Record<Place, string> }, tab: TabId): string => words.screens[PLACE_OF[tab]]
 

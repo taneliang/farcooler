@@ -13,11 +13,12 @@
 
 import { createNavigatorFactory, NavigationHelpersContext, PreventRemoveContext, StackRouter, useIsFocused, useNavigationBuilder } from '@react-navigation/native'
 import { NativeStackView, type createNativeStackNavigator, type NativeStackNavigationOptions, type NativeStackNavigatorProps } from '@react-navigation/native-stack'
-import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, type ComponentProps, type ReactNode } from 'react'
 import { StyleSheet, View, type ViewStyle } from 'react-native'
 import { SafeAreaView } from 'react-native-screens/experimental'
 
 import type { Columns } from '@farcooler/glacier-core/select/layout'
+import type { Place } from '@farcooler/glacier-core/select/navigation'
 import { BesideList, ColumnSides } from '../screens/column'
 import { Connected, SaidBeside } from '../screens/Connection'
 import { marked, showsList } from '../screens/header'
@@ -30,17 +31,18 @@ import { Nothing } from '../shared/Nothing'
 import { useTheme } from '../shared/theme'
 import { SplitColumns, type Shown } from './split'
 import { STRIP_ROOM } from './strip-room'
-import { openedAt } from './tab-names'
-import type { Out } from './ways'
+import { openedAt, placeOfRoot } from './tab-names'
+import { outOf, type Out } from './ways'
 
 /// Where the two columns are in a tab's page, whose own room starts at `left`. Null where there is one.
 export const ColumnsHere = createContext<{ readonly columns: Columns; readonly left: number } | null>(null)
 /// What is under the list, and with one column under what is open over it too: the strip, where it is ours (strip.tsx).
 /// While the person has the list hidden it is under what is opened, the one column on show, and is still the way to the chat.
 export const Foot = createContext<Out<'chat'> | null>(null)
-/// The chat's own column, and the window's told whether the list of the tab in front is hidden: with the list on show it
-/// says a lost connection, else the chat beside does, else what is beside the list's place (ov-2345).
-export const ChatBeside = createContext<{ readonly on: boolean; listAway(away: boolean): void }>({ on: false, listAway: () => {} })
+/// What the model has of each tab's columns (ov-2370): whether the `chat` has one of its own after them, and whether the tab's list is
+/// `away`, hidden by the person. `hides` tells it what the system did. With the list on show it says a lost connection, else the
+/// chat beside does, else what is beside the list's place (ov-2345).
+export const Sides = createContext<{ readonly chat: boolean; away(tab: Place): boolean; hides(tab: Place, on: boolean): void }>({ chat: false, away: () => false, hides: () => {} })
 /// Set only by the trial of the system's own split view (ov-2274, test-setup/Split.tsx): what is opened is handed `to` its
 /// column there, and not drawn beside the list. `back` is the button at the start of its header, where it needs one.
 export interface Away { to(id: string, opened: { on: boolean; page: ReactNode } | null): void; readonly back: NativeStackNavigationOptions | null }
@@ -68,16 +70,20 @@ function ColumnsNavigator({ id, initialRouteName, UNSTABLE_routeNamesChangeBehav
   const split = SPLIT && !away
   /// The two are the split view's, and else in one box.
   const apart = split && here !== null && !here.columns.stack
-  const [hidden, setHidden] = useState(false)
-  const shown = useRef<Shown | null>(null)
-  /// The list is out of sight. Which it is, is what the system last said: should it be wrong, the strip and the way back are
+  const shown = useRef<Shown | null>(null), { chat: chatBeside, away: isAway, hides } = useContext(Sides)
+  const tab = placeOfRoot(state.routes[0].name)
+  const onHidden = useCallback((on: boolean): void => { if (tab) hides(tab, on) }, [tab, hides])
+  // Made again, the system's has its list.
+  const made = useRef(onHidden)
+  made.current = onHidden
+  useEffect(() => () => made.current(false), [])
+  /// The list is out of sight. Which it is, is what the system last told the model: should it be wrong, the strip and the way back are
   /// still on show beside the list, and a press puts both right.
-  const alone = apart && hidden
-  const bring = useCallback((): void => { shown.current?.show(); setHidden(false) }, [])
-  const show = useMemo(() => alone ? showsList(SHOW_LIST, bring) : null, [alone, bring])
-  const { on: chatBeside, listAway } = useContext(ChatBeside)
-  const focused = useIsFocused()
-  useLayoutEffect(() => { if (focused) listAway(alone) }, [focused, alone, listAway])
+  const alone = apart && tab !== null && isAway(tab), on = alone ? 'item' : 'lists'
+  const bring = useCallback((): void => { shown.current?.show(); onHidden(false) }, [onHidden])
+  // The way back to it (ways.ts), in the header of what is opened, and with nothing opened under the words that say so.
+  const show = useMemo(() => outOf<typeof on, 'list', NativeStackNavigationOptions>(on, 'list', { show: () => showsList(SHOW_LIST, bring) }).drawn, [on, bring])
+  const showButton = outOf(on, 'list', { show: () => <KitButton id="show-list" variant="ghost" label={SHOW_LIST} onPress={bring} /> }).drawn
 
   const list = useMemo(() => here ? part(state, at < 0 ? state.routes : state.routes.slice(0, at)) : state, [state, at, !here])
   const open = useMemo(() => at < 0 ? null : part(state, state.routes.slice(at)), [state, at])
@@ -108,7 +114,7 @@ function ColumnsNavigator({ id, initialRouteName, UNSTABLE_routeNamesChangeBehav
   const nothing = (
     <Connected topic="needs">
       <Nothing testID="nothing-opened" mark={<EmptyMark of={MARKS[state.routes[0].name] ?? SCREEN_ICONS.needs} />} title="Nothing opened" line={HINTS[state.routes[0].name]}>
-        {show && <KitButton id="show-list" variant="ghost" label={SHOW_LIST} onPress={bring} />}
+        {showButton}
       </Nothing>
     </Connected>
   )
@@ -125,7 +131,7 @@ function ColumnsNavigator({ id, initialRouteName, UNSTABLE_routeNamesChangeBehav
       {here && !away && !apart && beneath}
     </View>
   )
-  return render(split ? <SplitColumns two={apart} width={here?.columns.list ?? 0} fold={apart ? here.columns.gap : 0} foot={here ? STRIP_ROOM : 0} alone={alone} list={box} open={beneath} onHidden={setHidden} shown={shown} /> : box)
+  return render(split ? <SplitColumns two={apart} width={here?.columns.list ?? 0} fold={apart ? here.columns.gap : 0} foot={here ? STRIP_ROOM : 0} alone={alone} list={box} open={beneath} onHidden={onHidden} shown={shown} /> : box)
 }
 
 /// What fills the empty side, by the list's page (ov-2280). Needs you opens its first question by itself, so with

@@ -250,7 +250,7 @@ today: it is built with the Mac's. Account actions are in Settings.
 | 15 | A window of its own | ⇧⌘O | File › Open in New Window | Double-click the row | iPad: long press °. iPhone: always |
 | 16 | Another main window | ⌘N | File › New Window | File menu | iPad: the system's ° |
 | 17 | Close the window | ⌘W | File › Close Window | Its red button | iPad: the system's |
-| 18 | Show or hide the sidebar | ⌃⌘S or ⌘\ | View › Show Sidebar | Button in the toolbar | Full-screen button ° |
+| 18 | Show or hide the sidebar, or Workspaces where it is beside the chat | ⌃⌘S or ⌘\ | View › Show Sidebar | Button in the toolbar | Full-screen button ° |
 | | **In a list** | | | | |
 | 19 | Move, showing each beside | ↑ ↓ or J K | None | Click a row | Tap a row |
 | 20 | Go into it | Return | None | Click in the detail | Tap a row |

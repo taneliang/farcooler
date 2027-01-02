@@ -17,6 +17,7 @@ import { Text } from '../shared/text'
 import { space, useTheme } from '../shared/theme'
 import { LARGE } from '../screens/workspaces-drawn'
 import type { Wired } from './stack'
+import { isAside } from './ways'
 import { menuAt, stripHeld, type Box } from './strip-held'
 
 const WIDE = 320
@@ -46,7 +47,7 @@ export function SpacesMenu({ app: { place, spaces: { rows }, loaded: { words }, 
   const t = useTheme()
   /// A browser makes a click, wherever it is lifted, of the finger that held the strip. The systems' touches stay with what they began on.
   const began = useRef(Platform.OS !== 'web')
-  const open = place.nav.menu, aside = place.aside && beside !== null, strip = useStripBox(open && !aside, width, height), large = useWindowDimensions().fontScale >= LARGE
+  const open = place.nav.menu, aside = isAside(place.screen) && beside !== null, strip = useStripBox(open && !aside, width, height), large = useWindowDimensions().fontScale >= LARGE
   // Where the finger was is no matter once the window has turned.
   const size = useRef('')
   if (!open) size.current = `${width} ${height}`

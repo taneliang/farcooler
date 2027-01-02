@@ -14,7 +14,7 @@ import { CommonActions, useNavigationContainerRef, type NavigatorScreenParams } 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { BackHandler, Keyboard, Linking, Platform } from 'react-native'
 
-import { answer, ask, askable, back, backByKey, besides, closeOpen, fullScreen, holdStrip, isOver, launch, levelOf, openIn, pickWorkspace, screenOf, scrolledIn, showPart, shown, swipeDown, swipeStrip, tapRow, tapStrip, tapTab, tapWorkspace, toWork, toWorkspaces, turn, used, type Item, type Link, type Look, type Nav, type Part, type Place } from '@farcooler/glacier-core/select/navigation'
+import { answer, ask, askable, back, backByKey, besides, closeOpen, fullScreen, holdStrip, isOver, launch, levelOf, listHides, openIn, pickWorkspace, screenOf, scrolledIn, showPart, swipeDown, swipeStrip, takesBeside, tapRow, tapStrip, tapTab, tapWorkspace, toWork, toWorkspaces, turn, used, type Item, type Link, type Look, type Nav, type Part, type Place } from '@farcooler/glacier-core/select/navigation'
 import { pageOf } from '@farcooler/glacier-core/select/ticket'
 import type { State } from '@farcooler/glacier-core/store/store'
 import { FcDevice } from '../../modules/fc-device'
@@ -35,6 +35,7 @@ import { known, namedNow, needsRead, unnamedIn } from './known'
 import { follow as shownBy, heard, type Routes } from './routes'
 import type { Screens } from './stack'
 import { PLACE_OF, SHEET, tabOf, type TabId } from './tab-names'
+import { frontOf, hasChat, isUp } from './ways'
 
 export type Tabs = Record<TabId, NavigatorScreenParams<Screens> | undefined>
 
@@ -53,8 +54,8 @@ const closed = (was: Nav, now: Nav): boolean => {
 /// `first` is how the app opens: on signing in, on the link it was launched with, or on neither, as when the owner has
 /// just picked a runner, whatever link started the app before that. `workspace` is the connection's, `listed` every one in
 /// Workspaces' order, and `kept` how each was left.
-export function usePlace({ source, glacier, workspace, listed, columns, beside = false, first, kept }: {
-  source: RunnerSource | null; glacier: ReturnType<typeof nativeGlacier>; workspace: string; listed: readonly string[]; columns: boolean; beside?: boolean; first: 'account' | 'link' | 'chat'
+export function usePlace({ source, glacier, workspace, listed, columns, across = false, beside = false, first, kept }: {
+  source: RunnerSource | null; glacier: ReturnType<typeof nativeGlacier>; workspace: string; listed: readonly string[]; columns: boolean; /** Folded across, one column is over the other. */ across?: boolean; beside?: boolean; first: 'account' | 'link' | 'chat'
   kept: Pick<Places, 'full' | 'spaces'>
 }) {
   const container = useNavigationContainerRef<Tabs>()
@@ -119,7 +120,7 @@ export function usePlace({ source, glacier, workspace, listed, columns, beside =
 
   // How many columns there are, before it is drawn.
   useLayoutEffect(() => windowLog?.('window', { columns: columns ? 2 : 1 }), [columns])
-  useLayoutEffect(() => move(s => besides(turn(s, columns ? 2 : 1), beside)), [columns, beside, move])
+  useLayoutEffect(() => move(s => besides(turn(s, columns ? 2 : 1, across), beside)), [columns, across, beside, move])
 
   // The workspaces there are, in their order. The one on show is the connection's too, which opens the app on it again.
   const named = listed.join(' '), spaces = useRef(kept.spaces)
@@ -243,9 +244,11 @@ export function usePlace({ source, glacier, workspace, listed, columns, beside =
     hold: () => act(holdStrip),
     /// The chat has the whole display, or gives it back.
     full: () => act(fullScreen),
+    /// The system has hidden a tab's list, or shows it again. It goes nowhere.
+    hides: (place: Place, on: boolean) => held.set(listHides(held.read(), place, on)),
     /// A touch on the chat beside the work, or on the work. It goes nowhere.
     used: (chat: boolean) => move(s => used(s, chat)),
-  }), [act, go, move, askOf])
+  }), [act, go, move, askOf, held])
   /// Where a list, a page or the chat is scrolled to, kept for the next time it is made.
   const spot = useCallback((workspace: string, what: 'chat' | Place | Item): SpotKept => ({
     of: workspace,
@@ -265,20 +268,15 @@ export function usePlace({ source, glacier, workspace, listed, columns, beside =
   /// Something the model keeps that nothing is drawn by.
   const note = useCallback((change: (s: Nav) => Nav): void => held.note(change(held.read())), [held])
 
-  const level = levelOf(nav), space = nav.at === null ? null : nav.spaces[nav.at]
-  const over = isOver(nav), chat = level !== 'work' || over, place = space?.place ?? 'needs'
-  /// The chat is beside the work, in its own column. Under Workspaces there is no work on show for it to be beside.
-  const aside = nav.beside && level === 'work'
-  // What is over the work, while anything is: the chat, Workspaces, or both side by side.
-  const fronts = over ? ['chat'] : chat ? shown(nav).columns.map(({ kind }) => kind) : []
-  const front = fronts.length === 2 ? 'both' : fronts[0] === 'workspaces' ? 'list' : 'chat'
+  const space = nav.at === null ? null : nav.spaces[nav.at], place = space?.place ?? 'needs'
+  const screen = screenOf(nav), chat = isUp(screen), onList = frontOf(screen, nav.columns) === 'list'
   /// The one on show, or with none the last that was: the work under Workspaces is drawn all the same.
   const last = useRef(workspace)
   if (nav.at !== null) last.current = nav.at
   // A page or a chat left with the keyboard up would keep it over the next one.
   // One whose column came or went is the same page or chat, and keeps it.
   const was = useRef<boolean | null>(null)
-  useEffect(() => { const first = was.current === null, same = was.current === beside; was.current = beside; if (!first && same) Keyboard.dismiss() }, [chat, front === 'list', place, nav.at])
+  useEffect(() => { const first = was.current === null, same = was.current === beside; was.current = beside; if (!first && same) Keyboard.dismiss() }, [chat, onList, place, nav.at])
   useEffect(() => { was.current = beside }, [beside])
 
   const leaves = back(nav) === null
@@ -297,12 +295,12 @@ export function usePlace({ source, glacier, workspace, listed, columns, beside =
 
   return {
     nav, container, moved, onReady, ready, go, tab, pressed, tops, ...does,
-    /// The list showing or under the chat, the thing open there, and whether the chat is what shows, alone or over the work.
-    place, open: space && openIn(nav, place), chat, over, aside,
-    /// What the window shows, which says the ways out of it (ways.ts).
-    screen: screenOf(nav),
-    /// What of the chat and Workspaces is over the work, and whether the conversation is on show, there or in its own column.
-    front: front as 'both' | 'list' | 'chat', talks: (chat || aside) && nav.at !== null && front !== 'list',
+    /// The list showing or under the chat, and the thing open there.
+    place, open: space && openIn(nav, place),
+    /// What the window shows. Whatever is drawn goes by this, and it says the ways out (ways.ts). `talks`: the conversation is on show.
+    screen, talks: hasChat(screen),
+    /// The chat's own column would be seen if it were asked for now.
+    takesBeside: takesBeside(nav),
     workspace: last.current, spot, note, read: held.read,
   }
 }

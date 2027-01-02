@@ -90,6 +90,8 @@ public enum Fault: String {
   case empty
   /// To XCTest the app is upright, whichever way its window is.
   case stale
+  /// Workspaces beside the chat (ov-2370): without the system's own button; or folding takes what is typed.
+  case unbuttoned, unkept
 }
 
 @MainActor public final class Pane {

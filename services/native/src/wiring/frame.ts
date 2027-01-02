@@ -4,7 +4,7 @@ import { DarkTheme, DefaultTheme } from '@react-navigation/native'
 import { useCallback, useMemo, useState } from 'react'
 import { Platform, useColorScheme } from 'react-native'
 
-import { besideOf, edgesOf, NAV_WIDTH, PHONE_PAGE, type Edges } from '@farcooler/glacier-core/select/layout'
+import { besideOf, columnsOf, edgesOf, NAV_WIDTH, PHONE_PAGE, type Edges } from '@farcooler/glacier-core/select/layout'
 import { MAC } from '../mac/is'
 import { useRoom } from '../screens/room'
 import { useTheme } from '../shared/theme'
@@ -39,7 +39,8 @@ export function useFrame(own = true) {
   const layout = beside === null ? alone : room!.layout
   const edges = useMemo(() => IOS ? NONE : beside === null ? edgesOf(layout, insets) : { ...edgesOf(layout, insets), right: 0 }, [layout, insets, beside === null])
   const columns = layout.list !== undefined
+  const across = columns && columnsOf(layout.list!, { left: insets.left, width: width - insets.left - insets.right, height }, fold).stack !== null
   // Beside its list, a page is as wide as the rest of the window.
   const page = width - (beside ?? 0) - (columns ? layout.list! + (layout.nav === 'tabs' ? 0 : NAV_WIDTH[layout.nav]) : 0)
-  return { width, height, insets, layout, columns, edges, fold, beside, /** There is room for that column, hidden or not. */ fits: room !== null, onBeside, onNav, /** What was opened has a phone's width. A list always has a phone's rows. */ narrow: !columns || page < PHONE_PAGE }
+  return { width, height, insets, layout, columns, /** One over the other, as on a laptop. */ across, edges, fold, beside, /** There is room for that column, hidden or not. */ fits: room !== null, onBeside, onNav, /** What was opened has a phone's width. A list always has a phone's rows. */ narrow: !columns || page < PHONE_PAGE }
 }

@@ -48,6 +48,13 @@ the rest. Only a display that is partly folded moves that edge: the columns then
 part at the fold, or stack one over the other as a laptop does. An iPad and an
 Android foldable always have the list's own width.
 
+On a Mac and iPhone Duo, from iOS 26, the columns are Apple's own split view: a list and its item (ov-2285), and Workspaces and the chat
+(ov-2370). Workspaces is then hidden by the system's sidebar button over it, or by a swipe, and not by a button of ours. The chat's arrow
+brings it back, and so does a swipe from the edge.
+
+A tab's list can be hidden the same way. What is opened then has the button that shows it. Each tab keeps its own, in every workspace and over a
+fold, until the app starts anew.
+
 ## The chat's own column
 
 In a large window the chat is beside the list and the item, always last and with nothing else in its column. The
@@ -101,7 +108,7 @@ Where the chat has its own column, the two-column side holds, but for what is sa
 | --- | --- | --- |
 | **The app opens** | The chat of the workspace you were last on. With none, Workspaces | The same chat, with Workspaces beside it unless you chose full screen |
 | **A workspace** | It, as you left it: its chat, or its lists | The same |
-| **Full screen** (button or swipe) | There is none | The chat alone, from now on. Again, or Back: Workspaces is beside it |
+| **Full screen** (button or swipe; on a Mac and iPhone Duo the system's sidebar button, and ⌃⌘S on a Mac) | There is none | The chat alone, from now on. Again, or Back: Workspaces is beside it |
 | **The chat's arrow** (none beside Workspaces or the lists) | Workspaces. From the chat over the lists too | Workspaces beside the same chat, and full screen is off |
 | **The chat's button** | With something needing you, the Needs you list. Else the list or item you left; at first, Needs you | Needs you or that list, and its item beside it |
 | **A row** | Its page, over the list | Its page, beside the list |

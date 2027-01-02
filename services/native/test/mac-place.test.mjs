@@ -59,6 +59,7 @@ function hooks() {
   }
 }
 
+const ways = load('src/wiring/ways.ts', { '@farcooler/glacier-core/select/navigation': navigation })
 const LISTED = ['main'], KEPT = { full: true, spaces: {} }
 const turn = () => new Promise(done => setImmediate(done))
 
@@ -75,7 +76,7 @@ function place({ had, first = 'link', written = [], container = { isReady: () =>
     '../fixture': { WORKSPACE: 'fixture' }, '../links': { linkTo }, '../mac/address': address, '../mac/is': { MAC: true },
     '../mac/kept': { readHad: () => ({ at: had }), keepHad: now => written.push(now.at) },
     '../runner/source': { addressOf: () => null }, '../test-setup': { testSetup: null },
-    './asking': asking, './known': known, './routes': routes, './tab-names': tabNames,
+    './asking': asking, './known': known, './routes': routes, './tab-names': tabNames, './ways': ways,
   })
   const glacier = { store: new Store(initialState()), onAnswer: () => () => {}, actions: {} }
   let held
@@ -174,7 +175,7 @@ test('Back pressed as the system closes the page goes to the list, and the next 
   main.draw()
   main.now.row({ kind: 'ticket', id: 't1' })
   main.draw()
-  const at = () => { main.draw(); return [main.now.chat, main.now.place, main.now.open?.item.id ?? null] }
+  const at = () => { main.draw(); return [ways.isUp(main.now.screen), main.now.place, main.now.open?.item.id ?? null] }
   assert.deepEqual(at(), [false, 'board', 't1'])
   // The page is gone from the navigator, which has said nothing yet.
   state = { ...state, routes: state.routes.map(tab => tab.name === 'BoardTab' ? { ...tab, state: { index: 0, routes: tab.state.routes.slice(0, 1) } } : tab) }
@@ -197,9 +198,9 @@ test('with a ticket beside the list, ⌘[ and Escape close it and leave the list
     main.draw()
     main.now.row({ kind: 'ticket', id: 't1' })
     main.draw()
-    const at = () => [main.now.chat, main.now.place, main.now.open?.item.id ?? null]
+    const at = () => [ways.isUp(main.now.screen), main.now.place, main.now.open?.item.id ?? null]
     const here = { list: null, box: null, top: null, searching: false }, { nav } = main.now
-    const offered = appKeys({ palette: false, workspaces: [], workspace: 'main', onMac: true, ...keyState({ here, chat: main.now.chat, over: false, columns, sheet: false, open: navigation.closeOpen(nav) !== null, up: navigation.backByKey(nav) !== null }) }, {}).filter(key => key.enabled).map(key => key.id)
+    const offered = appKeys({ palette: false, workspaces: [], workspace: 'main', onMac: true, ...keyState({ here, chat: ways.isUp(main.now.screen), over: false, columns, sheet: false, open: navigation.closeOpen(nav) !== null, up: navigation.backByKey(nav) !== null }) }, {}).filter(key => key.enabled).map(key => key.id)
     assert.ok(offered.includes(id), `${id} is offered`)
     const { backByKey: back, close } = main.now
     act(id, { here, palette: { open: false }, chat: false, over: false, sheet: false, columns, back, close })

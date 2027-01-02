@@ -14,7 +14,7 @@ const need = { id: 'n', ticket: null }, ITEMS = [{ kind: 'need', ...need }, { ki
 const at = s => s.at ?? s.order[0]
 const PRESS = {
   arrow: nav.toWorkspaces, switch: nav.holdStrip, strip: nav.tapStrip, button: nav.toWork,
-  row: s => nav.tapWorkspace(s, at(s)), pick: s => nav.pickWorkspace(s, at(s)),
+  show: s => nav.listHides(s, s.spaces[s.at].place, false), row: s => nav.tapWorkspace(s, at(s)), pick: s => nav.pickWorkspace(s, at(s)),
 }
 
 /// Every action there is, on two workspaces. `a` has a question and a ticket, and `b` nothing.
@@ -30,6 +30,8 @@ const ACTIONS = {
   'launch': s => launch({ workspaces: ['a', 'b'], last: 'a', columns: s.columns, kept: s }), 'launch on none': s => launch({ workspaces: ['a', 'b'], last: null, columns: s.columns }),
   'the account': s => nav.follow(s, { workspace: null, thing: { kind: 'account' } }), 'Workspaces by a link': s => nav.follow(s, { workspace: null, thing: { kind: 'workspaces' } }),
   ...Object.fromEntries(nav.PLACES.map(place => [`tab ${place}`, s => nav.tapTab(s, place)])),
+  // One tab is enough: each keeps its own, as a test below has it.
+  'needs hidden': s => nav.listHides(s, 'needs', true), 'needs shown': s => nav.listHides(s, 'needs', false),
   ...Object.fromEntries(ITEMS.flatMap(item => [
     [`row ${item.kind}`, s => s.at === 'a' ? nav.tapRow(s, item) : s], [`gone ${item.kind}`, s => nav.gone(s, 'a', item)],
   ])),
@@ -45,7 +47,7 @@ const ASIDE = { scrolledIn: 'scrolled chat', searches: 'type chat' }
 
 /// A state by what decides what shows, now and after any one action: each workspace's level and list, and what is open in that
 /// list. Two that differ only in what is open in a list behind, in words typed or in how far something is scrolled are one.
-const key = s => JSON.stringify([s.columns, s.beside, s.full, s.at, s.listing, s.menu, s.order, s.order.map(id => {
+const key = s => JSON.stringify([s.columns, s.beside, !!s.hidden.needs, s.full, s.at, s.listing, s.menu, s.order, s.order.map(id => {
   const { level, over, place, lists, waiting } = s.spaces[id], { open } = lists[place]
   return [level, over, place, open && [open.chosen, open.gone], id === s.at && waiting?.map(({ orchestrator }) => !!orchestrator)]
 })])
@@ -67,14 +69,16 @@ const ALL = everywhere()
 
 /// Why there is no way in sight from `s`, or null. `ways` is what is in sight.
 function deadEnd(s, ways) {
-  for (const goal of ['workspaces', 'lists', 'chat']) {
+  for (const goal of ['workspaces', 'lists', 'chat', 'list']) {
     // Signed out, or before the first workspace, there are no lists and no chat.
     if (goal !== 'workspaces' && !s.order.length) continue
     let now = s
+    // A list out of sight is one press more than the way to the lists, which are as they were left.
+    const most = goal === 'list' ? 3 : 2
     for (let presses = 0; ways(now)[goal] !== 'here'; presses++) {
-      const by = ways(now)[goal]
+      const way = ways(now)[goal], by = way === 'lists' ? ways(now).lists : way
       if (!by) return `no way in sight to ${goal}`
-      if (presses === 2) return `${goal} is more than two presses away`
+      if (presses === most) return `${goal} is more than ${most} presses away`
       const next = PRESS[by](now)
       if (next === now) return `${by} does nothing on the way to ${goal}`
       now = next
@@ -87,14 +91,14 @@ test('from every state, at one, two and three columns, buttons in sight lead to 
   const size = s => s.beside ? 3 : s.columns, at = new Set(ALL.map(({ s }) => `${size(s)} ${nav.screenOf(s)}${s.menu ? ', menu' : ''}`))
   assert.deepEqual([...at].sort(), [
     '1 chat', '1 lists', '1 lists, menu', '1 over', '1 workspaces',
-    '2 both', '2 full', '2 lists', '2 lists, menu', '2 over', '2 workspaces',
-    '3 beside', '3 beside, menu', '3 both', '3 workspaces',
+    '2 both', '2 full', '2 item', '2 item, menu', '2 lists', '2 lists, menu', '2 over', '2 workspaces',
+    '3 beside', '3 beside, menu', '3 both', '3 itemBeside', '3 itemBeside, menu', '3 workspaces',
   ], 'the walk comes to every screen at each size')
   for (const each of ALL) assert.equal(deadEnd(each.s, waysOf), null, story(each))
 })
 
 test('the walk does every action of the model', () => {
-  const reads = ['levelOf', 'isOver', 'countOf', 'needRows', 'placeOf', 'pageOf', 'screenOf', 'waysOf', 'openIn', 'shown', 'askable']
+  const reads = ['levelOf', 'isOver', 'countOf', 'needRows', 'placeOf', 'pageOf', 'screenOf', 'waysOf', 'openIn', 'shown', 'askable', 'listAway', 'takesBeside']
   const code = Object.values(ACTIONS).map(act => act.toString()).join(), missing = Object.keys(nav).filter(name => typeof nav[name] === 'function' && !reads.includes(name) && !(name in ACTIONS) && !(name in ASIDE)
     && !new RegExp(`\\b${name}\\(`).test(code))
   assert.deepEqual(missing, [])
@@ -106,16 +110,48 @@ test('the walk finds the dead end there was: the chat over the lists, opened fro
   const found = ALL.flatMap(each => { const why = deadEnd(each.s, before); return why ? [{ ...each, why }] : [] })
   assert.ok(found.length > 0)
   // The owner's: two columns, the lists, the strip. From the lists too, as their only way is through that chat.
-  assert.deepEqual([...new Set(found.map(({ s, why }) => `${nav.screenOf(s)}: ${why}`))].sort(), ['lists: no way in sight to workspaces', 'over: no way in sight to workspaces'])
+  assert.deepEqual([...new Set(found.map(({ s, why }) => `${nav.screenOf(s)}: ${why}`))].sort(), ['item: no way in sight to workspaces', 'lists: no way in sight to workspaces', 'over: no way in sight to workspaces'])
   assert.ok(found.some(each => story(each) === '2 columns, toWork, tapStrip'), story(found[0]))
 })
 
 test('the ways are of what shows', () => {
   for (const each of ALL) {
     const { s } = each, { columns, over, strip, menu, ways } = shown(s), kinds = columns.map(({ kind }) => kind)
-    if (menu) { assert.deepEqual(ways, { workspaces: 'here', lists: 'pick', chat: 'pick' }); continue }
+    if (menu) { assert.deepEqual(ways, { workspaces: 'here', lists: 'pick', chat: 'pick', list: 'lists' }); continue }
+    // With two columns. With one, what is open is over its list, and the system's own Back is there.
+    if (s.columns === 2 && over === null) assert.equal(ways.list === 'here', kinds.includes('list'), story(each))
     assert.deepEqual([ways.workspaces === 'here', ways.chat === 'here', ways.lists === 'here', ways.chat === 'strip'],
       [kinds.includes('workspaces'), over !== null || kinds.includes('chat'), over === null && shown(s).level === 'work', strip], story(each))
+  }
+})
+
+test('a list hidden is its own tab\'s, until the system says it shows, and the button that shows it is there only where it is out of sight', () => {
+  let s = nav.toWork(nav.unfold(launch({ workspaces: ['a', 'b'], last: 'a', columns: 2 })))
+  const was = s = nav.tapTab(s, 'board')
+  s = nav.listHides(s, 'board', true)
+  assert.equal(nav.listHides(s, 'board', true), s)
+  const sees = of => [nav.screenOf(of), waysOf(of).list, shown(of).columns.map(({ kind }) => kind).join(' ')]
+  assert.deepEqual(sees(s), ['item', 'show', 'nothing'])
+  assert.deepEqual(sees(besides(s, true)), ['itemBeside', 'show', 'nothing chat'])
+  // Another tab has its list, and so has this one where it can't be hidden. Each comes back to it as it was.
+  for (const [there, back] of [[nav.tapTab(s, 'landings'), to => nav.tapTab(to, 'board')], [nav.fold(s), nav.unfold], [nav.turn(s, 2, true), to => nav.turn(to, 2)]]) {
+    assert.deepEqual(sees(there).slice(0, 2), ['lists', 'here'])
+    assert.equal(nav.screenOf(back(there)), 'item')
+  }
+  // The chat over it comes first, and another workspace has the same tab as it is.
+  assert.deepEqual([nav.screenOf(nav.tapStrip(s)), nav.screenOf(nav.swipeDown(nav.tapStrip(s)))], ['over', 'item'])
+  assert.deepEqual(nav.listHides(s, 'board', false), was)
+  assert.deepEqual(launch({ workspaces: ['a'], last: 'a', columns: 2, kept: s }).hidden, {})
+})
+
+test('what is drawn for each screen is what the model has on show', () => {
+  const ways = load('src/wiring/ways.ts', { '@farcooler/glacier-core/select/navigation': { WAYS } })
+  for (const each of ALL) {
+    const { s } = each, screen = nav.screenOf(s), { columns, level, over } = shown(s), kinds = columns.map(({ kind }) => kind), up = level !== 'work' || over !== null
+    assert.equal(ways.isUp(screen), up, story(each))
+    assert.equal(ways.isAside(screen), level === 'work' && s.beside, story(each))
+    assert.equal(ways.hasChat(screen), over !== null || kinds.includes('chat'), story(each))
+    if (up && !over) assert.equal(ways.frontOf(screen, s.columns), kinds.length === 2 ? 'both' : kinds[0] === 'workspaces' ? 'list' : 'chat', story(each))
   }
 })
 

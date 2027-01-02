@@ -13,7 +13,7 @@ import { Platform, StyleSheet, View, type LayoutRectangle, type StyleProp, type 
 import { FcDevice } from '../../modules/fc-device'
 import { MacHand } from '../../modules/fc-device/mac-hand'
 import { columnsOf, NAV_WIDTH } from '@farcooler/glacier-core/select/layout'
-import { askable } from '@farcooler/glacier-core/select/navigation'
+import { askable, listAway, type Place } from '@farcooler/glacier-core/select/navigation'
 import { Doors, RowHand } from '../mac/hands'
 import { keysHere } from '../screens/keys-here'
 import { useStill } from '../screens/motion'
@@ -22,7 +22,7 @@ import { PaneShows } from '../shared/shows'
 import { useTheme } from '../shared/theme'
 import { showBeside } from './beside'
 import { Chat } from './chat'
-import { ChatBeside, ColumnsHere, Foot } from './columns'
+import { ColumnsHere, Foot, Sides } from './columns'
 import { Front } from './front'
 import { CHAT_BOX } from './key-actions'
 import { Nav } from './nav'
@@ -34,7 +34,7 @@ import type { Wired } from './stack'
 import { DrawnStrip, ListStrip, stripBy } from './strip'
 import { SYSTEM_BAR } from './tab-navigator'
 import { AppTabs, type TabPages } from './tabs'
-import { outOf } from './ways'
+import { frontOf, isAside, isUp, outOf } from './ways'
 import { WorkspacesPage } from './screens/workspaces'
 
 export type PageLayout = Parameters<typeof AppTabs>[0]['pageLayout']
@@ -55,9 +55,9 @@ export function Shell({ app, colors, pages, pageLayout, children, onReady, after
   /// The work's own width and edges: the chat's column, where it has one, has the window's right side.
   const width = frame.width - (beside ?? 0)
   const insets = useMemo(() => beside === null ? frame.insets : { ...frame.insets, right: 0 }, [frame.insets, beside === null])
-  const { chat, over, aside, toChat, down, front, ask, used } = place
+  const { screen, nav: model, toChat, down, ask, used, hides } = place, chat = isUp(screen), aside = isAside(screen)
   const t = useTheme()
-  const windowName = front === 'list' && chat ? words.chats.title : chat ? words.orchestrator : words.screens[place.place]
+  const windowName = frontOf(screen, model.columns) === 'list' ? words.chats.title : chat ? words.orchestrator : words.screens[place.place]
   useEffect(() => { FcDevice.nameWindow?.(windowName) }, [windowName])
   /// What the bars leave of a tab for two columns, as it last said and the time before, and the window it said it of: until
   /// a turned one has, it is reckoned. iOS lays out what measures before it has given it any insets, which each tab coming
@@ -99,14 +99,13 @@ export function Shell({ app, colors, pages, pageLayout, children, onReady, after
   const foot = layout.nav === 'tabs'
 
   const shows = chat || aside
-  /// The list of the tab in front is hidden, as its columns last said (columns.tsx).
-  const [listAway, setListAway] = useState(false)
-  const chatBeside = useMemo(() => ({ on: aside, listAway: setListAway }), [aside])
+  const { hidden, columns: two, across } = model
+  const sides = useMemo(() => ({ chat: aside, away: (tab: Place) => listAway({ hidden, columns: two, across }, tab), hides }), [aside, hidden, two, across, hides])
   const askBeside = useCallback(() => { ask(); keysHere.boxes.get(CHAT_BOX)?.focus() }, [ask])
   /// Which of the two a finger or the pointer was last on. It takes no touch.
   const [onChat, onWork] = useMemo(() => [true, false].map(on => aside ? () => { used(on); return false } : undefined), [used, aside])
   const held = useStillWords(workspace, shows), working = useStillWork()
-  const slide = useSlide({ shows, over, beside: aside, height, still: useStill(), words: held, work: working, turn: useCallback((up: boolean) => up ? toChat() : down(), [toChat, down]) })
+  const slide = useSlide({ shows, over: screen === 'over', beside: aside, height, still: useStill(), words: held, work: working, turn: useCallback((up: boolean) => up ? toChat() : down(), [toChat, down]) })
   return (
     <Window back={place.backByKey} style={[styles.fill, { backgroundColor: t.bgPanel }]}>
       <Hands.Provider value={MacHand ? RowHand : null}><Doors.Provider value={place.link}>
@@ -115,17 +114,17 @@ export function Shell({ app, colors, pages, pageLayout, children, onReady, after
           {!foot && nav}
           <View accessibilityLabel={words.page} style={[styles.fill, { paddingLeft: edges.left, paddingRight: edges.right, paddingBottom: edges.bottom }]}>
             <NavigationContainer ref={place.container} theme={colors} onReady={() => { place.onReady(); onReady?.() }} onStateChange={place.moved}>
-              <PaneShows.Provider value={!chat}><Foot.Provider value={foots}><ColumnsHere.Provider value={here}><ChatBeside.Provider value={chatBeside}>
+              <PaneShows.Provider value={!chat}><Foot.Provider value={foots}><ColumnsHere.Provider value={here}><Sides.Provider value={sides}>
                 <AppTabs app={app} ours={ours} pages={pages} pageLayout={pageLayout} columns={columns !== null} size={size} onFree={onFree} />
-              </ChatBeside.Provider></ColumnsHere.Provider></Foot.Provider></PaneShows.Provider>
+              </Sides.Provider></ColumnsHere.Provider></Foot.Provider></PaneShows.Provider>
             </NavigationContainer>
           </View>
           {foot && nav}
         </View>
       </Lift.Provider></StillWork>
       <Front app={app} slide={slide} onTouch={onChat} list={part => <WorkspacesPage app={app} part={part} />}>
-        {part => <Chat app={app} slide={slide} part={part} listed={!listAway} onAsk={aside && askable(place.nav) !== null ? askBeside : undefined}
-          onBeside={fits && !place.nav.listing ? () => showBeside(app, !aside) : undefined}><Still words={held} workspace={workspace}>{children}</Still></Chat>}
+        {part => <Chat app={app} slide={slide} part={part} onAsk={aside && askable(place.nav) !== null ? askBeside : undefined}
+          onBeside={fits && place.takesBeside ? () => showBeside(app, !aside) : undefined}><Still words={held} workspace={workspace}>{children}</Still></Chat>}
       </Front>
       <SpacesMenu app={app} />
       {after}

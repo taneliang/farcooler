@@ -5,7 +5,7 @@
 
 import { Dimensions, Platform } from 'react-native'
 
-import { SplitColumn } from '../../modules/fc-device/split-column'
+import { SplitColumn, splitsFront } from '../../modules/fc-device/split-column'
 import { systemColumns } from '../test-setup/columns'
 
 /// An iPhone that folds, which is known while it is folded too: its cover is 466 by 678 and its open display 669 by 951.
@@ -16,3 +16,6 @@ export const foldsOpen = ({ width, height }: { width: number; height: number }):
 const { isPad = false, isMacCatalyst = false } = Platform as { isPad?: boolean; isMacCatalyst?: boolean }
 export const SPLIT = Platform.OS === 'ios' && SplitColumn !== null && parseInt(String(Platform.Version), 10) >= 26
   && (isMacCatalyst || (isPad ? systemColumns : foldsOpen(Dimensions.get('screen'))))
+
+/// Whether Workspaces beside the chat is too (ov-2370, wiring/split-front.tsx). Never on an iPad, whose test build tries a tab's columns alone.
+export const SPLIT_FRONT = SPLIT && splitsFront && (isMacCatalyst || !isPad)
