@@ -8,6 +8,9 @@ import type { Component, ComponentType } from 'react'
 /** A color: CSS's words here; in the app also a color the system looks up. */
 export type ColorValue = string
 
+/** What `onLayout` is told: the part the screens read. */
+export interface LayoutChangeEvent { nativeEvent: { layout: { width: number; height: number } } }
+
 export class View extends Component<any> {}
 export class Text extends Component<any> {}
 export class TextInput extends Component<any> {

@@ -44,7 +44,7 @@ import { keptAt } from '@farcooler/glacier-core/select/kept'
 import { boardTabs, boardView, countsView, groupOf, resultOf, sameCounts, sameTabs, type BoardLine } from '@farcooler/glacier-core/select/board'
 import { Minutes, useAge } from '@farcooler/glacier-core/select/clock'
 import { sameItems, useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
-import { agentNameOn } from '@farcooler/glacier-core/select/agents'
+import { agentNames } from '@farcooler/glacier-core/select/agents'
 import { boardColumns, boardRowHeight, type BoardColumns } from '@farcooler/glacier-core/select/layout'
 import { nowOf } from '@farcooler/glacier-core/select/plan'
 import { findTickets, searchable } from '@farcooler/glacier-core/select/search'
@@ -189,6 +189,7 @@ export function Board(props: BoardProps): ReactNode {
   const table = useTable(props.table?.width, theme)
   useTopic(table ? { kind: 'plan', workspace } : null)
   useTopic(table ? { kind: 'agents', workspace } : null)
+  const nameOn = useMemo(agentNames, [])
   const heights = useHeights(boardRowHeight(!!props.narrow, touch), theme, !!table)
   // A result says its key even on a phone: it may be what was typed.
   const narrow = !!props.narrow && !searching
@@ -197,10 +198,10 @@ export function Board(props: BoardProps): ReactNode {
       const line = lines[i]
       // A head's count, so that a count changing draws its head and no ticket.
       const count = isHead(line) ? counts[line.slice('head:'.length)] ?? 0 : undefined
-      if (table && !isHead(line)) return <TableRow id={line.slice('ticket:'.length)} columns={table.columns} scale={table.scale} chosen={!!props.chosen && line === `ticket:${props.chosen}`} active={isActive} large={heights.large} age={props.age} onOpen={props.onOpen} kit={kit} s={s} />
+      if (table && !isHead(line)) return <TableRow id={line.slice('ticket:'.length)} columns={table.columns} scale={table.scale} nameOn={nameOn} chosen={!!props.chosen && line === `ticket:${props.chosen}`} active={isActive} large={heights.large} age={props.age} onOpen={props.onOpen} kit={kit} s={s} />
       return <BoardRow line={line} chosen={!!props.chosen && line === `ticket:${props.chosen}`} active={isActive} count={count} narrow={narrow} large={heights.large} age={props.age} onOpen={props.onOpen} kit={kit} s={s} />
     },
-    [lines, counts, narrow, table?.columns, table?.scale, heights.large, props.age, props.onOpen, props.chosen, kit, s],
+    [lines, counts, narrow, table?.columns, table?.scale, nameOn, heights.large, props.age, props.onOpen, props.chosen, kit, s],
   )
   // Where the tab's next page starts, once its first has arrived.
   const next = useSelector(state => (paged && state.topics[topicKey]?.status === 'live' ? state.topics[topicKey].more : null))
@@ -364,12 +365,12 @@ function Pressed({ ticket, chosen, active, onOpen, s, children }: { ticket: Enti
 }
 
 /// A ticket's row in a table. With large text a narrow one has its age under the title, as every other list has.
-const TableRow = memo(function TableRow({ id, columns, scale, chosen, active, large, age, onOpen, kit, s }: {
-  id: string; columns: BoardColumns; scale: number; chosen: boolean; active: boolean; large: boolean; age(ms: number): string; onOpen(ticket: string): void; kit: BoardKit; s: Styles
+const TableRow = memo(function TableRow({ id, columns, scale, nameOn, chosen, active, large, age, onOpen, kit, s }: {
+  id: string; columns: BoardColumns; scale: number; nameOn: ReturnType<typeof agentNames>; chosen: boolean; active: boolean; large: boolean; age(ms: number): string; onOpen(ticket: string): void; kit: BoardKit; s: Styles
 }): ReactNode {
   const ticket = useSelector(useMemo(() => resultOf(id), [id]))
   const now = useSelector(useMemo(() => nowOf(id), [id]))
-  const agent = useSelector(useMemo(() => agentNameOn(id), [id]))
+  const agent = useSelector(useMemo(() => nameOn(id), [nameOn, id]))
   if (!ticket) return null
   const { two } = columns, lines = large ? 2 : 1, under = large && two === 'wrap', since = <Age since={ticket.since} age={age} s={s} />
   const small = (words: string | undefined): ReactNode => <Text style={s.cell} numberOfLines={lines}>{words}</Text>

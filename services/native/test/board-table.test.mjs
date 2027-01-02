@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { agentNameOn } from '@farcooler/glacier-core/select/agents'
+import { agentNames } from '@farcooler/glacier-core/select/agents'
 import { boardColumns } from '@farcooler/glacier-core/select/layout'
 import { nowOf } from '@farcooler/glacier-core/select/plan'
 import { rowFaults } from '../scripts/mac-columns.mjs'
@@ -35,10 +35,10 @@ test('the agent on a ticket is the newest at work, an engine\'s step too, and el
     { id: 'a4', ticket: 't2', harness: 'Claude', stopped: 1 }, { id: 'a5', ticket: 't2', harness: 'Codex', stopped: 2 },
     { id: 'a6', ticket: 't3', harness: 'Claude', orchestrator: true }, { id: 'a7', ticket: 't3', harness: 'bash', shell: true }, { id: 'a8', ticket: 't3' },
   ]
-  const state = { server: { agent: held(agents) } }
-  assert.deepEqual(['t1', 't2', 't3', 't4'].map(id => agentNameOn(id)(state)), ['Gemini', 'Codex', undefined, undefined])
+  const state = { server: { agent: held(agents) } }, nameOn = agentNames()
+  assert.deepEqual(['t1', 't2', 't3', 't4'].map(id => nameOn(id)(state)), ['Gemini', 'Codex', undefined, undefined])
   // Worked out again only as the agents change.
-  assert.equal(agentNameOn('t4')({ server: { agent: held([...agents, { id: 'a9', ticket: 't4', harness: 'Claude' }]) } }), 'Claude')
+  assert.equal(nameOn('t4')({ server: { agent: held([...agents, { id: 'a9', ticket: 't4', harness: 'Claude' }]) } }), 'Claude')
 })
 
 test('a Mac\'s walk tells rows that moved, or that are another height, from those that did not', () => {
