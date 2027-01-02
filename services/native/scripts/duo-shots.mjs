@@ -484,7 +484,9 @@ const folding = (at, from) => test(`${at}: bending, flattening and folding from 
   const list = page.getByTestId('column-list').filter({ visible: true })
   const scrolled = () => list.evaluate(node => Math.max(0, ...[...node.querySelectorAll('*')].map(n => n.scrollTop)))
   await list.evaluate(node => { for (const n of node.querySelectorAll('*')) if (n.scrollHeight > n.clientHeight + 40 && getComputedStyle(n).overflowY !== 'visible') n.scrollTop = 40 })
-  await page.waitForTimeout(200)
+  // No finger made it, and the tap may have scrolled the row into view first: within a second of a fold the list takes such a
+  // scroll for the system's, and undoes it (left-at.ts's STOOD_MS).
+  await page.waitForTimeout(1100)
   const place = await scrolled()
   // Each header on show, in the order of the columns: the item's own key (a ticket's is its name), with its list's name beside it alone.
   const heads = () => page.getByRole('heading').filter({ visible: true }).evaluateAll(all => all.map(each => [each.getBoundingClientRect().left, each.textContent]).sort((a, b) => a[0] - b[0]).map(([, words]) => words))
@@ -506,7 +508,7 @@ const folding = (at, from) => test(`${at}: bending, flattening and folding from 
     if (field) assert.equal(await field.inputValue(), 'Keep these words', `${to}: what is typed`)
     assert.equal(await row(page).isVisible() && await inOpen(page).count() > 0, columns, `${to}: the list`)
     // Bent, the list is wider and rows over its top edge wrap less, so the same line is there at a few points less. Flat, exactly.
-    if (columns) assert.ok(Math.abs(await scrolled() - place) <= (to.endsWith('half-folded') ? 8 : 0), `the place in the list: ${await scrolled()}, not ${place}`)
+    if (columns) assert.ok(Math.abs(await scrolled() - place) <= (to.endsWith('half-folded') ? 8 : 0), `${to}: the place in the list: ${await scrolled()}, not ${place}`)
     await clear(page, to)
     if (columns) await listed(page, to)
     if (to.endsWith('half-folded')) await page.screenshot({ path: join(out, `bent-from-${from}-${at}.png`) })

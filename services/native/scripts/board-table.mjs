@@ -21,13 +21,18 @@ const dir = resolve(process.argv[2]), shots = said('--shots', null), only = new 
 if (shots) mkdirSync(shots, { recursive: true })
 
 const ALL = ['Ticket', 'Title', 'Now', 'Agent', 'Since'], WIDE = ['Ticket', 'Title', 'Now', 'Since'], KEYED = ['Ticket', 'Title', 'Since'], TITLED = ['Title', 'Since']
-/// Each with what it has with nothing opened (`table`) and beside a ticket, and how tall a row is. `scale` is the person's text.
+/// Each with what it has with nothing opened (`table`) and beside a ticket, and how tall a row is. `under` is where a row beside
+/// a ticket has a second line: its key, and what it does now.
 const SIZES = {
-  'mac-1280': { look: 'mac', width: 1280, height: 800, row: 24, table: ALL, beside: KEYED },
+  // With the icons here at 1280 the chat has its column, and the list 320. Under a Mac's own sidebar it is 400.
+  'mac-1280': { look: 'mac', width: 1280, height: 800, row: 24, table: ALL, beside: TITLED },
   'mac-1728': { look: 'mac', width: 1728, height: 1050, row: 24, table: ALL, beside: KEYED },
-  'mac-800': { look: 'mac', width: 800, height: 760, row: 24, table: WIDE, beside: KEYED },
-  'ipad-13': { look: 'ios', width: 1376, height: 1032, insets: { top: 24, bottom: 20 }, row: 44, table: ALL, beside: TITLED },
-  'ipad-11': { look: 'ios', width: 1180, height: 820, insets: { top: 24, bottom: 20 }, row: 44, table: ALL, beside: TITLED },
+  'mac-800': { look: 'mac', width: 800, height: 760, row: 24, table: WIDE, beside: TITLED },
+  'mac-768': { look: 'mac', width: 768, height: 800, row: 24, table: WIDE, beside: TITLED },
+  'mac-1440': { look: 'mac', width: 1440, height: 900, row: 24, table: ALL, beside: TITLED },
+  'ipad-13': { look: 'ios', width: 1376, height: 1032, insets: { top: 24, bottom: 20 }, row: 44, table: ALL, beside: TITLED, under: true },
+  'ipad-11': { look: 'ios', width: 1180, height: 820, insets: { top: 24, bottom: 20 }, row: 44, table: ALL, beside: TITLED, under: true },
+  'ipad-1024': { look: 'ios', width: 1024, height: 768, insets: { top: 24, bottom: 20 }, row: 44, table: ALL, beside: TITLED, under: true },
   'ipad-11-upright': { look: 'ios', width: 820, height: 1180, insets: { top: 24, bottom: 20 }, row: 44, table: WIDE, beside: TITLED },
   'duo-side': { look: 'ios', width: 951, height: 669, insets: { right: 84, bottom: 21 }, row: 44, table: WIDE, beside: TITLED },
   'duo-upright': { look: 'ios', width: 669, height: 951, insets: { top: 24, bottom: 21 }, row: 44, table: KEYED, beside: TITLED },
@@ -51,6 +56,8 @@ const drawn = page => page.evaluate(() => {
   return {
     rows: Object.fromEntries([...list.querySelectorAll('[data-testid^="ticket:"]')].map(row => [row.dataset.testid, at(row)])),
     tall: [...list.querySelectorAll('[data-testid^="ticket:"]')].map(row => row.parentElement.getBoundingClientRect().height), names: names && at(names), columns: names ? [...names.children].map(each => each.textContent).filter(Boolean) : [],
+    // Whether the rows say their tickets' keys, in a column or under the title.
+    keyed: [...new Set([...list.querySelectorAll('[data-testid^="ticket:"]')].map(row => [...row.querySelectorAll('*')].some(each => !each.children.length && /^ov-\d+/.test(each.textContent))))],
     top: Math.round(list.scrollTop), wide: Math.round(list.getBoundingClientRect().width), nothing: [...document.querySelectorAll('[data-testid="nothing-opened"]')].filter(on).length,
     // Words that are cut at the side, or that stick out of their row.
     out: [...list.querySelectorAll('[data-testid^="ticket:"]')].filter(row => { const box = row.getBoundingClientRect(); return [...row.querySelectorAll('*')].some(node => { const own = node.getBoundingClientRect(); return own.height && (own.top < box.top - 1 || own.bottom > box.bottom + 1 || own.right > box.right + 1) }) }).map(row => row.dataset.testid),
@@ -111,6 +118,7 @@ const look = async (name, size) => {
       await shot(`${when.replace(' ', '-')}-beside`)
       assert.ok(beside.wide < before.wide - 200, `the list is ${beside.wide} wide, and was ${before.wide}`)
       assert.deepEqual(beside.columns, size.beside, `the columns beside a ticket, in ${beside.wide}`)
+      assert.deepEqual(beside.keyed, [!!size.under || size.beside.includes('Ticket')], `whether rows say their keys beside a ticket, in ${beside.wide}`)
       assert.deepEqual([...new Set(beside.tall)], [size.row], 'a row\'s height beside a ticket')
       assert.deepEqual(beside.out, [], 'words out of their rows beside a ticket')
       assert.equal(beside.rows[id], before.rows[id], 'the row that was pressed')

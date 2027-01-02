@@ -51,7 +51,8 @@ from 1392. With a wider sidebar it takes a wider window, and with the sidebar hi
 
 **The Board with nothing opened** is a table in the room of both list and detail (ov-2357), at any of these sizes: dot, key, title, now, agent and
 age from 790 wide, without the agent from 670, and without "now" under that. A row is 24 high. A ticket opens over the right-hand columns: the list is
-then 320 or 400 wide with dot, key, title and age, and no row moves up or down.
+then 320 to 400 wide with dot, title and age, and with the key too at 400. No row moves up or down, and the names of the columns stay over them
+however far the list has scrolled, as do Active, Backlog and Done.
 
 ```text
 ┌───────────────────┬───────────────────────┬──────────────────────────────┐

@@ -231,9 +231,10 @@ function outside(source, name) {
     if (node.kind === ts.SyntaxKind.NullKeyword) return
     // Drawn where the component is used, so read there.
     if (/^(props\.)?children$/.test(node.getText(file))) return
-    // The Board's tabs are over the list only where `headScrolls` is off, and on iOS it is on.
-    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) return ['WEB', '!kit.headScrolls'].includes(node.left.getText(file)) ? undefined : draws(node.right, fn)
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) return node.left.getText(file) === 'WEB' ? undefined : draws(node.right, fn)
     if (ts.isConditionalExpression(node)) {
+      // With nothing to keep what is over the list clear of a header, there is none: a kit on iOS has it.
+      if (node.condition.getText(file) === 'kit.Over') return draws(node.whenTrue, fn)
       if (node.condition.getText(file) !== 'WEB') draws(node.whenTrue, fn)
       return draws(node.whenFalse, fn)
     }
@@ -248,12 +249,12 @@ function outside(source, name) {
     const tag = open.tagName.getText(file).replace(/^props\./, '')
     if (['ScrollView', 'KeptList'].includes(tag)) return /contentInsetAdjustmentBehavior="automatic"/.test(open.getText(file)) ? lists.push(tag) : stray()
     if (tag === 'kit.List') return lists.push(tag)
-    if (['BelowHeader', 'kit.Notes', 'kit.Loading', 'kit.Question'].includes(tag)) return
+    if (['BelowHeader', 'kit.Notes', 'kit.Over', 'kit.Loading', 'kit.Question'].includes(tag)) return
     if (tag === 'View' && /look\(s\.center\b|styles\.center\b/.test(open.getText(file))) return
     // An empty place's words, in the middle over the list (shared/Nothing.tsx).
     if (tag === 'Nothing' && /<Nothing over\b/.test(open.getText(file))) return
     if (functions.has(tag)) component(functions.get(tag))
-    else if (!['View', 'Minutes'].includes(tag)) return stray()
+    else if (!['View', 'Minutes', 'Clear'].includes(tag)) return stray()
     if (ts.isJsxElement(node)) node.children.forEach(child => draws(child, fn))
   }
   assert.ok(functions.has(name), `no ${name}`)
@@ -269,8 +270,8 @@ test('a screen under iOS\'s header draws nothing outside its scroll view, which 
     if (kit) assert.deepEqual(outside(read(kit), 'List'), { strays: [], lists: 1 }, `${screen}'s list`)
   }
   assert.deepEqual(outside(read('src/test-setup/Device.tsx'), 'Device'), { strays: [], lists: 1 }, 'the test build\'s Device')
-  // What a kit's Notes and Question, and the Board's tabs, are let by for.
-  assert.match(read('src/screens/board-kit.tsx'), /headScrolls: Platform\.OS === 'ios'/)
+  // What a kit's Notes, Over and Question are let by for.
+  assert.match(read('src/screens/board-kit.tsx'), /headScrolls: Platform\.OS === 'ios',\n  Over: BelowHeader,/)
   assert.match(read('src/screens/needs-kit.tsx'), /needsKit: NeedsKit = \{[^}]*Notes: BelowHeader\b/)
   assert.match(read('src/screens/landings-kit.tsx'), /function Question[\s\S]*?return field === null \? <Ask [^>]*> : <Sheet open/)
 })

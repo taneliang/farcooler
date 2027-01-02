@@ -4,7 +4,8 @@
 // It fails where a person would be stuck: no way to the chat or back to a list that is hidden, a sidebar that doesn't come back, a ticket gone as the
 // window narrows or widens, or read from another note once the window, the sidebar or the list's edge has changed its width (ov-2335),
 // no way back to the list there, or an edge that can't be dragged. And where a ticket opened over the Board's table, or closed
-// again, moves a row up or down, or the table doesn't have the window (ov-2357).
+// again, moves a row up or down, also once the table is scrolled, or the names of its columns don't stay over them, or the
+// table doesn't have the window (ov-2357).
 
 import { join } from 'node:path'
 
@@ -14,7 +15,7 @@ import { ROW } from './split-mac.mjs'
 const S = 1, ESCAPE = 53 // the keys' virtual codes
 const FADED = 20 // what of the Activity's top is faded (src/screens/faded.tsx)
 const MOST = 80 // of the list's lines printed after a step: half from its start, half from its end
-const COLUMN = 'column-list', SHOW = 'Show the list', ASK = 'strip-ask', BACK = ['BackButton', 'Back']
+const COLUMN = 'column-list', NAMES = 'board-columns', SHOW = 'Show the list', ASK = 'strip-ask', BACK = ['BackButton', 'Back']
 /// Each by one thing that only it has. A list under a page of one column may say it is there, so that is
 /// never asked: `back` is, which only one column has.
 const PARTS = { list: [ROW, 'the list'], column: [COLUMN, 'the list\'s column'], ticket: ['ticket-box', 'the ticket'], chat: ['pane-box', 'the chat'], strip: [ASK, 'the strip'], show: [SHOW, `'${SHOW}'`], back: [BACK, 'Back'] }
@@ -90,6 +91,30 @@ export async function columns({ launch, ask, call, until, sleep, settle, hand, f
   if (!(full > given + 200)) fail(`columns, a ticket opened: the table was ${full} wide, and beside a ticket the list is ${given}`)
   await step('the ticket closed', () => ask('key', pid, ESCAPE), { list: true, ticket: false, strip: true })
   level(table, 'the ticket closed')
+  // Scrolled, by less than the list has, the names stay where they were, and so do the rows as one of them is opened.
+  const named = where(NAMES)?.[1]
+  const stay = when => { const now = where(NAMES)?.[1]; if (now === undefined || Math.abs(now - named) > 1) fail(`columns, ${when}: the names of the columns were at ${named ?? 'nowhere'}, and are now at ${now ?? 'nowhere'}`) }
+  let down = {}
+  await step('the table scrolled', async () => {
+    ask('scroll', pid, 'board-list', -120)
+    await sleep(settle)
+    down = rows()
+    const up = Object.keys(table).find(id => down[id] && down[id][1] && table[id][0] - down[id][0] > 20)
+    if (!up) throw new Error('no row moved up')
+    stay('the table scrolled')
+  }, { column: true, ticket: false, strip: true })
+  // From the middle of those on show, which a press scrolls nothing for.
+  const among = Object.keys(down).sort((a, b) => down[a][0] - down[b][0]), middle = among[among.length >> 1]
+  if (middle) {
+    await step('a ticket opened from there', click(middle), { column: true, ticket: true, strip: true })
+    level(down, 'a ticket opened from there')
+    stay('a ticket opened from there')
+    await step('the ticket closed there', () => ask('key', pid, ESCAPE), { column: true, ticket: false, strip: true })
+    level(down, 'the ticket closed there')
+    stay('the ticket closed there')
+  }
+  await step('the table at its top', () => ask('scroll', pid, 'board-list', 400), { list: true, ticket: false, strip: true })
+  level(table, 'the table at its top')
   await step('the ticket opened again', click(ROW), { list: true, ticket: true, strip: true })
   // The mouse can take a scroll bar for the edge, and then the row is gone and the list is as wide as it was. So it goes by the column.
   const dragged = async (from, to) => { ask('drag', pid, from, 400, to); await sleep(settle); return where(COLUMN) }

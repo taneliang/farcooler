@@ -101,6 +101,8 @@ export interface BoardListProps {
   tab?: string
   /// What is over the rows and scrolls away with them (`headScrolls`): the page's tabs.
   head?: ReactNode
+  /// The tabs are over the list and not in it, so it starts below them and not under the page's header.
+  clear?: boolean
 }
 
 /// What each platform draws its own way.
@@ -112,8 +114,10 @@ export interface BoardKit {
   /// The symbol over an empty tab's words, where the platform has one there.
   EmptyMark?: ComponentType
   /// The tabs are the list's own first row, not over it: iOS's large title shrinks only over a list that starts at the
-  /// page's top (ov-2091).
+  /// page's top (ov-2091). Not a table's, which is there only beside a small title: its columns' names stay over its rows.
   headScrolls?: boolean
+  /// What keeps those clear of a header that is drawn over the page.
+  Over?: ComponentType<{ children: ReactNode }>
 }
 
 export interface BoardProps {
@@ -212,6 +216,8 @@ export function Board(props: BoardProps): ReactNode {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sync, workspace, tab, !!paged])
 
+  // A table's head is over the list on every system, so that the names of its columns stay.
+  const headScrolls = !!kit.headScrolls && !table
   const names = table && <Names of={words.columns} columns={table.columns} scale={table.scale} height={heights.names} large={heights.large} s={s} />
   const head = searching ? names ?? null : (
     <>
@@ -247,12 +253,13 @@ export function Board(props: BoardProps): ReactNode {
       }}
       onNearEnd={paged && !searching ? more : undefined}
       nextPage={searching ? null : next}
-      head={kit.headScrolls ? head ?? undefined : undefined}
+      head={headScrolls ? head ?? undefined : undefined}
+      clear={!headScrolls}
     />
   )
   return (
     <View onLayout={table?.onLayout} {...look(s.screen, { c: 'g-screen g-board g-rn', role: 'region', 'aria-labelledby': 'g-board-title', data: { phone: narrow || undefined } })}>
-      {!kit.headScrolls && head}
+      {!headScrolls && (kit.Over ? <kit.Over>{head}</kit.Over> : head)}
       <BoardBody topicKey={topicKey} empty={!lines.length} more={!searching && next !== null} title={(searching ? words.noMatchTitle : words.emptyTitle[tab]) ?? ''} line={(searching ? words.noMatch : words.empty[tab]) ?? ''} loading={words.loading} kit={kit} s={s}>
         <Minutes>{rows}</Minutes>
       </BoardBody>

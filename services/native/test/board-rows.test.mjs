@@ -40,14 +40,19 @@ test('a phone\'s Board rows all have room for two lines, one over the other', { 
 for (const [look, height, all, beside] of [['mac', 24, 'TicketTitleNowAgentSince', 'TicketTitleSince'], ['phone', 44, 'TicketTitleNowAgentSince', 'TitleSince']]) {
   test(`${look === 'mac' ? 'a Mac' : 'an iPad'}'s table has rows ${height} tall, and a ticket opened beside it moves none`, { skip: why }, async () => {
     const said = (await drawn(look)).table
-    for (const [where, { table, beside: open, closed }] of Object.entries(said)) {
+    assert.deepEqual(Object.keys(said), ['android', 'android, searched', 'ios', 'ios, searched'])
+    for (const [of, places] of Object.entries(said)) for (const [place, { table, beside: open, closed }] of Object.entries(places)) {
+      const where = `${of}, ${place}`
       assert.ok(Object.keys(table.rows).length >= 8, `${where}: ${Object.keys(table.rows).length} rows`)
-      assert.ok(where === 'top' ? table.scrolled === 0 : table.scrolled === 500, `${where}: scrolled ${table.scrolled}`)
+      assert.ok(place === 'top' ? table.scrolled === 0 : table.scrolled === 500, `${where}: scrolled ${table.scrolled}`)
       assert.deepEqual([table.wide, open.wide], [1100, 400])
       assert.deepEqual([...new Set(Object.values(table.rows).map(([, tall]) => tall))], [height], where)
       assert.deepEqual(open.rows, table.rows, `${where}: each row's top and height beside a ticket`)
       assert.deepEqual([open.scrolled, open.names.slice(1)], [table.scrolled, table.names.slice(1)], `${where}: the place and the names`)
       assert.deepEqual([table.names[0], open.names[0]], [all, beside])
+      // In view however far the list has scrolled, and over no row.
+      assert.deepEqual([table.names, table.over], [places.top.table.names, 0], `${where}: the names stay`)
+      assert.ok(table.names[1] >= 0, `${where}: the names are ${table.names[1]} from the top`)
       assert.deepEqual(closed, table, `${where}: closed again`)
     }
   })

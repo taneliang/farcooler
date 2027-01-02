@@ -389,7 +389,9 @@ async function run({ first, steps, asks = false, places = false, questions = fal
   const held = (): object => Object.fromEntries((['home', 'needs', 'board', 'landings'] as const).flatMap(name => {
     const list = listOf(name)
     if (!list) return []
-    const line = list.getBoundingClientRect().top + (os === 'ios' ? headers[{ home: 'Home', needs: 'Needs', board: 'Board', landings: 'Landings' }[name]] : 0)
+    // A table starts below the header, under the names of its columns (ov-2357).
+    const table = name === 'board' && !!find('board-columns')?.getClientRects().length
+    const line = list.getBoundingClientRect().top + (os === 'ios' && !table ? headers[{ home: 'Home', needs: 'Needs', board: 'Board', landings: 'Landings' }[name]] : 0)
     for (const row of list.firstElementChild!.children) {
       const { top, bottom, height } = row.getBoundingClientRect()
       const title = [...row.querySelectorAll('[dir="auto"]')].map(each => plain(each.textContent!)).find(text => /^(Agent|Need|Ticket|Landing) \d+/.test(text))

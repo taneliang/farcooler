@@ -12,8 +12,8 @@ const said = (width, mac, scale = 1) => { const { key, now, agent, two } = board
 
 test('a table has the columns that its width has room for', () => {
   const steps = (mac, widths) => widths.map(width => said(width, mac))
-  assert.deepEqual(steps(true, [1400, 790, 789, 670, 669, 312, 311, 260]), ['key now agent', 'key now agent', 'key now', 'key now', 'key', 'key', '', ''])
-  assert.deepEqual(steps(false, [1300, 890, 889, 726, 725, 454, 453, 360, 359, 280]), ['key now agent', 'key now agent', 'key now', 'key now', 'key', 'key', 'said', 'said', 'wrap', 'wrap'])
+  assert.deepEqual(steps(true, [1400, 790, 789, 670, 669, 399, 380, 379, 320]), ['key now agent', 'key now agent', 'key now', 'key now', 'key', 'key', 'key', '', ''])
+  assert.deepEqual(steps(false, [1300, 890, 889, 726, 725, 454, 453, 359, 350, 349, 320]), ['key now agent', 'key now agent', 'key now', 'key now', 'key', 'key', 'said', 'said', 'said', 'wrap', 'wrap'])
 })
 
 test('larger text leaves room for fewer', () => {

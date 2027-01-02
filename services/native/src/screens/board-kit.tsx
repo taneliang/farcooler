@@ -6,7 +6,9 @@
 ///
 /// On iOS the list starts at the page's top, under the header, so that the large
 /// title shrinks over it (ov-2091): the tabs are its first row, and the group
-/// heads stick below the header (sticky.ios.tsx), but not on a Mac.
+/// heads stick below the header (sticky.ios.tsx), but not on a Mac. A table's tabs and the names of its columns are over
+/// the list instead, below the header, and the list starts under them (ov-2357): with two columns, and on a Mac, no title
+/// is large, and the names stay however far the list has scrolled.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { Platform, StyleSheet, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
@@ -15,7 +17,7 @@ import type { BoardKit, BoardListProps } from '../shared/Board'
 import { lineUnder, partOf } from '../shared/group'
 import { SCREEN_ICONS } from '../shared/icons'
 import { space, useTheme } from '../shared/theme'
-import { useCovered } from './header'
+import { BelowHeader, Clear, useClearOfHeader, useCovered } from './header'
 import { KeptList, type KeptListHandle } from './kept-list'
 import { useListKeys } from './keys-here'
 import { FIRST_ROWS, viewsFor } from './list-window'
@@ -44,6 +46,11 @@ export function useNearEnd(total: () => number, rows: unknown, onNearEnd: (() =>
 }
 
 function List(props: BoardListProps): ReactNode {
+  const clear = useClearOfHeader()
+  return <Clear of={clear || !!props.clear}><Rows {...props} /></Clear>
+}
+
+function Rows(props: BoardListProps): ReactNode {
   const { lines, heads, row, headHeight, onNearEnd, nextPage, head } = props
   const t = useTheme()
   // How tall what is over the rows is, which every row's place counts from.
@@ -74,11 +81,11 @@ function List(props: BoardListProps): ReactNode {
     return <View style={[partOf(t, index === 0 || lines[index - 1].startsWith('head:'), last), { height: height - (last ? 0 : t.list.gap) }]}>{row(index, lines[index] === cursor)}{under && <View style={under} />}</View>
   }, [tops, row, lines, t, cursor])
   // Another tab's rows, with this list kept: from their top, unless the tabs are in view, as they are when one is pressed.
-  // So are another search's results.
+  // So are another search's results, and a table's, whose tabs are always in view.
   const covered = useRef(0)
   covered.current = useCovered()
   const { scrolled } = near
-  useEffect(() => { if ((head || props.tab?.startsWith('search ')) && scrolled() > 0) list.current?.goTo(-covered.current) }, [props.tab])
+  useEffect(() => { if (scrolled() > 0) list.current?.goTo(-covered.current) }, [props.tab])
   return (
     <KeptList ref={list} testID="board-list" style={styles.list} contentContainerStyle={padded ? styles.results : undefined} lines={lines} row={drawn} tops={tops} beside={props.beside} before={before} stickyHeaderIndices={STICKS ? stuck : undefined}
       initialNumToRender={FIRST_ROWS} windowSize={views} scrollEventThrottle={100} accessibilityLabel={props.label} onLayout={onLayout} onScroll={near.onScroll}
@@ -99,6 +106,7 @@ export const boardKit: BoardKit = {
   List, Tabs, Glyph: LineGlyph,
   EmptyMark: () => <EmptyMark of={SCREEN_ICONS.board} />,
   headScrolls: Platform.OS === 'ios',
+  Over: BelowHeader,
   // Over the list, as the empty note is. The tabs under it can still be pressed.
   Loading: ({ label }) => <View pointerEvents="none" style={styles.over}><Loading label={label} /></View>,
 }

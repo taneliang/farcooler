@@ -172,10 +172,10 @@ export interface BoardColumns { readonly key: boolean; readonly now: boolean; re
 const columnsOfBoard = (key: boolean, now: boolean, agent: boolean, two: BoardColumns['two'] = null): BoardColumns => Object.freeze({ key, now, agent, two })
 const WIDEST = columnsOfBoard(true, true, true), WIDE = columnsOfBoard(true, true, false), KEYED = columnsOfBoard(true, false, false), TITLED = columnsOfBoard(false, false, false)
 /// Each set of columns and the width of list it starts at: where the title, and what the ticket does now, still have a
-/// readable width beside the others.
-const BOARD_MAC: readonly (readonly [from: number, columns: BoardColumns])[] = Object.freeze([[790, WIDEST], [670, WIDE], [312, KEYED], [0, TITLED]] as const)
+/// readable width beside the others. A list has a little less than its layout's 360 or 400, as the line at its side is in it.
+const BOARD_MAC: readonly (readonly [from: number, columns: BoardColumns])[] = Object.freeze([[790, WIDEST], [670, WIDE], [380, KEYED], [0, TITLED]] as const)
 const BOARD_TOUCH: readonly (readonly [from: number, columns: BoardColumns])[] = Object.freeze([
-  [890, WIDEST], [726, WIDE], [454, KEYED], [360, columnsOfBoard(false, false, false, 'said')], [0, columnsOfBoard(false, false, false, 'wrap')],
+  [890, WIDEST], [726, WIDE], [454, KEYED], [350, columnsOfBoard(false, false, false, 'said')], [0, columnsOfBoard(false, false, false, 'wrap')],
 ] as const)
 
 /// `scale` is how much larger than usual the person's text is: the larger, the fewer columns.
