@@ -30,6 +30,7 @@ import { ICONS, type IconName } from '../shared/icons'
 import { useTheme } from '../shared/theme'
 import { ColumnSides } from './column'
 import { Menu, type Choice, type MenuProps } from './menu'
+import { ReadingMark } from './reading-mark'
 
 const IOS = Platform.OS === 'ios'
 const GLASS = IOS && parseInt(String(Platform.Version), 10) >= 26
@@ -107,6 +108,37 @@ export function useHeader(options: NativeStackNavigationOptions): void {
   useEffect(() => navigation.setOptions(options), [navigation, options])
 }
 
+/// A page's word that what it shows is being read again. It is an option of its own, as the header's end may be the
+/// page's menu's already: the navigator (wiring/columns.tsx) makes one end of the two, by `marked`.
+interface Marked extends NativeStackNavigationOptions { reading?: boolean }
+const READING: Marked = { reading: true }, READ: Marked = { reading: false }
+
+/// Have the mark (reading-mark.tsx) in this page's header while `on`. Said twice, as `useHeader` is.
+export function useReadingMark(on: boolean): void {
+  const navigation = useNavigation()
+  useLayoutEffect(() => {
+    if (!on) return
+    navigation.setOptions(READING)
+    return () => navigation.setOptions(READ)
+  }, [navigation, on])
+  useEffect(() => { if (on) navigation.setOptions(READING) }, [navigation, on])
+}
+
+/// A button's room at the header's end, and the mark's: the wider system's (Material's).
+const END = 52
+/// A page's options, with the mark before whatever it has at its header's end, so that a button there stays where it is.
+export function marked(options: NativeStackNavigationOptions): NativeStackNavigationOptions {
+  if (!(options as Marked).reading) return options
+  const { headerRight, unstable_headerRightItems: items } = options
+  return {
+    ...options,
+    // The web export's own header gives a title all but one button's room, and the mark would be over its end.
+    ...(WEB_TITLE && { headerTitleContainerStyle: [WEB_TITLE.headerTitleContainerStyle, { marginEnd: END * (headerRight ? 2 : 1) }] }),
+    headerRight: props => <View style={styles.end}><ReadingMark room />{headerRight?.(props)}</View>,
+    unstable_headerRightItems: props => [{ type: 'custom', element: <ReadingMark room /> }, ...items?.(props) ?? []],
+  }
+}
+
 interface HeaderMenu extends Pick<MenuProps, 'entries' | 'onSelect'> { of: IconName; title: string; id: string }
 
 /// A header button that opens a menu: the header's own on iOS, whose items the system draws. Android's header has none, so
@@ -151,4 +183,4 @@ const TOP = { top: true }
 const BETWEEN = { top: true, bottom: true }
 const SIDES = { left: true, right: true }
 const NONE = { top: false }
-const styles = StyleSheet.create({ fill: { flex: 1 }, own: { flex: 0, zIndex: 1 }, button: { alignItems: 'center', justifyContent: 'center' } })
+const styles = StyleSheet.create({ fill: { flex: 1 }, own: { flex: 0, zIndex: 1 }, end: { flexDirection: 'row', alignItems: 'center' }, button: { alignItems: 'center', justifyContent: 'center' } })

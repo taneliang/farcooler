@@ -5,11 +5,15 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
+import { PushTransport } from '@farcooler/glacier-core/protocol/push'
+import { initialState, Store } from '@farcooler/glacier-core/store/store'
+import { Actions } from '@farcooler/glacier-core/sync/actions'
 import * as words from '../src/account/words.ts'
 import { BACK_MS, QUIET_MS } from '../src/connection.ts'
 import { ASLEEP_MS, comeBack, FRESH_MS, HELD_MS } from '../src/runner/back.ts'
 import { connectRunner, MOVE_MS } from '../src/runner/link.ts'
 import { lineOn } from './line.mjs'
+import { load } from './load.mjs'
 
 const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }
 const READ = { cursor: '1', status: 'live' }
@@ -241,4 +245,66 @@ test('the page asks a session it just heard nothing, one it may still have a pat
   const asked = []
   await comeBack({ async check() { asked.push('check'); return true }, hold() {} }, null)
   assert.deepEqual(asked, ['check'])
+})
+
+// Over glacier-core's own transport and actions, and a runner that types a key once, as the daemon does.
+for (const beside of [false, true]) {
+  test(`a message sent while a new session is dialed ${beside ? 'beside one that is then lost' : 'in place of one the runner let go'} waits, and goes once`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 })
+    const pass = async ms => { for (let gone = 0; gone < ms; gone += 100) { t.mock.timers.tick(100); await settle() } }
+    const after = (run, ms) => { const timer = setTimeout(run, ms); return () => clearTimeout(timer) }
+    const wait = ms => new Promise(done => setTimeout(done, ms))
+    const typed = [], had = new Set(), closed = new Set(), said = { waiting: [], unsure: false }
+    let links = 0, back = null
+    const transport = new PushTransport({ after })
+    const connection = connectRunner({
+      core: { async call(call, arg) {
+        const { link, write } = JSON.parse(arg)
+        if (call === 'linkBack') { await wait(beside ? MOVE_MS + 1000 : 200); throw new Error('no_session') }
+        if (call === 'linkClose') closed.add(link)
+        if (call === 'linkWrite') {
+          // As the component says it of a session it has let go.
+          if (closed.has(link)) throw new Error('closed')
+          if (!had.has(write.key)) { had.add(write.key); typed.push([link, write.text]) }
+        }
+        return 'null'
+      } },
+      connect: link => transport.connect(link), after,
+      presence: { away: () => false, onBack(listener) { back = listener; return () => {} } },
+      async dial() { if (links) await wait(5000); return { link: ++links, workspaces: [{ id: 'w' }], limits: { images: true, files: true, each: 1, total: 1, once: true } } },
+    })
+    await settle()
+    back(16 * 60_000)
+    await pass(beside ? MOVE_MS + 1100 : 300)
+    assert.deepEqual([connection.status.state, connection.link, transport.linked()], ['dialing', null, null])
+    let came
+    void new Actions(new Store(initialState()), transport).say('t', 'Test', [], [], () => { said.unsure = true }, on => said.waiting.push(on)).then(word => { came = word })
+    await pass(1000)
+    assert.deepEqual([came, typed, said], [undefined, [], { waiting: [true], unsure: false }])
+    await pass(5000)
+    assert.deepEqual([came, typed, said.waiting.at(-1), said.unsure], [null, [[2, 'Test']], false, false])
+    connection.dispose()
+  })
+}
+
+test('the mark is in the page\'s header, before the button it may have there, and only while it is due', () => {
+  const { marked } = load('src/screens/header.tsx', { 'react-native': { Platform: { OS: 'ios', Version: '26.2' }, StyleSheet: { create: of => of }, View: 'View' }, './reading-mark': { ReadingMark: 'ReadingMark' } })
+  const menu = { type: 'menu' }, own = { title: 'A ticket', headerRight: () => 'menu', unstable_headerRightItems: () => [menu] }
+  for (const options of [own, { ...own, reading: false }]) assert.equal(marked(options), options)
+  const on = marked({ ...own, reading: true })
+  assert.equal(on.title, own.title)
+  assert.deepEqual(on.unstable_headerRightItems({}).map(each => each.element?.type ?? each), ['ReadingMark', menu])
+  const [mark, button] = on.headerRight({}).props.children
+  assert.deepEqual([mark.type, button], ['ReadingMark', 'menu'])
+  // A page with no button of its own has the mark alone.
+  const alone = marked({ title: 'Board', reading: true })
+  assert.deepEqual([alone.unstable_headerRightItems({}).length, alone.headerRight({}).props.children[1]], [1, undefined])
+})
+
+test('in the web build\'s header a title ends before the mark, and before the button beside it', () => {
+  const { marked } = load('src/screens/header.tsx', { 'react-native': { Platform: { OS: 'web' }, StyleSheet: { create: of => of }, View: 'View' } })
+  const room = options => marked({ ...options, reading: true }).headerTitleContainerStyle.at(-1).marginEnd
+  // As wide as Material's buttons, 48 each.
+  assert.ok(room({}) >= 48)
+  assert.ok(room({ headerRight: () => 'menu' }) >= 96)
 })

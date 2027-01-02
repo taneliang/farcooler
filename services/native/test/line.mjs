@@ -6,7 +6,7 @@ import { load } from './load.mjs'
 
 /// screens/Connection.tsx's line on one screen, over the real `lateLine`: `draw` is given the source's status, and
 /// the screen's topic once its list was read, and answers what the line says after that draw and its effects, or null.
-/// `draw.sign()`: whether the quiet mark of a return is over it (ov-2365).
+/// `draw.sign()`: whether the quiet mark of a return is in its header (ov-2365).
 export function lineOn({ beside = false } = {}) {
   let status, front, topics = {}, at = 0, sign = false
   const slots = [], effects = []
@@ -27,12 +27,11 @@ export function lineOn({ beside = false } = {}) {
     '@farcooler/glacier-core/select/hooks': { useSelector: select => select({ topics }) },
     '@farcooler/glacier-core/select/kept': { keptAt: () => null, writesHeld: () => false },
     '../account/words': words, '../connection': connection, '../shared/text': { Text: 'Text' }, '../shared/theme': { space: {} },
-    './header': { BelowHeader: 'BelowHeader', Clear: 'Clear', useClearOfHeader: () => false },
+    './header': { BelowHeader: 'BelowHeader', Clear: 'Clear', useClearOfHeader: () => false, useReadingMark: on => { sign = on } },
   })
   const render = () => {
     at = 0
-    const [below, , over] = Connected({ topic: 'needs', children: null }).props.children
-    sign = !!over
+    const [below] = Connected({ topic: 'needs', children: null }).props.children
     return below ? below.props.children.props.says : null
   }
   const draw = (next, list) => {

@@ -357,7 +357,7 @@ test('the connection\'s line is below iOS\'s header on every screen, and what is
       react: { createContext: () => ({ Provider: 'Provider' }), useContext: of => of === 'height' ? 116 : clear },
     })
     const { Connected } = load('src/screens/Connection.tsx', {
-      'react-native': native(OS, '26.2'), './header': header, '../shared/theme': { space: {} }, '../connection': { CONNECTED: {}, lateLine: () => ({ say() {}, due: () => true }) },
+      'react-native': native(OS, '26.2'), './header': { ...header, useReadingMark() {} }, '../shared/theme': { space: {} }, '../connection': { CONNECTED: {}, lateLine: () => ({ say() {}, due: () => true }) },
       react: { createContext: value => ({ value }), useContext: of => of.value === false ? false : said, useRef: current => ({ current }), useState: make => [make(), () => {}], useReducer: () => [0, () => {}], useEffect() {} }, '@farcooler/glacier-core/select/hooks': { useSelector: () => false },
       '@react-navigation/native': { useIsFocused: () => true }, '../account/words': {}, '@farcooler/glacier-core/select/kept': { keptAt: () => null },
     })

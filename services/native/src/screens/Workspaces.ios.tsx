@@ -23,12 +23,12 @@ export function Workspaces(props: WorkspacesProps): ReactNode {
 const MARK = 50
 
 function Own(props: WorkspacesProps): ReactNode {
-  const { rows, chosen, opening, words, insets, clock, line } = props
+  const { rows, chosen, opening, words, insets, clock, line, reading } = props
   const t = useTheme()
   const times = useTimes(rows, words, clock)
   return (
     <View style={[styles.fill, { backgroundColor: t.bgPanel, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }]}>
-      <WorkspacesTitle title={words.title} />
+      <WorkspacesTitle title={words.title} reading={reading} />
       {line}
       {rows.length ? (
         <Host style={styles.fill}>

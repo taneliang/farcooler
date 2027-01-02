@@ -18,6 +18,7 @@ import { HEAD } from './header'
 import { KeptList } from './kept-list'
 import { EmptyMark } from './needs-kit'
 import { useStill } from './motion'
+import { ReadingMark } from './reading-mark'
 import { Spinner } from './spinner'
 
 /// The core's words for it (glacier_chats.rs).
@@ -36,6 +37,8 @@ export interface WorkspacesProps {
   opening: boolean
   /// The connection's line, under the title; drawn while there is something to say.
   line?: ReactNode
+  /// What is on show is being read again: a mark by the title says so.
+  reading?: boolean
   words: ChatsWords
   clock: { read(): number; subscribe(listener: () => void): () => void }
   /// What the system has at the window's sides that the list reaches.
@@ -61,13 +64,13 @@ export function useTimes(rows: readonly ChatRow[], { yesterday }: ChatsWords, cl
 }
 
 export function DrawnWorkspaces(props: WorkspacesProps): ReactNode {
-  const { rows, chosen, opening, words, insets, clock, line } = props
+  const { rows, chosen, opening, words, insets, clock, line, reading } = props
   const t = useTheme(), android = t.ripple !== null
   const times = useTimes(rows, words, clock)
   const lines = useMemo(() => rows.map(({ id }) => id), [rows])
   return (
     <View style={[styles.fill, { backgroundColor: t.bgPanel, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }]}>
-      <WorkspacesTitle title={words.title} />
+      <WorkspacesTitle title={words.title} reading={reading} />
       {line}
       <KeptList testID="workspaces-list" accessibilityLabel={words.label} style={styles.fill} contentContainerStyle={{ paddingBottom: insets.bottom + space['4'], paddingHorizontal: android ? space['2'] : 0 }}
         lines={lines} row={i => <Row row={rows[i]} time={times[i]} last={i === rows.length - 1} on={rows[i].id === chosen} {...props} t={t} android={android} />}
@@ -77,11 +80,12 @@ export function DrawnWorkspaces(props: WorkspacesProps): ReactNode {
 }
 
 /// Its title, by each system: iOS's large one, and Material's top bar.
-export function WorkspacesTitle({ title }: { title: string }): ReactNode {
+export function WorkspacesTitle({ title, reading }: { title: string; reading?: boolean }): ReactNode {
   const t = useTheme()
   return (
     <View style={[styles.head, t.ripple ? { height: HEAD } : styles.large]}>
-      <Text testID="workspaces-title" accessibilityRole="header" numberOfLines={1} maxFontSizeMultiplier={1.3} style={[t.ripple ? t.type.title : styles.title, { color: t.text }]}>{title}</Text>
+      <Text testID="workspaces-title" accessibilityRole="header" numberOfLines={1} maxFontSizeMultiplier={1.3} style={[t.ripple ? t.type.title : styles.title, styles.named, { color: t.text }]}>{title}</Text>
+      {reading && <ReadingMark />}
     </View>
   )
 }
@@ -172,7 +176,8 @@ function Swiped({ name, left, right, t, shape, children }: { name: string; left:
 const styles = StyleSheet.create({
   fill: { flex: 1, minHeight: 0 },
   // On the rows' edge, at every width.
-  head: { justifyContent: 'center', paddingHorizontal: space['4'] },
+  head: { flexDirection: 'row', alignItems: 'center', gap: space['3'], paddingHorizontal: space['4'] },
+  named: { flexShrink: 1 },
   large: { paddingTop: space['3'], paddingBottom: space['2'] },
   title: { fontSize: 34, lineHeight: 41, fontWeight: '700' },
   opening: { alignItems: 'center', padding: space['8'] },

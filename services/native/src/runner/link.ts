@@ -300,13 +300,15 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
     set({ state: 'stopped', why })
   }
 
-  /// Let the session there is go, without its having said that it is lost.
+  /// Let the session there is go, without its having said that it is lost. The transport is told so, as by the session
+  /// itself: what is sent from now on waits for the next, and isn't given to one that is closed.
   const drop = (): void => {
     moving?.stop()
     moving = null
-    const gone = currentId
+    const gone = currentId, was = current
     current = null
     currentId = -1
+    was?.hear('{"kind":"lost"}')
     if (gone >= 0) close(gone)
   }
 

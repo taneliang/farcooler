@@ -83,7 +83,7 @@ function window({ chatBeside, opened }) {
     },
     '@react-navigation/native-stack': { NativeStackView: 'Pages' }, 'react-native': native, 'react-native-screens/experimental': { SafeAreaView: 'SafeAreaView' },
     '../screens/column': { BesideList: Provider('BesideList'), ColumnSides: Provider('ColumnSides') }, '../screens/Connection': { Connected: 'Connected', SaidBeside: Provider('SaidBeside') },
-    '../screens/header': { showsList: () => ({}) }, '../screens/kept-list': { ListTop: Provider('ListTop') }, '../screens/split': { SPLIT: true },
+    '../screens/header': { marked: of => of, showsList: () => ({}) }, '../screens/kept-list': { ListTop: Provider('ListTop') }, '../screens/split': { SPLIT: true },
     '../shared/icons': { SCREEN_ICONS: {}, TAB_ICONS: {} }, '../shared/theme': theme, './split': { SplitColumns: 'SplitColumns' }, './tab-names': { openedAt: routes => routes.length > 1 ? 1 : -1 },
   })
   // The shell's word to the columns, and where they are, as the two contexts would give them.
@@ -93,7 +93,7 @@ function window({ chatBeside, opened }) {
 
   const chatHooks = hooks()
   const { Chat } = load('src/wiring/chat.tsx', {
-    react: chatHooks.react, 'react-native': native, '@farcooler/glacier-core/select/layout': { READING: 672 }, '../screens/Connection': { SaidBeside: Provider('SaidBeside') },
+    react: chatHooks.react, 'react-native': native, '@farcooler/glacier-core/select/layout': { READING: 672 }, '../screens/Connection': { MarkAt: Provider('MarkAt'), SaidBeside: Provider('SaidBeside') },
     '../screens/head-button-drawn': { GROWS: 2 }, '../screens/keyboard': { useKeyboard: () => 0 }, '../screens/header': { Clear: 'Clear', HEAD: 60 }, '../screens/behind': { Behind: Provider('Behind'), Bar: 'Bar', Plate: 'Plate' },
     '../shared/shows': { PaneShows: Provider('PaneShows') }, '../shared/theme': theme, './strip': { useCount: () => 0 }, './ways': ways, './slide': { Gripped: 'Gripped' },
     '@farcooler/glacier-core/select/chats': { elsewhere: () => 0 },
@@ -137,8 +137,8 @@ for (const chatBeside of [true, false]) {
 for (const [front, at, says] of [['list', 'w', true], ['list', null, true], ['both', 'w', false], ['both', null, true]]) {
   test(`Workspaces with the front at ${front} and ${at ? 'a' : 'no'} chat ${says ? 'says' : 'leaves'} a loss`, () => {
     const { WorkspacesPage } = load('src/wiring/screens/workspaces.tsx', {
-      react: { useMemo: make => make() }, '@farcooler/glacier-core/select/hooks': { useSelector: () => true }, '../../screens/Workspaces': { Workspaces: 'Workspaces' },
-      '../../screens/Connection': { ConnectionLine: 'ConnectionLine', SaidBeside: Provider('SaidBeside'), useSpins: () => false },
+      react: { useMemo: make => make(), useState: first => [first, () => {}] }, '@farcooler/glacier-core/select/hooks': { useSelector: () => true }, '../../screens/Workspaces': { Workspaces: 'Workspaces' },
+      '../../screens/Connection': { ConnectionLine: 'ConnectionLine', MarkAt: Provider('MarkAt'), SaidBeside: Provider('SaidBeside'), useSpins: () => false },
     })
     const app = { spaces: { rows: [] }, place: { front, nav: { at } }, loaded: { words: {} }, connection: {} }
     const { line } = WorkspacesPage({ app, part: { insets: {} } }).props

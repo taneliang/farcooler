@@ -222,7 +222,7 @@ function screenLine(store, topic) {
     '@farcooler/glacier-core/select/hooks': { useSelector: select => select(store.read()) },
     '@farcooler/glacier-core/select/kept': { keptAt, writesHeld },
     '../account/words': words, '../connection': { CONNECTED: connected, lateLine: () => ({ say() {}, due: () => true }) }, '../shared/text': { Text: 'Text' },
-    '../shared/theme': { space: {} }, './Button': {}, './header': { BelowHeader: 'BelowHeader', Clear: 'Clear', useClearOfHeader: () => false },
+    '../shared/theme': { space: {} }, './Button': {}, './header': { BelowHeader: 'BelowHeader', Clear: 'Clear', useClearOfHeader: () => false, useReadingMark() {} },
   })
   return () => {
     at = 0

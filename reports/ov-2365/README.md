@@ -42,13 +42,15 @@ came to move it. The web client does that (ov-1653). The app never did.
 - **The session from before is asked for first** (`runner/back.ts`, `linkBack`), and moved to the phone's network with an
   ICE restart, as the web client does. It needs no login.
 - **A new one is dialed at once** if the runner has let it go, and beside it if it takes more than 4 s. The first to answer
-  is used. Nothing waits for a retry from the background, and a dial that iOS froze is let go.
+  is used. Nothing waits for a retry from the background, and a dial that iOS froze is let go. A message sent while a new
+  one is dialed waits for it, and goes once.
 - **The page's lost probe no longer holds everything up.** What the page sends as it wakes goes to the dead path, and SCTP
   waits up to 3 s to send it again. Three small packets on the new path have it sent at once: 2.6 s became 1.4 s.
 - **The offer carries the candidates found in its first 200 ms**, and the page asks for the answer without waiting for
   the relay to say the offer went. This is `tunnel.ts`, so the web client has it too.
-- **What is said.** What was read before is there at once, with one small turning mark over it ([picture](sign.png)) and
-  the answers held. The line comes when a try has failed, as for any loss, or ten seconds after the app came to the front.
+- **What is said.** What was read before is there at once, with one small turning mark in the bar
+  over it ([picture](sign.png)) and the answers held. The mark is in the page's header, before its button, or in the chat's
+  name plate, so it covers nothing that is read or pressed and moves no row. The line comes when a try has failed, as for any loss, or ten seconds after the app came to the front.
   A loss while the app is in front is said after 3 s, as before.
 
 ## The check
@@ -67,7 +69,8 @@ second a call by the log, and there are two before the path can come back. Expec
 To measure a build on the phone: its log says `runner: back` with `ms`, and the runner's says `a held web session has a path
 again`.
 
-The mark was looked at in the web build only. Its place under iOS's own header was not seen.
+The mark was looked at in the web build only, in iOS's look and Android's. In iOS's own header it is a bar item like the
+ticket's ⋯, which was not seen, nor on iPhone Duo with its bar at the side.
 
 ## For the manager
 

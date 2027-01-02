@@ -24,7 +24,7 @@ import { Held } from '../faults/Held'
 import { FilesOver } from '../mac/hands'
 import { originOf } from '../runner/choice'
 import { Bar, Behind, Plate } from '../screens/behind'
-import { SaidBeside } from '../screens/Connection'
+import { MarkAt, SaidBeside } from '../screens/Connection'
 import { HeadButton } from '../screens/head-button'
 import { GROWS, HeadMark } from '../screens/head-button-drawn'
 import { useKeyboard } from '../screens/keyboard'
@@ -32,6 +32,7 @@ import { Clear, HEAD } from '../screens/header'
 import { KeyOffer } from '../screens/KeyOffer'
 import { KitButton } from '../screens/kit-button'
 import { NativeOrchestrator } from '../screens/NativeOrchestrator'
+import { ReadingMark } from '../screens/reading-mark'
 import { SpotHere } from '../screens/spots'
 import { PaneShows } from '../shared/shows'
 import { Text } from '../shared/text'
@@ -99,15 +100,18 @@ export function Chat({ app, slide, part: { insets, width }, listed, onBeside, on
   const [thread, setThread] = useState(0)
   const shown = useCallback(() => setThread(n => n + 1), [])
   const behind = useMemo((): Behind => ({ over: head, under: insets.bottom, status: insets.top, slim: compact, thread, shown }), [head, insets.top, insets.bottom, compact, thread, shown])
+  // What is on show is being read again (Connection.tsx): said by the name, as a page's header does.
+  const [reading, setReading] = useState(false)
   const needing = useCount(workspace)
   const row = rows.find(each => each.id === workspace), name = row?.name ?? words.orchestrator
   // Two lines that fit in one row of the head, where a second says which of two it is.
   const two = !!row?.detail && !compact && fontScale <= 1.15
   // On a fill of its own, as the conversation's words pass behind.
   const whom = (
-    <View style={own ? undefined : styles.whom} onLayout={own ? e => setTall(e.nativeEvent.layout.height) : undefined}><Plate testID="chat-whom" style={[styles.plate, { minHeight: t.touch }]}>
+    <View style={own ? undefined : styles.whom} onLayout={own ? e => setTall(e.nativeEvent.layout.height) : undefined}><Plate testID="chat-whom" style={[styles.plate, { minHeight: t.touch }, reading && styles.marked]}>
       <Text style={[t.type.bar, styles.title, fontScale >= GROWS && !own && styles.near, { color: t.text }]} numberOfLines={own ? 2 : 1} maxFontSizeMultiplier={GROWS} accessibilityRole="header" accessibilityLabel={row?.detail ? `${name}, ${row.detail}` : undefined}>{name}{row?.detail && !two ? ` · ${row.detail}` : ''}</Text>
       {two && <Text style={[t.type.meta, styles.title, { color: t.textMuted }]} numberOfLines={1} maxFontSizeMultiplier={GROWS}>{row.detail}</Text>}
+      {reading && <View style={styles.mark}><ReadingMark /></View>}
     </Plate></View>
   )
   return (
@@ -115,7 +119,7 @@ export function Chat({ app, slide, part: { insets, width }, listed, onBeside, on
       {/* As wide as the window, past the conversation's own column: a file dropped beside it is meant for it too (ov-2323). */}
       <FilesOver style={styles.takes}><View style={[styles.words, { paddingLeft: insets.left, paddingRight: insets.right, paddingBottom: insets.bottom }]}>
         {/* It starts at the window's top, over its own padding: the conversation measures in it how much of itself a keyboard covers (NativeOrchestrator.tsx). */}
-        <View testID="chat-column" style={[styles.column, { paddingTop: head }]}><PaneShows.Provider value={place.talks}><Behind.Provider value={behind}><Clear of><SaidBeside.Provider value={aside && listed}>{children}</SaidBeside.Provider></Clear></Behind.Provider></PaneShows.Provider></View>
+        <View testID="chat-column" style={[styles.column, { paddingTop: head }]}><PaneShows.Provider value={place.talks}><Behind.Provider value={behind}><Clear of><SaidBeside.Provider value={aside && listed}><MarkAt.Provider value={setReading}>{children}</MarkAt.Provider></SaidBeside.Provider></Clear></Behind.Provider></PaneShows.Provider></View>
       </View></FilesOver>
       <Gripped grip={slide.away} testID="chat-head" style={[styles.head, { height: head }]}>
         <Behind.Provider value={behind}><Bar end="top" style={[styles.bared, { paddingTop: insets.top, paddingLeft: insets.left + t.edge, paddingRight: insets.right + t.edge }]}>
@@ -160,6 +164,9 @@ const styles = StyleSheet.create({
   // As wide as what it says.
   plate: { alignSelf: 'flex-start', maxWidth: '100%', justifyContent: 'center' },
   title: { maxWidth: '100%', paddingHorizontal: space['4'] },
+  // The mark has room of its own at the plate's end, which is as tall as it was.
+  marked: { paddingRight: space['6'] },
+  mark: { position: 'absolute', top: 0, bottom: 0, right: space['3'], justifyContent: 'center' },
   // Between the buttons in large text, it has as much room as there is.
   near: { paddingHorizontal: space['3'] },
   grabber: { position: 'absolute', alignItems: 'center' },

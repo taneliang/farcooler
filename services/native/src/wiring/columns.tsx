@@ -20,7 +20,7 @@ import { SafeAreaView } from 'react-native-screens/experimental'
 import type { Columns } from '@farcooler/glacier-core/select/layout'
 import { BesideList, ColumnSides } from '../screens/column'
 import { Connected, SaidBeside } from '../screens/Connection'
-import { showsList } from '../screens/header'
+import { marked, showsList } from '../screens/header'
 import { ListTop } from '../screens/kept-list'
 import { KitButton } from '../screens/kit-button'
 import { EmptyMark } from '../screens/needs-kit'
@@ -53,9 +53,14 @@ type State = ViewProps['state']
 const part = (state: State, routes: State['routes']): State => ({ ...state, routes, index: routes.length - 1, preloadedRoutes: [] })
 
 function ColumnsNavigator({ id, initialRouteName, UNSTABLE_routeNamesChangeBehavior, children, layout, screenListeners, screenOptions, screenLayout, UNSTABLE_router, ...rest }: NativeStackNavigatorProps): ReactNode {
-  const { state, describe, descriptors, navigation, render } = useNavigationBuilder(StackRouter, {
+  const { state, describe, descriptors: said, navigation, render } = useNavigationBuilder(StackRouter, {
     id, initialRouteName, UNSTABLE_routeNamesChangeBehavior, children, layout, screenListeners, screenOptions, screenLayout, UNSTABLE_router,
   } as never) as unknown as Built
+  // Each page's header, with the mark that it is being read again where it says so.
+  const descriptors = useMemo(() => Object.fromEntries(Object.entries(said).map(([key, each]) => {
+    const options = marked(each.options)
+    return [key, options === each.options ? each : { ...each, options }]
+  })) as typeof said, [said])
   const here = useContext(ColumnsHere)
   const away = useContext(OpenAway)
   const t = useTheme()

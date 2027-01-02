@@ -6,7 +6,7 @@
 /// `useSpins`, so none turns once a connection has failed.
 ///
 /// Coming back to the app, or opening it, is no loss (ov-2365). What was read before is on show at once, and one small
-/// mark over it turns until it has been read again. The line comes only if that fails or takes ten seconds.
+/// mark turns in the bar over it, by its title, until it has been read again. The line comes only if that fails or takes ten seconds.
 
 import { useIsFocused } from '@react-navigation/native'
 import { createContext, useContext, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
@@ -14,19 +14,20 @@ import { StyleSheet, View } from 'react-native'
 
 import { useSelector } from '@farcooler/glacier-core/select/hooks'
 import { keptAt, writesHeld } from '@farcooler/glacier-core/select/kept'
-import { CURRENT, HELD, HELD_SEND, HELD_SEND_UPDATING, HELD_UPDATING, saysRead, SIGN, STALE, UPDATING } from '../account/words'
+import { CURRENT, HELD, HELD_SEND, HELD_SEND_UPDATING, HELD_UPDATING, saysRead, STALE, UPDATING } from '../account/words'
 import { BACK_MS, CONNECTED, lateLine, saidOf, type Pending, type Said } from '../connection'
 import type { RunnerSource } from '../runner/source'
 import { Text } from '../shared/text'
 import { space, useTheme } from '../shared/theme'
 import { Button } from './Button'
-import { BelowHeader, Clear, useClearOfHeader } from './header'
-import { Spinner } from './spinner'
+import { BelowHeader, Clear, useClearOfHeader, useReadingMark } from './header'
 
 /// `front`: when the app last came to the front, which the reads that follow the connection are timed from too.
 const Context = createContext<Said & { again?(): void; front?: number }>(CONNECTED)
 /// A list beside this part of the window says the connection's line, so this part doesn't: it is said once (ov-2345).
 export const SaidBeside = createContext(false)
+/// Told whether the mark is due, where no navigator's header is over the line: the bar there has it.
+export const MarkAt = createContext<(on: boolean) => void>(() => {})
 
 const noStatus = (): (() => void) => () => {}
 export function useStatus(source: RunnerSource | null): RunnerSource['status'] | null {
@@ -96,14 +97,14 @@ interface Line { says: string; then: string | null; again?(): void }
 
 /// The line itself, where no screen is under it: the orchestrator's pane.
 export function ConnectionLine({ topic }: { topic: string }): ReactNode {
-  const line = useLine(topic)
-  return line === 'sign' ? <View style={styles.none}><Sign /></View> : line && <Drawn {...line} />
-}
-
-/// It takes no room and no touch, so nothing moves under a finger as it comes and goes.
-function Sign(): ReactNode {
-  const t = useTheme()
-  return <View testID="connection-sign" pointerEvents="none" style={styles.over}><View style={[styles.sign, { backgroundColor: t.bgCard }]}><Spinner small label={SIGN} /></View></View>
+  const line = useLine(topic), mark = line === 'sign'
+  const tell = useContext(MarkAt)
+  useEffect(() => {
+    if (!mark) return
+    tell(true)
+    return () => tell(false)
+  }, [mark, tell])
+  return mark ? null : line && <Drawn {...line} />
 }
 
 /// A card as the rows are, on their edges (ov-2284), wherever it is said.
@@ -139,13 +140,12 @@ export function Connected({ topic, children }: { topic: string; children: ReactN
   if (now === null) said.current = null
   else if (now.then !== null) said.current = now.then
   const line: Line | null = beside ? null : !stays.current ? now : now ? { ...now, then: now.then ?? said.current ?? STALE } : CURRENT
+  useReadingMark(says === 'sign' && !line)
   const clear = useClearOfHeader()
   return (
     <View style={styles.screen}>
       {line && <BelowHeader><Drawn {...line} /></BelowHeader>}
       <Clear of={clear || line !== null}>{children}</Clear>
-      {/* Last, so that iOS still finds the page's own list first (header.tsx's `InSides`). */}
-      {says === 'sign' && !line && <View pointerEvents="none" style={styles.over}><BelowHeader><View style={styles.none}><Sign /></View></BelowHeader></View>}
     </View>
   )
 }
@@ -154,7 +154,4 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   card: { flexDirection: 'row', alignItems: 'center', gap: space['3'], paddingVertical: space['2'], marginVertical: space['2'], paddingHorizontal: space['4'], overflow: 'hidden' },
   words: { flex: 1, gap: space['1'] },
-  none: { height: 0, zIndex: 1 },
-  over: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 1, alignItems: 'center' },
-  sign: { marginTop: space['2'], padding: space['2'], borderRadius: 999 },
 })
