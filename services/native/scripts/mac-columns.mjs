@@ -46,7 +46,7 @@ export async function columns({ launch, ask, call, until, sleep, settle, hand, f
       }
     } catch (error) { fail(`columns, ${name}: ${error.message}`) }
     if (place === null) return
-    // What the ticket's list heard and did meanwhile, and the window's columns (src/screens/list-log.ts). reports/ov-2341 says what each order means.
+    // What the ticket's list heard and did meanwhile, and the window's columns (src/screens/list-log.ts). reports/ov-2351 says what each order means.
     const all = (await notes()).filter(({ what }) => what === 'list: ticket').flatMap(({ lines }) => lines), now = all.slice(heard)
     heard = all.length
     const said = now.map(({ at, what, ...more }) => `columns:   ${at} ms, ${what}${Object.entries(more).map(([name, is]) => `, ${name} ${is}`).join('')}`)

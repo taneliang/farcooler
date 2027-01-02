@@ -1,5 +1,7 @@
 # ov-2341: crossing from two columns to one keeps the note being read
 
+**The second cause below was not the Mac's: run 53183716963 shows none of it. [ov-2351](../ov-2351/README.md) has the cause, and replaces the table of log lines. The change for the second cause stays.**
+
 **Changed, and measured in Chrome. Not run on a Mac, so the cause of the jump to note 55 is not proven.** The next Mac run names it: its walk now prints
 what the ticket's list heard and did at each step. Agents have no GitHub login that works, so that run is the manager's to start, from this commit:
 

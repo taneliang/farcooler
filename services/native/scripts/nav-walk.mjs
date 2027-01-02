@@ -110,6 +110,48 @@ const seen = page => page.evaluate(() => {
   }
 })
 
+/// How long after a list's first rows the app hears of the rest, where `rowsLate` is set: a Mac's main thread is busy making them
+/// for 1.4 to 3 s, and says no sizes until it is done (run 53183716963, ov-2351).
+const LATE = 3000
+/// The app hears every size from one of these. Of a ticket's list made again it hears the first rows at once, also at another width, and
+/// the others, with how long the list is, `late` ms after the last of those.
+const lateRows = late => {
+  const Real = window.ResizeObserver, FIRST = 30
+  window.ResizeObserver = class extends Real {
+    constructor(heard) {
+      const known = new WeakSet(), lists = new WeakMap()
+      super((entries, observer) => {
+        const now = performance.now()
+        const soon = entries.filter(entry => {
+          const row = entry.target, list = window.rowsLate && row.closest('[data-testid="ticket-activity"]')
+          if (!list || list.stays) { known.add(row); return true }
+          if (!lists.has(list)) lists.set(list, { first: now, until: 0, held: new Map() })
+          const at = lists.get(list)
+          if (now - at.first < FIRST || (known.has(row) && row !== list.firstElementChild) || (at.until && now >= at.until)) {
+            known.add(row)
+            if (!at.until || now < at.until) at.until = now + late
+            return true
+          }
+          if (!at.held.size) {
+            const say = () => {
+              const left = at.until - performance.now()
+              if (left > 0) return setTimeout(say, left)
+              const rest = [...at.held.values()]
+              at.held.clear()
+              heard(rest, observer)
+            }
+            say()
+          }
+          at.held.set(row, entry)
+          window.rowsHeld++
+          return false
+        })
+        if (soon.length) heard(soon, observer)
+      })
+    }
+  }
+}
+
 const failures = []
 let checks = 0
 async function walk(name, title, run, { at = 'orchestrator', quiet = null } = {}) {
@@ -122,6 +164,7 @@ async function walk(name, title, run, { at = 'orchestrator', quiet = null } = {}
   let done = 'opening the app'
   try {
     await page.addInitScript(([look, quiet]) => { localStorage.setItem('fc.look', look); if (quiet) localStorage.setItem('fc.quiet', quiet) }, [look, quiet])
+    await page.addInitScript(lateRows, LATE)
     const app = new App(page, cdp, name, what => { done = what }, quiet === 'one' ? [DECISION] : ALL)
     await app.size(name)
     await page.goto(`http://127.0.0.1:${server.address().port}/${at}`, { timeout: 60_000 })
@@ -484,7 +527,8 @@ const WALKS = {
     await app.tab('board')
     await app.ticketRow('Pane: remember docked or folded', 't-1952')
     // `moved`: the system scrolls it to its start as it resizes its views, and the app hears of the new shape only after that (ov-2341).
-    for (const [part, id, to, moved] of [[null, 'ticket-activity', 900], [null, 'ticket-activity', 900, true], ['brief', 'ticket-brief', 700], ['brief', 'ticket-brief', 700, true]]) {
+    // `late`: the app hears of a few rows, and of the rest 3 s later (ov-2351). Read past the first ten, which are made at once.
+    for (const [part, id, to, moved, late] of [[null, 'ticket-activity', 900], [null, 'ticket-activity', 900, true], [null, 'ticket-activity', 2200, false, true], ['brief', 'ticket-brief', 700], ['brief', 'ticket-brief', 700, true]]) {
       if (part) await app.does(`its ${part}`, () => app.on(`ticket-tab-${part}`).tap(), s => model.showPart(s, part))
       await app.page.waitForTimeout(300)
       await app.scroll(id, to)
@@ -499,7 +543,10 @@ const WALKS = {
       // An iPad is turned too: it has two columns both ways, and the page is the same one at another width.
       const turned = { ipad: 'ipad-turned', 'ipad-turned': 'ipad' }[name]
       for (const size of [other, name, ...turned ? [turned, name] : []]) {
-        await app.page.evaluate(() => {
+        await app.page.evaluate(late => {
+          window.rowsLate = late ? performance.now() : 0
+          window.rowsHeld = 0
+          for (const list of document.querySelectorAll('[data-testid="ticket-activity"]')) list.stays = true
           const look = window.starts = { on: true, seen: 0 }
           const frame = () => {
             const list = [...document.querySelectorAll('[data-testid="ticket-activity"]')].findLast(each => each.getClientRects().length)
@@ -507,10 +554,12 @@ const WALKS = {
             if (look.on) requestAnimationFrame(frame)
           }
           requestAnimationFrame(frame)
-        })
-        await app.turn(size, moved && (() => app.scroll(id, 0)))
-        await app.page.waitForTimeout(3200) // until the list is let go (kept-list.tsx)
+        }, !!late)
+        await app.turn(size, moved ? () => app.scroll(id, 0) : undefined)
+        await app.page.waitForTimeout(3200 + (late ? LATE + 800 : 0)) // until the list is let go (kept-list.tsx)
         const starts = await app.page.evaluate(() => { window.starts.on = false; return window.starts.seen })
+        // One that stays made, between two sizes of as many columns, has all its rows.
+        if (late) assert.ok(await app.on(id).evaluate(list => list.stays || window.rowsHeld), `${size}: made again, and no row was late`)
         // Where the system scrolled it there, the frames before the new shape are at its start.
         if (!part && !moved) assert.equal(starts, 0, `${size}: the Activity made again is drawn at its start, in ${starts} frames, before it is where it was`)
         const is = await app.reads(id)
